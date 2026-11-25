@@ -1,0 +1,113 @@
+{
+ "catalogue_version": "v0",
+ "model": "mace-polar-1-l",
+ "seed": 20261125,
+ "ligands": [
+  "kraken:11",
+  "kraken:80",
+  "kraken:134",
+  "kraken:377",
+  "kraken:472",
+  "kraken:547",
+  "kraken:562",
+  "kraken:574",
+  "kraken:638",
+  "kraken:1002",
+  "kraken:1016",
+  "kraken:1047",
+  "kraken:1064",
+  "kraken:1067",
+  "kraken:1074",
+  "kraken:1129",
+  "kraken:1401",
+  "kraken:1410",
+  "kraken:1437",
+  "kraken:1449",
+  "kraken:1486",
+  "kraken:1508",
+  "kraken:1552",
+  "kraken:1556",
+  "kraken:1594",
+  "kraken:1634",
+  "kraken:1682",
+  "kraken:1713",
+  "kraken:1728",
+  "kraken:1736",
+  "kraken:1811",
+  "kraken:1818"
+ ],
+ "n_ok": 32,
+ "r2_min": 0.8,
+ "corrections": [
+  {
+   "descriptor": "vbur_min",
+   "target": "vbur_min",
+   "intercept": 4.780157111561015,
+   "slope": 0.7833571847880969,
+   "r2": 0.9058221096005014,
+   "rmse": 3.0866137957995003,
+   "n": 32,
+   "reliable": true
+  },
+  {
+   "descriptor": "vbur_boltz",
+   "target": "vbur_boltz",
+   "intercept": 4.369879780739275,
+   "slope": 0.8723890521165187,
+   "r2": 0.9188010419401087,
+   "rmse": 3.4499133693213953,
+   "n": 32,
+   "reliable": true
+  },
+  {
+   "descriptor": "sterimol_b1",
+   "target": "sterimol_b1",
+   "intercept": 0.10831384420176747,
+   "slope": 0.974010969913316,
+   "r2": 0.9611701164161413,
+   "rmse": 0.18265055246532924,
+   "n": 32,
+   "reliable": true
+  },
+  {
+   "descriptor": "sterimol_b5",
+   "target": "sterimol_b5",
+   "intercept": 0.293834810812351,
+   "slope": 0.9745591840172347,
+   "r2": 0.9206557872862495,
+   "rmse": 0.348967333760931,
+   "n": 32,
+   "reliable": true
+  },
+  {
+   "descriptor": "sterimol_l",
+   "target": "sterimol_l",
+   "intercept": 1.5449400371532465,
+   "slope": 0.78615352377189,
+   "r2": 0.8184533494055587,
+   "rmse": 0.44522147999168643,
+   "n": 32,
+   "reliable": true
+  },
+  {
+   "descriptor": "cone_angle",
+   "target": "cone_angle",
+   "intercept": 60.42829286267809,
+   "slope": 0.629711679290166,
+   "r2": 0.8663602091431819,
+   "rmse": 9.853204527676636,
+   "n": 32,
+   "reliable": true
+  },
+  {
+   "descriptor": "mlip_charge_p",
+   "target": "nbo_p",
+   "intercept": 0.9334548884815985,
+   "slope": 5.414436212544514,
+   "r2": 0.10018454476925831,
+   "rmse": 0.3916632321006444,
+   "n": 32,
+   "reliable": false
+  }
+ ]
+}
