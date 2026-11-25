@@ -1,0 +1,40 @@
+# Starting priors for the Shields world (EXECUTION_PLAN.md, Appendix A; reduced form, T1).
+# Standardised descriptors z (catalogue v0); T_ref = 105 C; c_ref = 0.1 M; t_rxn = 24 h (P0.3).
+# Each prior has a one-line rationale (Section 6.4). Checked by the prior predictive (P1.4)
+# before any fit; never informed by validation data.
+chemistry: shields_direct_arylation
+t_rxn_h: 24.0
+
+alpha:   # ln k' in 1/h at the design centre
+  cat:  {mu: -3.178, sd: 1.5, reason: "ln(1/t_rxn): half-life near the reaction time at the centre, wide either way"}
+  side: {relative_to: cat, offset: -1.5, sd: 1.5, reason: "side reaction slower than turnover a priori"}
+  dec:  {mu: -3.871, sd: 1.5, reason: "ln(0.5/t_rxn): catalyst lifetime comparable to the reaction time"}
+
+beta:
+  sd: 0.75   # Normal(0, 0.75) unsigned; +/-HalfNormal(0.75) where the configuration signs it
+  reason: "modest effects per descriptor IQR; signs from docs/descriptor_note_shields.md"
+
+order:   # n_j on ln(c / c_ref); only three concentration levels
+  cat:  {mu: 1.0, sd: 0.25, reason: "first order in the limiting substrate's concentration through k'"}
+  side: {mu: 1.0, sd: 0.5, reason: "as turnover, less certain"}
+  dec:  {mu: 0.0, sd: 0.5, reason: "deactivation not expected to depend on substrate concentration"}
+
+energy:  # kJ/mol, truncated to [30, 180]; only three temperature levels
+  cat:  {mu: 80.0, sd: 20.0, reason: "typical barrier for Pd C-H arylation turnover"}
+  side: {mu: 90.0, sd: 25.0, reason: "side reactions usually have higher barriers"}
+  dec:  {mu: 100.0, sd: 30.0, reason: "catalyst decomposition accelerates strongly with temperature"}
+  bounds: [30.0, 180.0]
+
+gate:
+  theta: {mu: 0.0, sd: 1.0, reason: "threshold on the standardised steric descriptor, anywhere in the catalogue's middle"}
+  width: {offset: 0.05, halfnormal_sd: 0.3, reason: "switch width from abrupt to gradual, never zero"}
+
+random_effects:
+  tau_halfnormal_sd: 0.5
+  reason: "per-level and per-pair effects on ln k'_cat of up to about one IQR-equivalent"
+
+noise:
+  sigma_abs_halfnormal_sd: 3.0
+  sigma_rel_halfnormal_sd: 0.1
+  lod: 1.0
+  reason: "typical UHPLC yield error; sensitivity at x0.5 and x2 (R6)"

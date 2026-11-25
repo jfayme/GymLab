@@ -1,0 +1,108 @@
+"""Designs and their encoding for the kinetic model (Sections 5.2 and 8.1).
+
+A design is one row of factor values: level names for components, numbers for amounts and
+conditions. The candidate pool is the full grid of allowed levels. The encoder turns designs
+into what the rate constants read: standardised descriptors z (catalogue-wide scaling), the
+concentration, the temperature and the level index of every component.
+"""
+
+from __future__ import annotations
+
+import itertools
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+
+from gymlab.config.schema import ChemistryConfig
+
+
+def component_levels(config: ChemistryConfig) -> dict[str, list[str]]:
+    out = {}
+    for name, f in config.factors.items():
+        if f.role != "component":
+            continue
+        if isinstance(f.levels, list):
+            out[name] = [str(x) for x in f.levels]
+        else:
+            out[name] = [f"{name}_{i + 1:02d}" for i in range(int(f.levels or 0))]
+    return out
+
+
+def numeric_levels(config: ChemistryConfig) -> dict[str, list[float]]:
+    out = {}
+    for name, f in config.factors.items():
+        if f.role in ("amount", "condition"):
+            if not isinstance(f.levels, list):
+                raise ValueError(f"{name}: the candidate pool needs discrete levels")
+            out[name] = [float(x) for x in f.levels]
+    return out
+
+
+def candidate_pool(config: ChemistryConfig) -> pd.DataFrame:
+    """Every combination of allowed levels, in a fixed order (components first)."""
+    comp, num = component_levels(config), numeric_levels(config)
+    names = [*comp, *num]
+    grid = itertools.product(*(comp[n] for n in comp), *(num[n] for n in num))
+    return pd.DataFrame(list(grid), columns=names)
+
+
+@dataclass(frozen=True)
+class Encoded:
+    z: np.ndarray  # (D, M) standardised descriptors, columns = descriptor_names
+    descriptor_names: tuple[str, ...]  # "factor.descriptor"
+    level_index: np.ndarray  # (D, F) integer level per component factor
+    component_names: tuple[str, ...]
+    concentration: np.ndarray  # (D,)
+    temperature: np.ndarray  # (D,) °C
+
+
+@dataclass(frozen=True)
+class DesignEncoder:
+    """Encodes designs given z-score tables per component (factor -> levels × descriptors)."""
+
+    config: ChemistryConfig
+    z_tables: dict[str, pd.DataFrame]
+    concentration_factor: str = "concentration"
+    temperature_factor: str = "temperature"
+
+    @property
+    def descriptor_names(self) -> tuple[str, ...]:
+        return tuple(self.config.descriptor_refs())
+
+    def encode(self, designs: pd.DataFrame) -> Encoded:
+        comp = component_levels(self.config)
+        cols, idx = [], []
+        for fname, levels in comp.items():
+            lookup = {level: i for i, level in enumerate(levels)}
+            values = designs[fname].astype(str)
+            unknown = set(values) - set(lookup)
+            if unknown:
+                raise ValueError(
+                    f"{fname}: levels not allowed by the configuration {sorted(unknown)}"
+                )
+            idx.append(values.map(lookup).to_numpy())
+        for ref in self.descriptor_names:
+            fname, d = ref.split(".", 1)
+            table = self.z_tables[fname]
+            positions = table.index.get_indexer(pd.Index(designs[fname].astype(str)))
+            cols.append(table[d].to_numpy(dtype=float)[positions])
+        return Encoded(
+            z=np.column_stack(cols) if cols else np.zeros((len(designs), 0)),
+            descriptor_names=self.descriptor_names,
+            level_index=np.column_stack(idx).astype(np.int64),
+            component_names=tuple(comp),
+            concentration=designs[self.concentration_factor].to_numpy(dtype=float),
+            temperature=designs[self.temperature_factor].to_numpy(dtype=float),
+        )
+
+
+def synthetic_z_tables(config: ChemistryConfig, seed: int) -> dict[str, pd.DataFrame]:
+    """Seeded standard-normal descriptors for configurations without catalogue entries (toy)."""
+    rng = np.random.default_rng(seed)
+    out = {}
+    for fname, levels in component_levels(config).items():
+        descs = config.factors[fname].descriptors
+        out[fname] = pd.DataFrame(rng.normal(size=(len(levels), len(descs))), index=levels,
+                                  columns=descs)  # fmt: skip
+    return out
