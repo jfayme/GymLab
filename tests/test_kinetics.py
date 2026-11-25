@@ -90,7 +90,8 @@ def test_library_loads() -> None:
 # ---- Section 5.6, test 1: mass balance and non-negativity ---------------------------------
 
 
-@settings(max_examples=25, deadline=None, suppress_health_check=[HealthCheck.too_slow])
+@settings(max_examples=40, deadline=None, derandomize=True,
+          suppress_health_check=[HealthCheck.too_slow])  # fmt: skip
 @given(
     k_cat=st.floats(0.05, 50), k_side=st.floats(0, 20), K_S=st.floats(0.01, 10),
     inv_K_P=st.floats(0, 50), k_dec=st.floats(0, 2), k_dec2=st.floats(0, 100),

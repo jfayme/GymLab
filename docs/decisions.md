@@ -101,3 +101,7 @@ The rule stands for everything else: the HypBO emulator and the Burés–Larrosa
 - **Section 5.6, test 2 runs at K_S/S ≥ 5,000.** The plan's own example at K_S/S = 500 differs by 2e-3, above the 1e-3 tolerance. A separate test reproduces that example's two numbers (0.01376 and 0.01379) exactly.
 
 *Claude Code.*
+
+**D-033. Kvaerno5 stages are solved by full Newton iteration, and the first step is chosen automatically.** The plan fixes Kvaerno5 + PID (Section 5.5) but not the root finder. diffrax's default chord iteration (`VeryChord`), started from a fixed dt0 = 1e-6, stalled in endless step rejections on a mild case (product inhibition at 0.1 mol% catalyst: 99,974 of 100,000 steps rejected). The Hypothesis mass-balance test found it. With `optimistix.Newton` (rtol 1e-8, atol 1e-12, in scaled units) and an automatic dt0, the same case takes 7 steps, 400 random parameter sets all pass, and the 1,728-design benchmark runs in 2.2 s instead of 5.2 s. The Hypothesis tests are now derandomised (seeded), as CLAUDE.md requires.
+
+**Process note.** Commit c62b9f7 (P1.2) went in with this test failing: a `pytest | tail` pipe hid pytest's exit status from the `&&` chain. Commit gates now check pytest's own exit status. *Claude Code.*

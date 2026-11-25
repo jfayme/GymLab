@@ -1,9 +1,14 @@
 """ODE solution of compiled networks (EXECUTION_PLAN.md, Section 5.5).
 
 diffrax with the stiff solver Kvaerno5, a PID step-size controller (rtol 1e-6, atol 1e-10)
-and at most 10,000 steps, in float64. Concentrations are scaled by c_ref and time by each
-design's reaction time, so every solve runs over τ ∈ [0, 1] and the tolerances mean the same
-thing for every design. Solutions are jitted per network and vmapped over designs.
+and at most 10,000 steps, in float64. The implicit stages are solved by a full Newton
+iteration (optimistix), and the first step size is chosen automatically. diffrax's default
+chord iteration, started from a fixed small step, could stall in endless step rejections
+(found by the Hypothesis mass-balance test; docs/decisions.md, D-033).
+
+Concentrations are scaled by c_ref and time by each design's reaction time, so every solve runs
+over τ ∈ [0, 1] and the tolerances mean the same thing for every design. Solutions are jitted
+per network and vmapped over designs.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ from typing import Any
 import diffrax
 import jax
 import jax.numpy as jnp
+import optimistix as optx
 
 import gymlab.kinetics  # noqa: F401  (float64)
 from gymlab.kinetics.network import CompiledNetwork
@@ -29,7 +35,8 @@ class SolverSettings:
     rtol: float = RTOL
     atol: float = ATOL
     max_steps: int = MAX_STEPS
-    dt0: float = 1e-6
+    newton_rtol: float = 1e-8
+    newton_atol: float = 1e-12
 
 
 RHS = Callable[[Any, Any], Any]  # (c, params) -> dc/dt
@@ -44,12 +51,13 @@ def _solve_scaled(
         return t_end * rhs(c_ref * y, args) / c_ref
 
     ts = jnp.linspace(0.0, 1.0, n_out) if n_out > 1 else jnp.array([1.0])
+    solver = diffrax.Kvaerno5(root_finder=optx.Newton(rtol=s.newton_rtol, atol=s.newton_atol))
     sol = diffrax.diffeqsolve(
         diffrax.ODETerm(f),
-        diffrax.Kvaerno5(),
+        solver,
         t0=0.0,
         t1=1.0,
-        dt0=s.dt0,
+        dt0=None,
         y0=c0 / c_ref,
         args=params,
         saveat=diffrax.SaveAt(ts=ts),
