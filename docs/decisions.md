@@ -90,3 +90,14 @@ The rule stands for everything else: the HypBO emulator and the Burés–Larrosa
 ## Phase 1
 
 **D-031 (25 Nov 2026). STOP 0 signed off: Phase 1 starts.** The PI instructed "start building phase 1". The STOP 0 open questions (reports/stop0_summary.md, Sections 2 and 5) keep their recorded defaults until the PI answers them: D-019, D-024, D-026, both solvent descriptors with `kt_beta` unsigned, and the HER pH sign signed. *PI.*
+
+**D-032. Engine design choices (P1.1).**
+- **Summit cases are library networks** (`gymlab/kinetics/library/summit_*.yaml`), not `configs/chemistry/summit_*.yaml`: they are engine cross-checks, not GymLab worlds, so they have no card or measurement model.
+- **The cross-check keeps Summit's 273.71 K offset**, so it tests the compiler and solver rather than a unit change.
+- **Summit's own numbers are not fully converged.** `solve_ivp` defaults (RK45, rtol 1e-3, atol 1e-6, with clipping of near-zero reactants) are up to 11% off on a nearly consumed SnAr intermediate (para at 1.5e-6 M). The acceptance is therefore stated twice: every product within 1e-4 of a converged reference (LSODA, rtol 1e-11), and within 1% of Summit's output wherever that output exceeds 100 × atol = 1e-4 M. All 5 MIT cases and SnAr pass.
+- **Reaction orders may differ from stoichiometry** (species "modifiers": a catalyst at half order, not consumed), which empirical rate laws need. Reversible steps must be elementary, so that the detailed-balance check is meaningful.
+- **T6 network convention:** I_abs,PC = k_abs·[PC], and Φ_q = ½ (two electrons per H₂).
+- **In the QSS balance model** (`modules.py`), deactivation acts on the total active catalyst. In the elementary T1 network it acts on free catalyst. The two agree in the S ≪ K_S regime the plan calibrates in. Inhibition constants are stored as inverses, so 0 means "off".
+- **Section 5.6, test 2 runs at K_S/S ≥ 5,000.** The plan's own example at K_S/S = 500 differs by 2e-3, above the 1e-3 tolerance. A separate test reproduces that example's two numbers (0.01376 and 0.01379) exactly.
+
+*Claude Code.*

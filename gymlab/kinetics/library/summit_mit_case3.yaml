@@ -1,0 +1,10 @@
+# Summit MIT kinetic case 3 (summit/benchmarks/MIT/MIT_kin_case3.py, MIT licence), ported for the
+# engine cross-check (P1.1). A + B -> R (main), B -> S1 (side 1), B + R -> S2 (side 2), each rate
+# half order in the catalyst, which is not consumed. Rate constants: gymlab.kinetics.summit.
+name: summit_mit_case3
+source: "Summit MIT_kin_case3.py at commit 1de682d05e97adcfb96cd8376e876cef2d6160d3"
+species: [a, b, cat, r, s1, s2]
+reactions:
+  - {name: main, reactants: {a: 1, b: 1}, products: {r: 1}, k: k_r, orders: {a: 1, b: 1, cat: 0.5}}
+  - {name: side1, reactants: {b: 1}, products: {s1: 1}, k: k_s1, orders: {b: 1, cat: 0.5}}
+  - {name: side2, reactants: {b: 1, r: 1}, products: {s2: 1}, k: k_s2, orders: {b: 1, r: 1, cat: 0.5}}

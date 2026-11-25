@@ -1,0 +1,17 @@
+# Summit SnarBenchmark (Felton, Rittig, Lapkin, Chemistry-Methods 2021, 1, 116; summit/benchmarks/snar.py,
+# MIT licence), kinetics of Hone et al., React. Chem. Eng. 2017, 2, 103. Ported for the engine
+# cross-check (P1.1). Concentrations in M, time in minutes.
+name: summit_snar
+source: "Summit snar.py at commit 1de682d05e97adcfb96cd8376e876cef2d6160d3 (Hone et al. 2017)"
+species: [dfnb, pldn, ortho, para, bis]
+reactions:
+  - {name: ortho, reactants: {dfnb: 1, pldn: 1}, products: {ortho: 1}, k: k_a}
+  - {name: para, reactants: {dfnb: 1, pldn: 1}, products: {para: 1}, k: k_b}
+  - {name: bis_from_ortho, reactants: {ortho: 1, pldn: 1}, products: {bis: 1}, k: k_c}
+  - {name: bis_from_para, reactants: {para: 1, pldn: 1}, products: {bis: 1}, k: k_d}
+# k = 0.6 k_ref exp(-Ea/R (1/T - 1/T_ref)), T_ref = 90 C; 0.6 converts 10^-2 M^-1 s^-1 to M^-1 min^-1
+rate_constants:
+  k_a: {k_ref: 57.9, Ea_kJmol: 33.3}
+  k_b: {k_ref: 2.70, Ea_kJmol: 35.3}
+  k_c: {k_ref: 0.865, Ea_kJmol: 38.9}
+  k_d: {k_ref: 1.63, Ea_kJmol: 44.8}
