@@ -105,3 +105,13 @@ The rule stands for everything else: the HypBO emulator and the Burés–Larrosa
 **D-033. Kvaerno5 stages are solved by full Newton iteration, and the first step is chosen automatically.** The plan fixes Kvaerno5 + PID (Section 5.5) but not the root finder. diffrax's default chord iteration (`VeryChord`), started from a fixed dt0 = 1e-6, stalled in endless step rejections on a mild case (product inhibition at 0.1 mol% catalyst: 99,974 of 100,000 steps rejected). The Hypothesis mass-balance test found it. With `optimistix.Newton` (rtol 1e-8, atol 1e-12, in scaled units) and an automatic dt0, the same case takes 7 steps, 400 random parameter sets all pass, and the 1,728-design benchmark runs in 2.2 s instead of 5.2 s. The Hypothesis tests are now derandomised (seeded), as CLAUDE.md requires.
 
 **Process note.** Commit c62b9f7 (P1.2) went in with this test failing: a `pytest | tail` pipe hid pytest's exit status from the `&&` chain. Commit gates now check pytest's own exit status. *Claude Code.*
+
+**D-034. Prior predictive check (P1.4): one prior changed, and "span" made operational.**
+- **"Yields span most of 0–100%"** (Section 6.4) is tested as: pooled 1st percentile ≤ 5% and pooled 99th percentile ≥ 90%. The shares are pooled over draws and designs, and the 10–90% range over draws is reported.
+- **Appendix A's starting priors failed** the "≤ 5% of designs above 99%" requirement: 11.0% (300 draws). Diagnosis: in the near-quantitative designs, selectivity k_cat/(k_cat + k_side) ≈ 0.999, although the α prior makes α_side − α_cat < −4.6 rare (1.3%). The extreme selectivities came from independent turnover and side slopes over six descriptors.
+- **Change:** β_side ~ Normal(β_cat, 0.375). The side reaction runs through the same intermediate as turnover (Section 5.1), so a descriptor should shift selectivity by about half as much as it shifts activity. This extends Appendix A's own relative α_side to the slopes.
+- **Alternatives:** random effects shared by both pathways help little on their own (10.3%) and would depart from Section 6.3, so they were not adopted. Narrowing all slopes (β sd 0.5) was not enough (7.8%).
+- **Result:** PASS, 500 draws: 14.8% zero-like, span 0–100%, 4.61% above 99%. The margin on the last requirement is small.
+- **Data:** the change was judged by the prior predictive alone. No calibration or validation data were used, and the real data's share of high yields (seen in the P0.6 audit) was not targeted.
+
+*Claude Code; PI to review.*

@@ -51,6 +51,9 @@ def sample_prior_params(
             sign = _sign_of(config, p, ref)
             draw = rng.normal(0.0, pr.beta_sd)
             beta[i, j] = abs(draw) * sign if sign is not None else draw
+    side_delta = pr.raw["beta"].get("side_delta_sd")
+    if side_delta is not None:  # β_side ~ Normal(β_cat, δ), as the PyMC model (D-034)
+        beta[1] = beta[0] + rng.normal(0.0, float(side_delta), size=len(refs))
     order = np.array([rng.normal(*pr.order(p)) for p in PROCESSES])
     lo, hi = pr.energy_bounds
     energy = np.array([truncated_normal(rng, *pr.energy(p), lo, hi) for p in PROCESSES])

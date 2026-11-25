@@ -83,9 +83,10 @@ plugins = ["pydantic.mypy"]
 module = ["scipy.*", "rdkit.*", "morfeus.*", "ase.*", "mace.*", "pymc.*", "arviz.*", "nutpie.*", "numpyro.*", "botorch.*", "gpytorch.*", "sklearn.*", "diffrax.*"]
 ignore_missing_imports = true
 
-# ASE ships without type hints; the two modules that drive it may call its untyped API.
+# ASE and parts of pytensor ship without type hints; the modules that drive them may call
+# their untyped API.
 [[tool.mypy.overrides]]
-module = ["gymlab.descriptors.mlip", "gymlab.descriptors.conformer"]
+module = ["gymlab.descriptors.mlip", "gymlab.descriptors.conformer", "gymlab.calibrate.model"]
 disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
