@@ -43,3 +43,16 @@ Choices that EXECUTION_PLAN.md and CLAUDE.md do not cover, or where the PI has o
 **D-019. The SC row with a negative NaOH amount is dropped, not set to zero.** It is SC row 3 (`her_data_sc.xlsx` row 2; combined-file index 679), NaOH = −0.08 mL. The amounts are gravimetric measurements, so a negative value is a measurement artefact whose true amount is unknown. Zero would be a guess; dropping one SC row costs nothing, because SC is a secondary batch (plan, Section 8.3). Applied when the processed data are built (P2.2). *Claude Code; the plan asks to "fix or drop, and record which".*
 
 **D-020. Shields catalyst loading is recorded as 4.5 mol% Pd atoms.** The paper gives 2.25 mol% of the dimer [Pd(allyl)Cl]₂. The engine's C(0) counts Pd centres, so C(0)/S(0) = 0.045. Two Shields facts are *derived* from stated amounts, not stated directly, and the configuration says so: 2 equiv. imidazole, and that `Concentration` is the aryl-bromide concentration. *Claude Code.*
+
+**D-021. kraken-derived tables are not committed.** The kraken data carry no stated licence (docs/data_cards/kraken.md), and CLAUDE.md forbids committing third-party datasets. `gymlab.descriptors.build` regenerates the phosphine class into the git-ignored `data/processed/descriptors/` and records its SHA-256 in the catalogue report. What is committed is code, the Shields-ligand → kraken-ID map and aggregate scaling statistics. *Claude Code.*
+
+**D-022. Catalogue v0 scope and methods.**
+- Phosphines: all 1,558 kraken DFT ligands (DFT-level descriptors; the cone angle at xTB level from the Ni(CO)₃ conformers, as kraken recommends).
+- Solvents: 27. Anionic bases: 13 conjugate acids with aqueous pKa. Cations: 8, with Shannon radii.
+- Anion size is a computed van der Waals volume: RDKit, seeded ETKDGv3, then MMFF94, or UFF where MMFF lacks parameters (carbonate). One method for every anion (Section 4.2, rule 5).
+- Scaling needs at least 8 entries in a class, so the dye and salt classes are not scaled. Their values are constants for the latent models, not standardised descriptors.
+- Tabulated values come mostly from secondary compilations (PI decision: verified web sources), each flagged `secondary`.
+
+*Claude Code.*
+
+**D-023. Configurations name their catalogue version** (`catalogue: v0`; Section 4.3), so the configuration hash changes if descriptor meanings change. The Shields base descriptor `anion_size` (Appendix B) is named `anion_volume`, after the computed quantity. *Claude Code.*

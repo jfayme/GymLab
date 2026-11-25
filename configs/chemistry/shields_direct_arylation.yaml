@@ -4,6 +4,7 @@ chemistry: shields_direct_arylation
 version: 1
 description: Direct arylation, 12 ligands x 4 bases x 4 solvents x 3 concentrations x 3 temperatures
 data: data/processed/shields/experiments.csv
+catalogue: v0                     # descriptor catalogue version (Section 4.3)
 template: T1
 compare_templates: [T2]          # LOO check only (Section 8.2)
 factors:
@@ -15,7 +16,7 @@ factors:
   base:
     role: component
     levels: [KOAc, KOPiv, CsOAc, CsOPiv]
-    descriptors: [anion_size, cation_radius]
+    descriptors: [anion_volume, cation_radius]  # anion and cation classes (catalogue v0)
   solvent:
     role: component
     levels: [BuOAc, p-Xylene, BuCN, DMAc]

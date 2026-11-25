@@ -242,6 +242,7 @@ class ChemistryConfig(_Strict):
     version: int = Field(ge=1)
     description: str | None = None
     data: str | None = None
+    catalogue: str = "v0"
     template: TemplateId
     compare_templates: list[TemplateId] = Field(default_factory=list)
     factors: dict[str, Factor] = Field(min_length=1)
