@@ -1,0 +1,43 @@
+# Generality test (EXECUTION_PLAN.md, Section 8.5): different factors and template from Shields.
+# Two categorical components, three continuous factors including catalyst loading and time,
+# template T2, activation and second-order deactivation on. Synthetic only: no data file.
+chemistry: toy_two_substrate
+version: 1
+description: Synthetic two-substrate coupling for pipeline generality tests
+data: null
+template: T2
+factors:
+  catalyst:
+    role: component
+    levels: 6
+    descriptors: [vbur_min, vmin]
+  additive:
+    role: component
+    levels: 5
+    descriptors: [pka_water]
+  catalyst_loading: {role: amount, unit: mol%, range: [0.5, 5.0]}
+  time: {role: condition, unit: h, range: [0.5, 24.0]}
+  temperature: {role: condition, unit: degC, range: [25, 80]}
+fixed:
+  substrate_a_M: {value: 0.2, unit: M, source: synthetic design choice (toy configuration)}
+  substrate_b_equiv: {value: 1.5, unit: equiv, source: synthetic design choice (toy configuration)}
+processes: [cat, side, dec, act, dec2]
+modules:
+  activation: {mode: on, prior: configs/priors/toy_two_substrate.yaml}
+  deactivation_2nd: {mode: on, prior: configs/priors/toy_two_substrate.yaml}
+  product_inhibition: off
+  off_cycle: off
+operators:
+  threshold: {mode: on, on: catalyst.vbur_min, target: cat}
+  pairwise_matching: {mode: infer, pairs: [[catalyst, additive]]}
+  structured_residual: {mode: on, levels: [catalyst, additive]}
+signs:
+  "cat:catalyst.vmin": {sign: "-", reason: synthetic sign for tests; a more negative Vmin (more donating P) speeds turnover}
+observables: [yield]
+measurement: {kind: yield_percent, unit: "%", censor_low: 1.0, censor_high: 99.5, noise: hetero}
+ranges: {E_kJmol: [30, 180], order: [-1, 2]}
+card:
+  objective: maximise_yield
+  batch_size: 4
+  budget: 40
+  analyses: [{name: yield, cost: 1}]

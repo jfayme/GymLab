@@ -1,1 +1,26 @@
+# Third-party clones and archives (read-only, never committed)
 external/
+
+# Third-party data: never committed (CLAUDE.md). Checksum manifests and READMEs are.
+data/raw/*
+!data/raw/MANIFEST.sha256
+!data/raw/README.md
+data/processed/*
+!data/processed/README.md
+
+# Large binaries and pickles
+*.h5
+*.pkl
+*.zip
+
+# Generated viewers
+reports/worlds/
+
+# Python tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/

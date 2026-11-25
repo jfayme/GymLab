@@ -10,6 +10,7 @@ GymLab is a virtual chemistry environment for benchmarking experiment-planning a
 - Use float64 in JAX. Use the reduced kinetic form when the module set allows; test it against the ODE.
 - Log every validation run in `docs/validation_log.md`. Record any decision this file and the plan do not cover in `docs/decisions.md`.
 - Write documentation and reports in British English.
+- Resolve facts and transcribe definitions from the papers in `external/papers/` (PDFs, with Supplementary Information where available). Cite the page or section for every fact you take from them.
 
 ## Never
 
@@ -22,7 +23,7 @@ GymLab is a virtual chemistry environment for benchmarking experiment-planning a
 - Never install Summit or Olympus in the main environment (old pinned dependencies): copy their data with checksums, and run Summit strategies only through the adapter in a separate environment.
 - Never load pickles from external sources (pickles execute code). Never import code from `external/`; port it into `gymlab/` with attribution where the licence allows (Section 3.5 of the plan).
 - Run the Burés–Larrosa classifier only in its own environment (its `environment.yml`: Python 3.7, TensorFlow 2.1) through `adapters/bures_larrosa/`. Do not retrain it.
-- Never commit large binaries (model `.h5` files, archives) or third-party datasets to the repository: keep them in git-ignored `external/` with checksums in the data cards.
+- Never commit large binaries (model `.h5` files, archives), third-party datasets or papers to the repository: keep them in git-ignored `external/` with checksums in the data cards.
 - Never soften or hide a failed result.
 
 ## Key facts

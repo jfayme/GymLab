@@ -1,0 +1,90 @@
+[project]
+name = "gymlab"
+version = "0.0.1"
+description = "Virtual chemistry environment for benchmarking experiment-planning agents"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+license = { text = "Proprietary (not yet licensed)" }
+authors = [{ name = "GymLab team" }]
+dependencies = [
+    "arviz>=0.23.4",
+    "botorch>=0.18.1",
+    "diffrax>=0.7.2",
+    "gpytorch>=1.15.2",
+    "jax>=0.10.2",
+    "morfeus-ml>=0.8.0",
+    "numpy>=2.4.6",
+    "numpyro>=0.22.0",
+    "nutpie>=0.16.8",
+    "pandas>=3.1.1",
+    "pydantic>=2",
+    "pymc>=5.28.5",
+    "pyyaml>=6.0.4",
+    "rdkit>=2026.9.2",
+    "scikit-learn>=1.9.1",
+    "scipy>=1.17.1",
+    "torch>=2.15.0",
+]
+
+[project.scripts]
+gymlab = "gymlab.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["gymlab"]
+
+[tool.uv]
+required-environments = [
+    "sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "sys_platform == 'linux' and platform_machine == 'x86_64'",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+# checks/loading_optimum.py is the PI's reference check for finding R10, kept verbatim.
+extend-exclude = ["external", "notebooks", "checks/loading_optimum.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # allow Greek letters and typographic characters in text
+
+[tool.mypy]
+python_version = "3.11"
+packages = ["gymlab"]
+strict = true
+warn_unused_ignores = true
+plugins = ["pydantic.mypy"]
+
+[[tool.mypy.overrides]]
+module = ["scipy.*", "rdkit.*", "morfeus.*", "pymc.*", "arviz.*", "nutpie.*", "numpyro.*", "botorch.*", "gpytorch.*", "sklearn.*", "diffrax.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "data: needs the git-ignored raw data in data/raw (skipped when absent)",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.170.17",
+    "mypy>=2.4.1",
+    "pandas-stubs>=3.1.0.261029",
+    "pypdf>=7.1.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261122",
+]

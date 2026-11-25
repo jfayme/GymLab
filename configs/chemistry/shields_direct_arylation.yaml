@@ -1,0 +1,49 @@
+# Shields et al., Nature 2021: Pd-catalysed direct arylation (EXECUTION_PLAN.md, Sections 8.2 and Appendix B).
+# Descriptor choices are provisional until docs/descriptor_note_shields.md (P0.5).
+chemistry: shields_direct_arylation
+version: 1
+description: Direct arylation, 12 ligands x 4 bases x 4 solvents x 3 concentrations x 3 temperatures
+data: data/processed/shields/experiments.csv
+template: T1
+compare_templates: [T2]          # LOO check only (Section 8.2)
+factors:
+  ligand:
+    role: component
+    levels: [BrettPhos, PPhtBu2, tBPh-CPhos, PCy3 HBF4, PPh3, X-Phos, P(fur)3, PPh2Me,
+             GorlosPhos HBF4, JackiePhos, CgMe-PPh, PPhMe2]
+    descriptors: [vbur_min, homo]
+  base:
+    role: component
+    levels: [KOAc, KOPiv, CsOAc, CsOPiv]
+    descriptors: [anion_size, cation_radius]
+  solvent:
+    role: component
+    levels: [BuOAc, p-Xylene, BuCN, DMAc]
+    descriptors: [dielectric, kt_beta]
+  concentration: {role: amount, unit: M, levels: [0.057, 0.1, 0.153]}
+  temperature: {role: condition, unit: degC, levels: [90, 105, 120]}
+fixed:
+  time_h: {value: null, unit: h, note: resolve in P0.3}
+  catalyst_loading_mol_pct: {value: null, unit: mol%, note: resolve in P0.3}
+  substrate_ratio: {value: null, unit: equiv, note: resolve in P0.3}
+processes: [cat, side, dec]
+modules:
+  product_inhibition: infer
+  off_cycle: {mode: infer, component: base}
+  activation: off
+  deactivation_2nd: off
+  side_2nd_order: off
+  over_reaction: off
+operators:
+  threshold: {mode: on, on: ligand.vbur_min, target: cat, note: direction from the descriptor note}
+  pairwise_matching: {mode: infer, pairs: [[ligand, base], [base, solvent]]}
+  structured_residual: {mode: on, levels: [ligand, base, solvent], pairs: [[ligand, base]]}
+signs: {}                        # filled from the descriptor note, with reasons (P0.5)
+observables: [yield]
+measurement: {kind: yield_percent, unit: "%", censor_low: 1.0, censor_high: 99.5, noise: hetero}
+ranges: {E_kJmol: [30, 180], order: [-1, 2]}
+card:
+  objective: maximise_yield
+  batch_size: 5
+  budget: 50
+  analyses: [{name: yield, cost: 1}]

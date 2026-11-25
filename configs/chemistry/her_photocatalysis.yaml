@@ -1,0 +1,44 @@
+# Burger et al., Nature 2020, as packaged by HypBO: photocatalytic hydrogen evolution (EXECUTION_PLAN.md, Section 8.3).
+# Units are unresolved until P0.3: the column names encode stock concentrations, and they differ between files.
+# Ranges are HypBO's search bounds (external/HypBO/resources/functions/her_function.py).
+chemistry: her_photocatalysis
+version: 1
+description: Ten-component photocatalyst formulation (P10 conjugated polymer), H2 evolution
+data: data/processed/hypbo/her_bb.csv
+template: T6
+factors:
+  p10: {role: amount, unit: null, range: [1, 5], note: column P10-MIX1}
+  acid_red_87: {role: amount, unit: null, range: [0, 5], note: column AcidRed871_0gL}
+  methylene_blue: {role: amount, unit: null, range: [0, 5], note: column MethyleneB_250mgL}
+  rhodamine_b: {role: amount, unit: null, range: [0, 5], note: column RhodamineB1_0gL}
+  l_cysteine: {role: amount, unit: null, range: [0, 5], note: column L-Cysteine-100gL (50gL in her_function.py)}
+  naoh: {role: amount, unit: null, range: [0, 5], note: column NaOH-1M}
+  sodium_silicate: {role: amount, unit: null, range: [0, 5], note: column Sodiumsilicate-1wt}
+  nacl: {role: amount, unit: null, range: [0, 5], note: column NaCl-3M}
+  pvp: {role: amount, unit: null, range: [0, 5], note: column PVP-1wt}
+  sds: {role: amount, unit: null, range: [0, 5], note: column SDS-1wt}
+fixed:
+  irradiation: {value: null, note: lamp and wavelength; resolve in P0.3}
+  total_volume: {value: null, unit: mL, note: resolve in P0.3}
+  time_h: {value: null, unit: h, note: resolve in P0.3}
+latent:
+  ph: {kind: ph_charge_balance, inputs: [naoh, sodium_silicate, l_cysteine]}
+  ionic_strength: {kind: ionic_strength, inputs: [nacl, naoh, sodium_silicate]}
+  light_share: {kind: light_share, inputs: [p10, acid_red_87, methylene_blue, rhodamine_b]}
+  dispersion: {kind: dispersion, inputs: [sds, pvp, ionic_strength]}
+processes: [quench, decay, dec]  # provisional for T6; fixed in Phase 2 (P2.2)
+operators:
+  speciation: {mode: on, on: latent.ph, component: l_cysteine, note: active donor fraction from pH and pKa}
+  saturation: {mode: on, on: l_cysteine, target: quench}
+  threshold: {mode: dial, on: latent.dispersion, target: feasibility, note: aggregation; surfactant terms default to dial (R11)}
+  inner_filter: {mode: dial, on: [acid_red_87, methylene_blue, rhodamine_b], sign: open, note: dyes default to dial (R11); alignment acts here}
+  pairwise_matching: {mode: infer, prior: "regularised horseshoe, p0 = 2 of 45 pairs (Appendix A)"}
+observables: [h2]
+measurement: {kind: amount, unit: null, noise: hetero, note: proportional noise plus a floor; unit as the data's Target (P0.3)}
+batches: {column: Who, primary: BB, offset_levels: [SC]}
+ranges: {E_kJmol: [30, 180], order: [-1, 2]}
+card:
+  objective: maximise_h2
+  batch_size: 5
+  budget: 50
+  analyses: [{name: h2, cost: 1}]
