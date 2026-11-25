@@ -1,0 +1,35 @@
+# Conformer search and MLIP for computed descriptors (gymlab.descriptors.conformer, .mlip).
+# Ported from J. Ayme's bo_attention_smc (settings.toml, [conformer]) and cage_prediction
+# (settings.toml, [mlip]); the values are those projects' defaults unless noted.
+# docs/decisions.md, D-028.
+
+mlip:
+  # MACE-POLAR-1-L (Batatia et al., arXiv:2602.19411): trained on OMol25 (wB97M-V/def2-TZVPD,
+  # gas phase), total charge and spin as inputs, atomic charges as output. ASL licence.
+  model: mace-polar-1-l
+  device: cuda              # falls back to the CPU when CUDA is unavailable
+  default_dtype: float64    # relaxations in double precision (GymLab default)
+
+conformer:
+  # 1. Embedding with ETKDGv3.
+  confs_per_rot_bond: 50    # conformers embedded per rotatable bond
+  max_conformers: 500       # cap on the embedded conformer count
+  seed: 61453               # ETKDG seed (0xF00D, as in bo_attention_smc)
+  small_ring_torsions: true # small-ring torsion potentials
+  prune_rms_thresh: 0.5     # drop near-duplicate embeddings, Angstrom
+  n_threads: 0              # RDKit threads; 0 uses every core
+  # 2. Force-field optimisation (MMFF94, or UFF where MMFF lacks parameters).
+  max_iters: 2000
+  # 3. Pre-filtering and clustering: what the MLIP is asked to relax.
+  mmff_window_kcal: 10.0
+  rmsd_cluster_thresh: 0.3
+  max_automorphisms: 5000
+  pre_filter_conf_max: 20
+  # 4. MLIP relaxation (BFGS).
+  fmax: 0.05                # eV/Angstrom
+  opt_steps: 500
+  log_every: 10
+  # 5. Duplicate removal and the ensemble returned.
+  dedup_energy_kcal: 0.1
+  dedup_rmsd: 0.125
+  max_final: 20

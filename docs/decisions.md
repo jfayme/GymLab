@@ -24,7 +24,7 @@ Choices that EXECUTION_PLAN.md and CLAUDE.md do not cover, or where the PI has o
 
 **D-010. torch comes from the PyTorch CPU wheel index.** Otherwise Linux CI would download several gigabytes of CUDA wheels. The plan's stack is CPU-only (Section 3.2). *Claude Code.*
 
-**D-011. xtb-python is not installed in the main environment.** `xtb-python` is not on PyPI; the PyPI packages `xtb` (22.1) and `tblite` (0.8.0) offer no Windows wheel and would need a Fortran toolchain to build (checked 25 Nov 2026 with `uv pip install --dry-run --only-binary :all:`). Phase 0 runs no xTB (the correction is planned, not run). The route for xTB (xtb-python on Linux or Barkla, or the xtb binary driven through morfeus) is decided when the correction is run. *Claude Code; to revisit before P3.6.*
+**D-011. xtb-python is not installed in the main environment** (superseded by D-028: an MLIP replaces xTB). `xtb-python` is not on PyPI; the PyPI packages `xtb` (22.1) and `tblite` (0.8.0) offer no Windows wheel and would need a Fortran toolchain to build (checked 25 Nov 2026 with `uv pip install --dry-run --only-binary :all:`). Phase 0 runs no xTB (the correction is planned, not run). The route for xTB (xtb-python on Linux or Barkla, or the xtb binary driven through morfeus) is decided when the correction is run. *Claude Code; to revisit before P3.6.*
 
 **D-012. PyMC's C backend is unavailable on the Windows development machine** (no g++). Phase 1 should sample through nutpie or NumPyro (both run on JAX; nutpie can also use numba), which the plan already allows (Section 6.5). PyTensor warns about this on import. *Claude Code; flagged for Phase 1.*
 
@@ -64,3 +64,29 @@ Choices that EXECUTION_PLAN.md and CLAUDE.md do not cover, or where the PI has o
 **D-026. HypBO BB test tier: 70 rows (10.3%), stratified by campaign fifth × control/search row, seed 20261125.** The plan asks for "a stratified 10% of BB set aside at the start" without naming the strata. BB is one sequential campaign (random first batch, then optimised batches) with interleaved baseline controls. Stratifying by position in the campaign and by row type spreads the test set across the search, and it needs no H₂ values. The split was drawn before any outcome summary, and the audit excludes it. Indices: `data/splits/hypbo_bb_test.json` (row positions only, committed). The Phase 1 DataGuard must load this file. *Claude Code; PI to confirm.*
 
 **D-027. M6 is not used for the formulation world.** The BB zero share is 0.5% (3 of 607 calibration and validation rows), below the 5% threshold in Section 8.3. This applies the plan's own rule to a marginal count (P0.6). *Claude Code.*
+
+## After the STOP 0 draft (PI request, 25 Nov 2026)
+
+**D-028. An MLIP replaces xTB for computed ligand descriptors** (plan, Section 3.5; supersedes D-011).
+- **Model:** MACE-POLAR-1-L (Batatia et al., arXiv:2602.19411; OMol25, ωB97M-V; atomic charges as output).
+- **Pipeline:** the conformer search is ported from the PI's bo_attention_smc (`core/conformer.py`) and cage_prediction (`conformer.py`, `mlip.py`): RDKit ETKDGv3, MMFF/UFF, Butina clustering, MLIP BFGS relaxation, deduplication. The steric descriptors follow kraken's DFT workflow, ported from its MIT-licensed code (`PL_dft_library_201027.py`): dummy Pd at 2.28 Å, then morfeus buried volume and Sterimol with kraken's settings. A cone angle about the dummy is added.
+- **Electronics (PI decision):** "MLIP only; not all descriptors are needed". Vmin and HOMO have no MLIP counterpart, so a world whose ligands include any outside kraken cannot use them. The MACE-POLAR-1 charge on P is tested as a stand-in for kraken's NBO charge.
+- **Correction:** every MLIP descriptor is corrected to kraken by the linear-map-and-R² ≥ 0.8 rule of Section 3.5, on stratified kraken ligands (`gymlab.descriptors.mlip_correction`). The Shields world is unaffected: all its ligands are in kraken, and it keeps `vmin`.
+- **UMA** is not in the main environment. fairchem-core needs torch 2.13 and e3nn 0.6, which conflict with MACE's e3nn 0.4.4, and its weights are gated. The PI's cage benchmark also put it behind MACE-POLAR-1-L on crystal relaxations (mean scaled error 1.5–1.6 against 0.61).
+- **Licence:** the MACE-POLAR-1 weights are under the ASL (Academic Software Licence), which limits commercial use. This must be cleared before any release that ships MLIP-derived values.
+
+*PI request; Claude Code.*
+
+**D-029. torch uses the CUDA 13.2 build on Windows and the CPU build on Linux, at the same version (2.15.0).** The MLIP runs on the workstation's RTX 5090. The cu130 index has no torch 2.15.0 wheel for Windows (it stops at 2.14.1), while cu132 has one. uv now resolves only for the two supported platforms, Windows x86-64 and Linux x86-64 (`[tool.uv] environments`). `mace-torch[polar]` 0.3.17 was added. No existing pin changed except torch's build tag on Windows (lock diff checked). Smart App Control blocks nothing in the new CUDA build (`checks/native_imports.py`). *PI decision.*
+
+**D-030. Exception to "never unpickle third-party models": MLIP foundation weights.** MACE model files are torch pickles. mace-torch loads them with `weights_only=False` and sets `TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD=1` for the whole process when imported. Such weights cannot be refitted from a recipe (OMol25 has 100 million structures), and the PI asked for this model.
+
+Mitigations:
+- `gymlab.descriptors.mlip` checks the SHA-256 of the checkpoint against the official release digests (github.com/ACEsuit/mace-foundations, release `mace_polar_1`, from the GitHub API) **before** loading it, and refuses any other file.
+- MACE is imported only by the descriptor pipeline, never by the evaluator, the episode runner or the viewer, because of the process-wide environment variable.
+
+The rule stands for everything else: the HypBO emulator and the Burés–Larrosa training set stay unloaded. *PI request; Claude Code.*
+
+## Phase 1
+
+**D-031 (25 Nov 2026). STOP 0 signed off: Phase 1 starts.** The PI instructed "start building phase 1". The STOP 0 open questions (reports/stop0_summary.md, Sections 2 and 5) keep their recorded defaults until the PI answers them: D-019, D-024, D-026, both solvent descriptors with `kt_beta` unsigned, and the HER pH sign signed. *PI.*

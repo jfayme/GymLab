@@ -63,14 +63,14 @@ Signed priors use ±HalfNormal(0.75), and unsigned ones Normal(0, 0.75) (Appendi
 - **Off-cycle reservoir in the base.** Excess carboxylate (3 equiv.) can hold Pd as off-cycle bis(carboxylate) or bridged species, giving a fractional or negative order in base. It is identifiable only through the four bases. Kept as `infer`.
 - Activation, second-order deactivation and the loading options stay `off` (R2: loading and time are fixed in this dataset).
 
-## Correction plan for ligands outside kraken (plan, Section 3.5)
+## Ligands outside kraken: MLIP descriptors (plan, Section 3.5, as amended by D-028)
 
-kraken covers all 12 Shields ligands and both extended-set ligands, so **the Shields world needs no correction**. For later ligand sets (P3.6) that include ligands missing from kraken's DFT set:
+kraken covers all 12 Shields ligands and both extended-set ligands, so **the Shields world needs no correction** and keeps `vmin`. For later ligand sets (P3.6) that include ligands missing from kraken's DFT set, the xTB route is replaced by an MLIP route (PI decision, 25 Nov 2026):
 
-1. Compute xTB-level descriptors with kraken's own workflow (SI pp. 2–3: GFN2-xTB optimisation and CREST 2.8 conformer ensembles, free ligand and LNi(CO)₃), with morfeus for the steric descriptors using kraken's settings (Bondi radii × 1.17, 3.5 Å sphere, H excluded; SI p. 12).
-2. Validate that pipeline first against kraken's **own** xTB sheets (`XTB_data_noNi`, `XTB_data_Ni`) for at least 30 kraken ligands, chosen by seeded stratified sampling over the `vbur_min` and `vmin` quartiles. A pipeline that does not reproduce kraken's xTB values cannot be corrected towards its DFT values.
-3. For each descriptor, fit a linear map from our xTB values to kraken's DFT values on those ligands. Apply it, report R² and RMSE, and mark any descriptor with R² < 0.8 as unreliable for mixing.
-4. Run xTB on Linux (CI image or Barkla), not on the Windows development machine (D-011).
+1. **Conformers:** MACE-POLAR-1-L relaxation of RDKit/MMFF conformer ensembles (`gymlab.descriptors.conformer`, ported from the PI's bo_attention_smc and cage_prediction).
+2. **Sterics:** computed exactly as kraken's DFT workflow computes them (`gymlab.descriptors.sterics`): dummy Pd at 2.28 Å; morfeus buried volume (Bondi × 1.17, 3.5 Å, H excluded); Sterimol with Paton's radii. Also the cone angle about the dummy, and the MACE-POLAR-1 charge on P.
+3. **Correction:** for each descriptor, a linear map from the MLIP value to kraken's value, fitted on stratified kraken ligands. R² < 0.8 marks a descriptor unreliable for mixing. Results: [mlip_correction_v0.md](mlip_correction_v0.md).
+4. **Electronics:** Vmin and HOMO have no MLIP counterpart. A world with any ligand outside kraken must choose its ligand descriptors from the corrected, reliable MLIP set (PI: "not all descriptors are needed").
 
 ## Changes made to the configuration
 

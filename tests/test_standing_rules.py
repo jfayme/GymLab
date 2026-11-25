@@ -79,3 +79,22 @@ def test_kinetics_uses_float64() -> None:
     import gymlab.kinetics  # noqa: F401  (switches JAX to float64)
 
     assert jnp.zeros(1).dtype == jnp.float64
+
+
+def test_mace_is_imported_only_by_the_descriptor_pipeline() -> None:
+    """mace-torch sets TORCH_FORCE_NO_WEIGHTS_ONLY_LOAD process-wide (D-030), so only
+    gymlab.descriptors.mlip may import it."""
+    offenders: list[str] = []
+    for path in _modules():
+        if path.relative_to(PACKAGE).as_posix() == "descriptors/mlip.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                names = [node.module or ""]
+            if any(n == "mace" or n.startswith("mace.") for n in names):
+                offenders.append(f"{path}:{node.lineno}")
+    assert not offenders, "only gymlab/descriptors/mlip.py may import mace: " + ", ".join(offenders)

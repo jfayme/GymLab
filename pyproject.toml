@@ -12,6 +12,7 @@ dependencies = [
     "diffrax>=0.7.2",
     "gpytorch>=1.15.2",
     "jax>=0.10.2",
+    "mace-torch[polar]>=0.3.17",
     "morfeus-ml>=0.8.0",
     "numpy>=2.4.6",
     "numpyro>=0.22.0",
@@ -38,7 +39,7 @@ build-backend = "hatchling.build"
 packages = ["gymlab"]
 
 [tool.uv]
-required-environments = [
+environments = [
     "sys_platform == 'win32' and platform_machine == 'AMD64'",
     "sys_platform == 'linux' and platform_machine == 'x86_64'",
 ]
@@ -48,8 +49,18 @@ name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
 
+# CUDA 13.2 build on the Windows workstation (RTX 5090, sm_120), CPU build elsewhere (CI);
+# same torch version on both (docs/decisions.md, D-029).
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
 [tool.uv.sources]
-torch = [{ index = "pytorch-cpu" }]
+torch = [
+    { index = "pytorch-cu132", marker = "sys_platform == 'win32'" },
+    { index = "pytorch-cpu", marker = "sys_platform != 'win32'" },
+]
 
 [tool.ruff]
 line-length = 100
@@ -69,14 +80,20 @@ warn_unused_ignores = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "rdkit.*", "morfeus.*", "pymc.*", "arviz.*", "nutpie.*", "numpyro.*", "botorch.*", "gpytorch.*", "sklearn.*", "diffrax.*"]
+module = ["scipy.*", "rdkit.*", "morfeus.*", "ase.*", "mace.*", "pymc.*", "arviz.*", "nutpie.*", "numpyro.*", "botorch.*", "gpytorch.*", "sklearn.*", "diffrax.*"]
 ignore_missing_imports = true
+
+# ASE ships without type hints; the two modules that drive it may call its untyped API.
+[[tool.mypy.overrides]]
+module = ["gymlab.descriptors.mlip", "gymlab.descriptors.conformer"]
+disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers"
 markers = [
     "data: needs the git-ignored raw data in data/raw (skipped when absent)",
+    "mlip: runs the MACE-POLAR-1 model (skipped unless its weights are cached)",
 ]
 
 [dependency-groups]
