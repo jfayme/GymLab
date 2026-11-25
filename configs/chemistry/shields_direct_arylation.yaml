@@ -12,7 +12,7 @@ factors:
     role: component
     levels: [BrettPhos, PPhtBu2, tBPh-CPhos, PCy3 HBF4, PPh3, X-Phos, P(fur)3, PPh2Me,
              GorlosPhos HBF4, JackiePhos, CgMe-PPh, PPhMe2]
-    descriptors: [vbur_min, homo]
+    descriptors: [vbur_min, vmin]  # docs/descriptor_note_shields.md
   base:
     role: component
     levels: [KOAc, KOPiv, CsOAc, CsOPiv]
@@ -73,10 +73,15 @@ modules:
   side_2nd_order: off
   over_reaction: off
 operators:
-  threshold: {mode: on, on: ligand.vbur_min, target: cat, note: direction from the descriptor note}
+  threshold: {mode: on, on: ligand.vbur_min, target: cat, sign: "+", note: active above the steric threshold (descriptor note)}
   pairwise_matching: {mode: infer, pairs: [[ligand, base], [base, solvent]]}
   structured_residual: {mode: on, levels: [ligand, base, solvent], pairs: [[ligand, base]]}
-signs: {}                        # filled from the descriptor note, with reasons (P0.5)
+# Signed coefficient priors from docs/descriptor_note_shields.md (P0.5); all others unsigned.
+signs:
+  "cat:ligand.vbur_min": {sign: "+", reason: "bulkier ligands favour monoligated Pd with the open site needed for oxidative addition and CMD (Shields SI p. 58)"}
+  "cat:base.anion_volume": {sign: "+", reason: "pivalate is the bulkier, more basic and more soluble carboxylate, the standard CMD proton shuttle"}
+  "cat:base.cation_radius": {sign: "+", reason: "caesium carboxylates are more soluble in organic solvents and form looser ion pairs than potassium ones"}
+  "cat:solvent.dielectric": {sign: "+", reason: "a polar medium dissolves the carboxylate salt and stabilises the polar CMD transition state"}
 observables: [yield]
 measurement: {kind: yield_percent, unit: "%", censor_low: 1.0, censor_high: 99.5, noise: hetero}
 ranges: {E_kJmol: [30, 180], order: [-1, 2]}

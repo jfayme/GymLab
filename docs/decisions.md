@@ -56,3 +56,7 @@ Choices that EXECUTION_PLAN.md and CLAUDE.md do not cover, or where the PI has o
 *Claude Code.*
 
 **D-023. Configurations name their catalogue version** (`catalogue: v0`; Section 4.3), so the configuration hash changes if descriptor meanings change. The Shields base descriptor `anion_size` (Appendix B) is named `anion_volume`, after the computed quantity. *Claude Code.*
+
+**D-024. Shields ligand electronic descriptor: Vmin, not HOMO** (Appendix B lists `homo` as provisional). Vmin is localised on the P lone pair, and over the 12 Shields ligands it is less correlated with `vbur_min` (−0.49 against +0.64). Four coefficients are signed (`vbur_min`, `anion_volume`, `cation_radius`, `dielectric`), plus the gate direction; the rest are unsigned. Reasons: docs/descriptor_note_shields.md. *Claude Code; PI to review at STOP 0.*
+
+**D-025. Exposure to published results is disclosed in both descriptor notes.** While resolving facts from the papers, Claude Code saw published outcome statements: a top-condition remark in the Shields SI (Fig. S52), and Burger et al.'s best formulation and selected components. The notes say so and leave unsigned any effect that only the published outcome would motivate. *Claude Code.*
