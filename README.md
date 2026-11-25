@@ -15,4 +15,14 @@ uv run ruff check . && uv run mypy
 uv run gymlab validate-config configs/chemistry/*.yaml
 ```
 
-Third-party data are never committed: they live in the git-ignored `external/` folder.
+## Data
+
+Third-party data are never committed. Clone the sources into the git-ignored `external/` folder at the commits in [docs/data_cards/sources.md](docs/data_cards/sources.md) (with `git -c core.autocrlf=false clone`), add the PI-supplied files, then rebuild `data/raw/`:
+
+```sh
+uv run python -m gymlab.data.raw sync     # copies and checks every file against data/raw/MANIFEST.sha256
+```
+
+## Windows note
+
+Smart App Control blocks some unsigned native libraries. `uv run python checks/native_imports.py rdkit` reports any that are blocked (docs/decisions.md, D-016).
