@@ -144,3 +144,14 @@ def test_cli_validate_config(tmp_path: Path, capsys: pytest.CaptureFixture[str])
     bad = tmp_path / "bad.yaml"
     bad.write_text("chemistry: Bad Name\n", encoding="utf-8")
     assert main(["validate-config", str(bad)]) == 1
+
+
+@pytest.mark.parametrize("name", ["shields_direct_arylation", "her_photocatalysis"])
+def test_real_chemistries_have_resolved_sourced_facts(name: str) -> None:
+    """P0.3 acceptance: every fixed value has a source; every amount or condition has a unit."""
+    config = load_config(ROOT / "configs" / "chemistry" / f"{name}.yaml")
+    unresolved = [k for k, v in config.fixed.items() if v.value is None or not v.source]
+    assert not unresolved, f"fixed values without a value or source: {unresolved}"
+    no_unit = [k for k, f in config.factors.items() if f.role != "component" and not f.unit]
+    assert not no_unit, f"factors without a unit: {no_unit}"
+    assert config.measurement.unit

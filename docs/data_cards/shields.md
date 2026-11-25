@@ -25,12 +25,29 @@
 - **Ligands** (EDBO names): BrettPhos, PPhtBu2, tBPh-CPhos, PCy3 HBF4, PPh3, X-Phos, P(fur)3, PPh2Me, GorlosPhos HBF4, JackiePhos, CgMe-PPh, PPhMe2. The two HBF4 salts are given as free-phosphine SMILES.
 - **Bases:** KOAc, KOPiv, CsOAc, CsOPiv (a 2 × 2 of anion and cation).
 - **Solvents:** BuOAc, p-xylene, BuCN, DMAc.
-- **Concentration:** 0.057, 0.1, 0.153 (M; unit and what it refers to: P0.3).
+- **Concentration:** 0.057, 0.1, 0.153 M of the limiting aryl bromide (derived; see below).
 - **Temperature:** 90, 105, 120 °C.
 
-## Fixed conditions and units
+## Fixed conditions and units (P0.3)
 
-To be resolved in P0.3 from the paper and its SI, with page references: reaction time, catalyst (Pd source and loading), ligand loading, substrate identities and ratio, the limiting reagent, what `Concentration` refers to, and the yield's analytical method. The paper's Methods mention ¹⁹F NMR yields against 1-fluoronaphthalene (PDF p. 10; to be confirmed for this reaction in P0.3).
+The reaction is reaction 3 of the paper: Pd-catalysed direct arylation of 1-methyl-1H-imidazole-4-carbonitrile with 1-bromo-2-fluorobenzene, giving 5-(2-fluorophenyl)-1-methyl-1H-imidazole-4-carbonitrile. It is a step in the commercial synthesis of BMS-911543 (SI p. 57). "SI p." is the printed page of the Shields SI (PDF page = SI page + 1). "PDF p." is a page of the article PDF.
+
+| Fact | Value | Source |
+| --- | --- | --- |
+| Reaction time | 24 h | SI p. 61, Reaction Execution: "stirred at the desired temperature (90, 105 or 120 °C) for 24 h" |
+| Limiting reagent | 1-bromo-2-fluorobenzene, 0.02 mmol per well | SI p. 60. The paper's mol% and equivalents are relative to it: 0.45 µmol dimer / 20 µmol = 2.25 mol%; 1.0 µmol ligand / 20 µmol = 5 mol% |
+| Precatalyst and loading | [Pd(allyl)Cl]₂, 2.25 mol% (dimer) = **4.5 mol% Pd** | Article Fig. 4a, PDF p. 6; SI p. 60 (0.45 µmol dimer per well); the single-precatalyst choice is on SI p. 58 |
+| Ligand loading | 5 mol% (1.0 µmol per well); L : Pd ≈ 1.1 | Article Fig. 4a, PDF p. 6; SI p. 60 (100 µL of a 25 µmol / 2.5 mL solution). The HBF₄ salts are weighed as salts; the base frees the phosphine |
+| Base | 3 equiv. (0.045 mmol per well) | Article Fig. 4a, PDF p. 6; SI p. 60 |
+| Imidazole | **2 equiv.** (derived) | Derived from SI pp. 60–61: 0.04 mmol imidazole per well against 0.02 mmol aryl bromide (0.039–0.0405 mmol from the stated volumes and concentrations). The paper states no equivalents for it |
+| What `Concentration` refers to | The aryl bromide (derived) | Derived from SI pp. 60–61: 0.02 mmol in 350, 200 or 130 µL of solution gives 0.057, 0.10 or 0.154 M. About 75% of each mixture (263, 150 or 98 µL) is then moved onto the base, which keeps the concentrations and gives 3 equiv. base on the transferred 0.015 mmol |
+| Temperature | 90, 105, 120 °C | SI p. 61 |
+| Atmosphere | Glovebox; sealed 96-well plates | SI pp. 60–61 |
+| Yield analysis | UHPLC-MS against 4,4′-di-tert-butylbiphenyl internal standard, with a calibration curve of the isolated product; yields rounded to 2 decimals | Article Methods, PDF p. 10; SI pp. 61–63 |
+
+The ¹⁹F NMR method in the article's Methods (PDF p. 10) belongs to reaction 5, not to this reaction.
+
+For the engine (plan, Section 5): catalyst C(0)/S(0) = 0.045 (Pd atoms per aryl bromide), and t_rxn = 24 h.
 
 ## Known issues
 

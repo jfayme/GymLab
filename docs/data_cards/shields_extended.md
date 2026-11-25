@@ -17,7 +17,7 @@ Two new ligands, 128 runs each:
 - `P(C1=CC=CC=C1)(C2CCCCC2)C3=CC=CC=C3`, PPh₂Cy (kraken DFT ID 162);
 - `C1(P(C2CCCCC2)C3CCCCC3)=CC=CC=C1C4=CC=CC=C4`, CyJohnPhos (kraken DFT ID 5).
 
-The 4 bases × 4 solvents × 3 concentrations × 3 temperatures would give 144 runs per ligand, so these 128 cover part of that grid. Which combinations are present is a structural check for P0.6. The ligands' identities and names still need confirming against the paper (P0.3).
+The 4 bases × 4 solvents × 3 concentrations × 3 temperatures would give 144 runs per ligand, so these 128 cover part of that grid. Which combinations are present is a structural check for P0.6. The paper names them P(Ph)₂Cy and Cy-JohnPhos (Shields et al. SI p. 70, Fig. S45: "We selected P(Ph)2Cy and Cy-JohnPhos as ligands to include in the test set"). The same reaction conditions apply as for the main grid ([shields](shields.md)).
 
 ## Known issues
 

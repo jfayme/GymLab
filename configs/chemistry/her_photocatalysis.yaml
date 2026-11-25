@@ -1,26 +1,46 @@
 # Burger et al., Nature 2020, as packaged by HypBO: photocatalytic hydrogen evolution (EXECUTION_PLAN.md, Section 8.3).
-# Units are unresolved until P0.3: the column names encode stock concentrations, and they differ between files.
-# Ranges are HypBO's search bounds (external/HypBO/resources/functions/her_function.py).
+# Units (P0.3): P10 is a mass in mg; every other component is a volume in mL of its stock solution, within a
+# fixed 5 mL of liquid made up with water (Burger et al. 2020, Fig. 4 legend, PDF p. 4; text PDF p. 3).
+# Stock concentrations are known only from the column labels (docs/data_cards/hypbo_her.md); the L-cysteine
+# stock is an open question. Ranges are HypBO's search bounds (her_function.py).
 chemistry: her_photocatalysis
 version: 1
 description: Ten-component photocatalyst formulation (P10 conjugated polymer), H2 evolution
 data: data/processed/hypbo/her_bb.csv
 template: T6
 factors:
-  p10: {role: amount, unit: null, range: [1, 5], note: column P10-MIX1}
-  acid_red_87: {role: amount, unit: null, range: [0, 5], note: column AcidRed871_0gL}
-  methylene_blue: {role: amount, unit: null, range: [0, 5], note: column MethyleneB_250mgL}
-  rhodamine_b: {role: amount, unit: null, range: [0, 5], note: column RhodamineB1_0gL}
-  l_cysteine: {role: amount, unit: null, range: [0, 5], note: column L-Cysteine-100gL (50gL in her_function.py)}
-  naoh: {role: amount, unit: null, range: [0, 5], note: column NaOH-1M}
-  sodium_silicate: {role: amount, unit: null, range: [0, 5], note: column Sodiumsilicate-1wt}
-  nacl: {role: amount, unit: null, range: [0, 5], note: column NaCl-3M}
-  pvp: {role: amount, unit: null, range: [0, 5], note: column PVP-1wt}
-  sds: {role: amount, unit: null, range: [0, 5], note: column SDS-1wt}
+  p10: {role: amount, unit: mg, range: [1, 5], note: "column P10-MIX1; solid, dispensing resolution 0.2 mg"}
+  acid_red_87: {role: amount, unit: mL, range: [0, 5], note: column AcidRed871_0gL; stock 1.0 g/L (label)}
+  methylene_blue: {role: amount, unit: mL, range: [0, 5], note: column MethyleneB_250mgL; stock 250 mg/L (label)}
+  rhodamine_b: {role: amount, unit: mL, range: [0, 5], note: column RhodamineB1_0gL; stock 1.0 g/L (label)}
+  l_cysteine: {role: amount, unit: mL, range: [0, 5], note: "column L-Cysteine-100gL; stock 100 g/L (label); OPEN, see data card"}
+  naoh: {role: amount, unit: mL, range: [0, 5], note: column NaOH-1M; stock 1 M (label)}
+  sodium_silicate: {role: amount, unit: mL, range: [0, 5], note: "column Sodiumsilicate-1wt; sodium disilicate Na2Si2O5, stock 1 wt% (label)"}
+  nacl: {role: amount, unit: mL, range: [0, 5], note: column NaCl-3M; stock 3 M (label)}
+  pvp: {role: amount, unit: mL, range: [0, 5], note: column PVP-1wt; stock 1 wt% (label)}
+  sds: {role: amount, unit: mL, range: [0, 5], note: column SDS-1wt; stock 1 wt% (label)}
 fixed:
-  irradiation: {value: null, note: lamp and wavelength; resolve in P0.3}
-  total_volume: {value: null, unit: mL, note: resolve in P0.3}
-  time_h: {value: null, unit: h, note: resolve in P0.3}
+  total_liquid_volume:
+    value: 5.0
+    unit: mL
+    source: "Burger et al. 2020, PDF p. 3: 'the need to keep a constant liquid volume (5 ml)'; water makes up the balance (SI data column water_dispensed)"
+  time_h:
+    value: 1.0
+    unit: h
+    source: "Burger et al. 2020, Extended Data Fig. 6 legend, PDF p. 13: 'the photolysis time itself was 60 min'"
+  irradiation:
+    value: LED panels (400-700 nm) plus BL368 fluorescent tubes, from below; UV and visible
+    source: "Burger et al. 2020 SI, section 2.4, SI p. 17; article PDF p. 2 ('a mixture of ultraviolet and visible light')"
+  temperature_C:
+    value: 20.6-23.5
+    unit: degC
+    source: "Burger et al. 2020 SI, section 2.4, SI p. 17: sample-rack temperature range during the experiments"
+  vial:
+    value: 10 mL headspace vial, N2-purged and crimp-capped, with glass beads; vibration mixing
+    source: "Burger et al. 2020, Methods, PDF p. 6; SI section 2.4, SI p. 17"
+  h2_analysis:
+    value: headspace GC (Agilent 7890B with pulsed discharge detector)
+    source: "Burger et al. 2020, Methods, PDF p. 6; SI section 2.5, SI p. 17"
 latent:
   ph: {kind: ph_charge_balance, inputs: [naoh, sodium_silicate, l_cysteine]}
   ionic_strength: {kind: ionic_strength, inputs: [nacl, naoh, sodium_silicate]}
@@ -34,7 +54,7 @@ operators:
   inner_filter: {mode: dial, on: [acid_red_87, methylene_blue, rhodamine_b], sign: open, note: dyes default to dial (R11); alignment acts here}
   pairwise_matching: {mode: infer, prior: "regularised horseshoe, p0 = 2 of 45 pairs (Appendix A)"}
 observables: [h2]
-measurement: {kind: amount, unit: null, noise: hetero, note: proportional noise plus a floor; unit as the data's Target (P0.3)}
+measurement: {kind: amount, unit: umol, noise: hetero, note: H2 evolved in the 60 min photolysis (Target; equals hydrogen_evolution_micromol in Burger et al. SI data); proportional noise plus a floor}
 batches: {column: Who, primary: BB, offset_levels: [SC]}
 ranges: {E_kJmol: [30, 180], order: [-1, 2]}
 card:

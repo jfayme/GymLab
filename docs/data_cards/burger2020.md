@@ -13,11 +13,12 @@
 ## Columns
 
 - `hydrogen_evolution_micromol` and `oxygen_evolution_micromol`.
-- For each of the 11 dispensed liquids, `<component>_to_dispense` (the target) and `<component>_dispensed` (the measured amount). The components are P10-MIX1, water, NaCl-3M, PVP-1wt, SDS-1wt, Sodiumsilicate-1wt, AcidRed871_0gL, RhodamineB1_0gL, MethyleneB_250mgL, NaOH-1M and L-Cysteine-100gL.
+- For each of the 11 dispensed components (P10 and ten liquids, water included), `<component>_to_dispense` (the target) and `<component>_dispensed` (the measured amount). The components are P10-MIX1, water, NaCl-3M, PVP-1wt, SDS-1wt, Sodiumsilicate-1wt, AcidRed871_0gL, RhodamineB1_0gL, MethyleneB_250mgL, NaOH-1M and L-Cysteine-100gL.
 
-Its component names match HypBO's BB spelling, and it adds a water column. The first rows agree with HypBO's BB values on some components (P10, Acid Red 87, rhodamine B) but not on others (NaCl, PVP, L-cysteine). The full row-by-row comparison is P0.3.
+Its component names match HypBO's BB spelling, and it adds a water column.
 
-## To resolve in P0.3
+## Resolved in P0.3
 
-- The units of `_to_dispense` and `_dispensed` (mL of stock solution? and P10 as a dispersion?), from the paper's Methods and SI.
-- Why the file has 595 rows against 677 in HypBO's BB file.
+- **Units:** `_to_dispense` and `_dispensed` are mL of stock solution for the liquids (water included) and mg for P10 (article Fig. 4 legend, PDF p. 4). Every row's target liquid volumes add up to exactly 5.00 mL; the measured volumes add up to 4.905–5.095 mL. Targets are on the 0.25 mL and 0.2 mg grids (PDF p. 3).
+- **H₂:** `hydrogen_evolution_micromol` is µmol of H₂ after the 60 min photolysis (Extended Data Fig. 6 legend, PDF p. 13).
+- **Relation to HypBO BB:** 581 of the 595 rows equal BB rows exactly, matching HypBO's values to the `_dispensed` columns and its `Target` to `hydrogen_evolution_micromol`. BB adds batch 1 (16 rows) and the baseline controls (80 more rows), which this file leaves out. The file's last 14 rows (indices 581–594) match no BB row; this is an open question ([hypbo_her](hypbo_her.md)).

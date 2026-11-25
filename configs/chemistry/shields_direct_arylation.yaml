@@ -22,10 +22,47 @@ factors:
     descriptors: [dielectric, kt_beta]
   concentration: {role: amount, unit: M, levels: [0.057, 0.1, 0.153]}
   temperature: {role: condition, unit: degC, levels: [90, 105, 120]}
+# Fixed conditions (P0.3). "SI p." = printed page of the Shields SI; "PDF p." = page of the article PDF.
+# Amounts are relative to the limiting aryl bromide (1-bromo-2-fluorobenzene).
 fixed:
-  time_h: {value: null, unit: h, note: resolve in P0.3}
-  catalyst_loading_mol_pct: {value: null, unit: mol%, note: resolve in P0.3}
-  substrate_ratio: {value: null, unit: equiv, note: resolve in P0.3}
+  time_h:
+    value: 24
+    unit: h
+    source: "Shields et al. 2021 SI, Reaction Execution, SI p. 61: 'stirred at the desired temperature (90, 105 or 120 C) for 24 h'"
+  limiting_reagent:
+    value: 1-bromo-2-fluorobenzene
+    source: "SI p. 60 (Reaction Execution): 0.02 mmol per well; mol% and equivalents in the paper refer to it (article Fig. 4a, PDF p. 6)"
+  coupling_partner:
+    value: 1-methyl-1H-imidazole-4-carbonitrile
+    source: "SI pp. 60-61 (Reaction Execution)"
+  precatalyst:
+    value: "[Pd(allyl)Cl]2"
+    source: "SI p. 58 (single precatalyst chosen); SI p. 60; article Fig. 4a, PDF p. 6"
+  catalyst_loading_mol_pct:
+    value: 4.5
+    unit: mol% Pd
+    source: "article Fig. 4a, PDF p. 6: [PdCl(allyl)]2 2.25 mol% (dimer), i.e. 4.5 mol% Pd; SI p. 60: 0.45 umol dimer per 0.02 mmol ArBr"
+  ligand_loading_mol_pct:
+    value: 5.0
+    unit: mol%
+    source: "article Fig. 4a, PDF p. 6: Ligand (5 mol%); SI p. 60: 1.0 umol ligand per well (100 uL of 25 umol / 2.5 mL)"
+  base_equiv:
+    value: 3.0
+    unit: equiv
+    source: "article Fig. 4a, PDF p. 6: Base (3 equiv.); SI p. 60: 0.045 mmol base per well"
+  imidazole_equiv:
+    value: 2.0
+    unit: equiv
+    source: "derived from SI pp. 60-61: 0.04 mmol imidazole and 0.02 mmol ArBr per well (0.039-0.0405 mmol from the stated volumes); not stated as equivalents in the paper"
+  concentration_refers_to:
+    value: aryl bromide
+    source: "derived from SI pp. 60-61: 0.02 mmol ArBr in 350, 200 or 130 uL gives 0.057, 0.10 or 0.154 M, the three Concentration levels"
+  yield_analysis:
+    value: UHPLC-MS, 4,4'-di-tert-butylbiphenyl internal standard, calibration curve of isolated product
+    source: "article Methods, PDF p. 10; SI pp. 61-63"
+  atmosphere:
+    value: glovebox (inert), sealed 96-well plates
+    source: "SI pp. 60-61"
 processes: [cat, side, dec]
 modules:
   product_inhibition: infer
