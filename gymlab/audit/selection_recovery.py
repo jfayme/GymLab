@@ -105,9 +105,13 @@ def run_world(i: int, arm: str, chemistry: str, seed: int, all_candidates: bool)
     designs = candidate_pool(cfg)
     rng = np.random.default_rng(np.random.SeedSequence([seed, i]))
     params = replace(sample_prior_params(cfg, enc, seed + i, priors), gate=None, extra_gates=())
-    gate, visible = plant_clear_gate(
-        cfg, enc, designs, params, rng, priors, active_cut(cfg, priors)
-    )
+    try:
+        gate, visible = plant_clear_gate(
+            cfg, enc, designs, params, rng, priors, active_cut(cfg, priors)
+        )
+    except RuntimeError as e:  # a world with no clear cliff on offer: record it, do not stop
+        return {"world": i, "arm": arm, "chemistry": chemistry, "version": cfg.version,
+                "skipped": str(e), "seconds": 0.0}  # fmt: skip
     rows = np.sort(rng.choice(len(designs), N_CAL, replace=False))
     p = replace(params, gate=gate) if arm == "gated" else params
     y = _observed(make_world(cfg, p, enc, draw_index=-1, seed=seed + i), designs.iloc[rows], 0)
@@ -167,7 +171,19 @@ def run(chemistry: str, worlds: int, workers: int, seed: int, all_candidates: bo
     return path
 
 
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson interval for a share k / n."""
+    if n == 0:
+        return float("nan"), float("nan")
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return float(centre - half), float(centre + half)
+
+
 def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
+    skipped = [r for r in records if r.get("skipped")]
+    records = [r for r in records if not r.get("skipped")]
     gated = [r for r in records if r["arm"] == "gated"]
     null = [r for r in records if r["arm"] == "null"]
 
@@ -188,6 +204,9 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "kfold": share(records, lambda r: r["method"] == "kfold"),
         "delta_median": float(np.median(deltas)) if deltas else float("nan"),
         "hours": sum(r["seconds"] for r in records) / 3600.0,
+        "kept_ci": wilson(sum(r["kept_planted"] for r in gated), len(gated)),
+        "false_ci": wilson(sum(bool(r["kept_gates"]) for r in null), len(null)),
+        "skipped": len(skipped),
     }  # fmt: skip
 
 
@@ -214,8 +233,11 @@ def report(chemistry: str, version: int) -> str:
             "| Measure | Result |",
             "| --- | --- |",
             f"| The screen nominated the planted gate | {pct(s['nominated'])} of gated worlds |",
-            f"| **The elpd rule kept it** | **{pct(s['kept'])}** of gated worlds |",
-            f"| A gate was kept in a world without one | {pct(s['false_kept'])} of null worlds |",
+            f"| **The elpd rule kept it** | **{pct(s['kept'])}** of gated worlds (95% interval "
+            f"{pct(s['kept_ci'][0])}–{pct(s['kept_ci'][1])}) |",
+            f"| A gate was kept in a world without one | {pct(s['false_kept'])} of null worlds "
+            f"(95% interval {pct(s['false_ci'][0])}–{pct(s['false_ci'][1])}) |",
+            f"| Worlds skipped (no clear cliff on offer) | {s['skipped']} |",
             f"| Median Δelpd of the planted gate's candidate | {s['delta_median']:.1f} |",
             f"| Base fits accepted | {pct(s['base_accepted'])} |",
             f"| Comparisons by 10-fold cross-validation | {pct(s['kfold'])} |",

@@ -30,9 +30,15 @@ def test_the_sbc_gate_needs_enough_accepted_fits(monkeypatch: Any, tmp_path: Pat
     _write_sbc(path, 100, 80)
     assert not q.sbc_verdict()[0]
     _write_sbc(path, 100, 95)
-    monkeypatch.setattr(rep, "summarise", lambda records: [{"parameter": "a", "p_uniform": 0.001}])
+    rows = [{"parameter": f"p{i}", "p_uniform": 0.5} for i in range(30)]
+    rows[0]["p_uniform"] = 0.005  # below 1% for one parameter, but not family-wise
+    monkeypatch.setattr(rep, "summarise", lambda records: rows)
+    assert q.sbc_verdict()[0]
+    rows[0]["p_uniform"] = 1e-5  # below 1% / 30: a real failure
     ok, text = q.sbc_verdict()
-    assert not ok and "a" in text
+    assert not ok and "p0" in text
+    _write_sbc(path, 100, 0)
+    assert not q.sbc_verdict()[0]  # no accepted fits: a clean refusal, not a crash
 
 
 def test_the_validation_start_is_logged_once(monkeypatch: Any, tmp_path: Path) -> None:

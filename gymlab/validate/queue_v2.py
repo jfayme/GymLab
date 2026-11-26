@@ -6,9 +6,11 @@
 1. **SBC** of version 2's base model, 100 simulations at n_cal = 50 (5 workers, about 1–1.5 h),
    and its report, ``reports/phase1_sbc_v2.md``.
 2. **SBC gate**: the queue stops here unless at least 85 of 100 fits pass every diagnostic and no
-   parameter's ranks fail the uniformity test (χ² p < 0.01) among the accepted fits. Version 1's
-   second SBC accepted 93 of 100 with none flagged. A failure goes to the failure protocol, as
-   D-036 did, and validation is not started.
+   parameter's ranks fail the uniformity test among the accepted fits, at a family-wise 1%
+   (Bonferroni: χ² p < 0.01 / number of parameters). A per-parameter 1% over about 30
+   parameters would stop a well-calibrated model about one night in four (1 − 0.99³⁰ ≈ 26%).
+   Version 1's second SBC accepted 93 of 100 with none flagged even at 1% each. A failure goes
+   to the failure protocol, as D-036 did, and validation is not started.
 3. **Selection recovery** (``audit/selection_recovery.py``): 12 prior worlds with a planted clear
    cliff and the same 12 without, through the full selection (6 workers, about 1.5–2 h). It
    tells how to read version 2's gates; it does not gate the validation.
@@ -55,11 +57,24 @@ def sbc_verdict() -> tuple[bool, str]:
     path = results_path(CONFIG, 50)
     records = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines()]
     accepted = [r for r in records if r["accepted"]]
-    flagged = [r["parameter"] for r in summarise(accepted) if r["p_uniform"] < P_FLAG]
-    ok = len(records) >= SBC_N and len(accepted) >= SBC_MIN_ACCEPTED and not flagged
-    text = (f"{len(accepted)}/{len(records)} fits accepted; flagged parameters among accepted: "
-            f"{', '.join(flagged) or 'none'}")  # fmt: skip
+    if len(accepted) < SBC_MIN_ACCEPTED:  # too few to test ranks, and below the gate anyway
+        return False, f"{len(accepted)}/{len(records)} fits accepted (needs {SBC_MIN_ACCEPTED})"
+    rows = summarise(accepted)
+    limit = P_FLAG / len(rows)  # family-wise 1% over the parameters (Bonferroni)
+    flagged = [r["parameter"] for r in rows if r["p_uniform"] < limit]
+    ok = len(records) >= SBC_N and not flagged
+    text = (f"{len(accepted)}/{len(records)} fits accepted; parameters with non-uniform ranks "
+            f"among accepted (χ² p < {limit:.1e}): {', '.join(flagged) or 'none'}")  # fmt: skip
     return ok, text
+
+
+def keep_awake() -> None:
+    """Ask Windows not to sleep while this process runs (released when it exits)."""
+    if sys.platform == "win32":
+        import ctypes
+
+        es_continuous, es_system_required = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(es_continuous | es_system_required)
 
 
 def log_validation_start(sbc_text: str) -> None:
@@ -95,6 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-recovery", action="store_true")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    keep_awake()
 
     _step("1. SBC of version 2 (100 simulations)")
     _run("gymlab.calibrate.sbc", "run", "--n", str(SBC_N), "--workers", "5", "--config", CONFIG)

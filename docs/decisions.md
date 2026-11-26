@@ -404,4 +404,13 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Version 2's validation report has its own file**, `reports/phase1_validation_v2.md`. Before this fix it would have overwritten version 1's report.
 - **Expected time:** SBC about 1–1.5 h, recovery about 1.5–2 h, validation at n_cal = 50 about 14 h; about 17 h in all. Started at midnight, it should finish in the late afternoon. It resumes if stopped in the morning.
 
-*PI request; Claude Code (design); PI to run.*
+- **Design review before the run (PI request).** Six findings:
+  1. *The SBC gate's false alarm.* Flagging any parameter at χ² p < 0.01 over about 30 parameters would stop a well-calibrated model about one night in four (1 − 0.99³⁰ ≈ 26%). The gate is now family-wise: p < 0.01 divided by the number of parameters (Bonferroni). The report still lists the per-parameter 1% flags.
+  2. *The SBC gate crashed with no accepted fits.* It now refuses cleanly.
+  3. *Selection recovery could stop the whole queue.* A world with no clear cliff on offer would have raised an error and aborted the queue before validation. Such a world is now recorded as skipped.
+  4. *Selection recovery's precision.* With 12 worlds per arm, a share of 6 of 12 has a 95% Wilson interval of about 25–75%, enough to tell "rarely" from "usually", not more. The report prints the intervals, and the clear-cliff choice makes its power an upper bound.
+  5. *Order kept.* Recovery runs before the 14 h validation because it is the first time the gate path meets real fits: a fault there would also break the validation.
+  6. *Sleep.* On battery the laptop sleeps after 3 minutes (mains: never). The queue asks Windows to stay awake while it runs.
+- **What the run does not test.** SBC covers version 2's base model only, not fits with a screened gate; recovery only partly covers those. The validation estimate (about 14 h) may run to about 18 h if many subsamples nominate gates.
+
+*PI request; Claude Code (design and review); PI to run.*

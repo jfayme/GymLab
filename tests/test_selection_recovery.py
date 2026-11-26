@@ -66,3 +66,10 @@ def test_summary_counts(arm: str) -> None:
         assert s["kept"] == 1.0 and s["nominated"] == 1.0 and s["delta_median"] == 6.0
     else:
         assert s["false_kept"] == 1.0
+
+
+def test_wilson_interval_and_skipped_worlds() -> None:
+    lo, hi = sr.wilson(6, 12)
+    assert 0.2 < lo < 0.3 and 0.7 < hi < 0.8
+    s = sr.summary([{"world": 0, "arm": "gated", "skipped": "no clear cliff", "seconds": 0.0}])
+    assert s["skipped"] == 1 and s["n_gated"] == 0
