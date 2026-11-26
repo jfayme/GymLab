@@ -1,0 +1,45 @@
+# Priors for the Reizman Suzuki case i (P1.12; reduced form, T1). Rate constants in 1/h at the
+# design centre: median residence time 4.3 min (0.072 h; geometric levels of 60-600 s), median
+# loading 1.12 mol%, mid temperature 70 C. No outcome informed any prior. Fixed conditions and
+# substrates are still to be sourced from the original paper (docs/data_cards/olympus.md).
+chemistry: reizman_suzuki_i
+t_rxn_h: 0.072   # not used: time is a factor (the median residence time is recorded here)
+
+alpha:
+  cat:  {mu: 2.63, sd: 1.5, reason: "ln(1/t): half-life near the median residence time, wide either way"}
+  side: {relative_to: cat, offset: -1.5, sd: 1.5, reason: "side reaction slower than turnover a priori (as Shields)"}
+  dec:  {mu: 1.94, sd: 1.5, reason: "ln(0.5/t): catalyst lifetime comparable to the residence time"}
+
+beta:
+  sd: 0.75
+  side_delta_sd: 0.375
+  reason: "no descriptors in this configuration (anonymised ligands); kept for the shared schema"
+
+order: none   # no concentration factor
+
+energy:
+  cat:  {mu: 80.0, sd: 20.0, reason: "typical Pd cross-coupling turnover barrier (as Shields)"}
+  side: {mu: 90.0, sd: 25.0, reason: "side reactions usually have higher barriers"}
+  dec:  {mu: 100.0, sd: 30.0, reason: "decomposition accelerates strongly with temperature"}
+  bounds: [30.0, 180.0]
+
+gate:   # no gate operator in this configuration; kept for the shared schema
+  theta: {mu: 0.0, sd: 1.0, reason: "unused"}
+  width: {offset: 0.1, halfnormal_sd: 0.3, reason: "unused"}
+
+random_effects:
+  tau_halfnormal_sd: 0.5
+  reason: "per-ligand effects on ln k'_cat: the only route for the anonymised ligands"
+
+noise:
+  sigma_abs_lognormal: {log_mu: 0.405, log_sd: 0.7}
+  sigma_rel_lognormal: {log_mu: -3.0, log_sd: 0.7}
+  lod: 1.0
+  reason: "as Shields (D-036): 1.5% absolute and 5% relative, a factor 2 either way"
+
+structure:
+  # Lifecycle modules compared on this case (P1.12; closed forms, D-045)
+  activation:
+    alpha: {mu: 4.0, sd: 1.5, reason: "ln k_act: precatalyst activated within the shortest residence times (~1 min) at the centre, wide"}
+  deactivation_2nd:
+    alpha: {mu: 1.94, sd: 1.5, reason: "ln(k_dec2 C0) at the median loading: comparable to first-order death at the centre"}

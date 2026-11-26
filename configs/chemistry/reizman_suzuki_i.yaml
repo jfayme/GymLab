@@ -1,0 +1,35 @@
+# Generality test P1.12 (EXECUTION_PLAN.md, Section 14): a Reizman Suzuki case where loading and
+# time vary, with the lifecycle modules set to infer. Data: Olympus `suzuki_i`
+# (docs/data_cards/olympus.md). Factor names and level strings are Olympus's own, so the grid
+# loader needs no mapping table. The ligands are anonymised (L0-L7): no descriptors, so they
+# enter through per-ligand random effects only. Fixed conditions are to be sourced from the
+# original paper (not yet in external/papers/).
+chemistry: reizman_suzuki_i
+version: 1
+description: Suzuki coupling in flow (Reizman case i, as packaged by Olympus); P1.12
+data: data/raw/olympus/suzuki_i
+template: T1
+factors:
+  ligand:
+    role: component
+    levels: [L0, L1, L2, L3, L4, L5, L6, L7]
+    note: anonymised precatalyst ligands; no structures, so no descriptors
+  res_time: {role: condition, unit: s, range: [60, 600], note: flow residence time}
+  temperature: {role: condition, unit: degC, range: [30, 110]}
+  catalyst_loading: {role: amount, unit: mol%, range: [0.498, 2.515]}
+processes: [cat, side, dec]
+modules:
+  activation: infer
+  deactivation_2nd: infer
+  product_inhibition: off
+  off_cycle: off
+operators:
+  structured_residual: {mode: on, levels: [ligand]}
+observables: [yield]
+measurement: {kind: yield_percent, unit: "%", censor_low: 1.0, censor_high: 99.5, noise: hetero}
+ranges: {E_kJmol: [30, 180], order: [-1, 2]}
+card:
+  objective: maximise_yield
+  batch_size: 4
+  budget: 30
+  analyses: [{name: yield, cost: 1}]
