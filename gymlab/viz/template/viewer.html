@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GymLab world viewer</title>
+<style>
+  :root { --bg:#fbfbfa; --fg:#1f2328; --muted:#5b6470; --line:#d9dce1; --card:#ffffff; --accent:#2f6fb3; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#16181c; --fg:#e7e9ec; --muted:#9aa3ad; --line:#30353c; --card:#1d2025; --accent:#6aa5e6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--fg); }
+  header { padding:18px 24px 8px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0 0 4px; } h2 { font-size:15px; margin:0 0 10px; }
+  .muted { color:var(--muted); } .mono { font-family:ui-monospace, Consolas, monospace; font-size:12px; }
+  main { display:grid; grid-template-columns:repeat(auto-fit, minmax(460px, 1fr)); gap:16px; padding:16px 24px 32px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px; min-width:0; }
+  table { border-collapse:collapse; width:100%; } td, th { text-align:left; padding:3px 6px; border-bottom:1px solid var(--line); font-size:13px; }
+  th { color:var(--muted); font-weight:500; }
+  canvas { display:block; width:100%; } .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  select, button { font:inherit; padding:2px 6px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:4px; }
+  button.on { border-color:var(--accent); color:var(--accent); }
+  #readout { min-height:6em; white-space:pre-wrap; }
+  .legend { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--muted); }
+  .bar { width:160px; height:10px; border-radius:2px; background:linear-gradient(90deg,#f7fbff,#9ecae1,#4292c6,#08519c,#08306b); }
+</style>
+</head>
+<body>
+<header>
+  <h1>World viewer <span class="muted" id="chem"></span></h1>
+  <div class="mono muted" id="ident"></div>
+</header>
+<main>
+  <section>
+    <h2>Response surface over continuous factors</h2>
+    <div class="row">
+      <button id="bSlice" class="on">Slice at the optimum's levels</button>
+      <button id="bProfile">Profile (max over levels)</button>
+      <span class="muted">Drag to rotate.</span>
+    </div>
+    <div id="three" style="height:360px"></div>
+    <div class="muted" id="surfnote"></div>
+  </section>
+  <section>
+    <h2>Categorical heat map</h2>
+    <div class="row" id="heatctl"></div>
+    <canvas id="heat" height="360"></canvas>
+    <div class="legend"><span>0%</span><span class="bar"></span><span>100%</span><span>Only pool designs are drawn; nothing between levels.</span></div>
+  </section>
+  <section>
+    <h2>Hover readout</h2>
+    <div class="mono" id="readout">Hover a heat-map cell.</div>
+  </section>
+  <section>
+    <h2>Landscape fingerprint and optima</h2>
+    <table id="fp"></table>
+    <h2 style="margin-top:12px">Local optima (best 10)</h2>
+    <table id="optima"></table>
+  </section>
+  <section>
+    <h2 id="scatterTitle">Truth against simulated measurement</h2>
+    <canvas id="scatter" height="340"></canvas>
+    <div class="muted" id="scatterNote"></div>
+  </section>
+  <section>
+    <h2>Process rates along each continuous factor (at the optimum)</h2>
+    <div class="row" id="slicectl"></div>
+    <canvas id="slice" height="300"></canvas>
+  </section>
+  <section>
+    <h2>Agent replay</h2>
+    <div class="muted" id="replay">No agent experiments in this export.</div>
+  </section>
+</main>
+<script>/*__THREE__*/</script>
+<script>
+const D = /*__DATA__*/null;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const ramp = ["#f7fbff","#9ecae1","#4292c6","#08519c","#08306b"];
+function colour(v) { // 0–100 → sequential blue
+  const t = Math.max(0, Math.min(1, v / 100)) * (ramp.length - 1), i = Math.min(ramp.length - 2, Math.floor(t)), f = t - i;
+  const a = parseInt(ramp[i].slice(1), 16), b = parseInt(ramp[i + 1].slice(1), 16);
+  const ch = s => Math.round(((a >> s) & 255) * (1 - f) + ((b >> s) & 255) * f);
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
+}
+function fit(c) { const r = c.getBoundingClientRect(), k = devicePixelRatio || 1; c.width = r.width * k; c.height = c.getAttribute("height") * k; const g = c.getContext("2d"); g.setTransform(k, 0, 0, k, 0, 0); return [g, r.width, +c.getAttribute("height")]; }
+document.getElementById("chem").textContent = "· " + D.chemistry + " · world " + D.world_id;
+document.getElementById("ident").textContent = JSON.stringify(D.identity);
+const P = D.pool, N = P.truth.length, cats = Object.keys(D.factors.categorical), conts = Object.keys(D.factors.continuous);
+
+// ---- fingerprint and optima
+const fpRows = Object.entries(D.fingerprint).map(([k, v]) => `<tr><th>${k.replaceAll("_", " ")}</th><td>${(+v).toPrecision(3)}</td></tr>`);
+document.getElementById("fp").innerHTML = fpRows.join("");
+const basinSize = {}; P.basin.forEach(b => basinSize[b] = (basinSize[b] || 0) + 1);
+const opt = [...D.optima.indices].sort((a, b) => P.truth[b] - P.truth[a]).slice(0, 10);
+document.getElementById("optima").innerHTML = "<tr><th>Design</th><th>Yield %</th><th>Basin</th></tr>" + opt.map(i =>
+  `<tr><td>${Object.keys(P.designs).map(c => P.designs[c][i]).join(" · ")}</td><td>${P.truth[i].toFixed(1)}</td><td>${basinSize[i] || 0}</td></tr>`).join("");
+
+// ---- heat map: first two categorical factors, one panel per level of the third, at chosen continuous values
+const heatctl = document.getElementById("heatctl"), sel = {};
+conts.forEach(f => { const s = document.createElement("select"); D.factors.continuous[f].forEach(v => s.add(new Option(`${f} ${v}`, v))); s.selectedIndex = Math.floor(D.factors.continuous[f].length / 2); s.onchange = drawHeat; sel[f] = s; heatctl.appendChild(s); });
+let cells = [];
+const lookup = new Map(); for (let i = 0; i < N; i++) lookup.set(Object.keys(P.designs).map(c => String(P.designs[c][i])).join("|"), i);
+function find(d) { return lookup.get(Object.keys(P.designs).map(c => String(d[c])).join("|")); }
+function drawHeat() {
+  const [g, W, H] = fit(document.getElementById("heat")); g.clearRect(0, 0, W, H); cells = [];
+  const [a, b, c] = cats, la = D.factors.categorical[a], lb = D.factors.categorical[b], lc = c ? D.factors.categorical[c] : [null];
+  const left = 110, top = 18, gap = 10, pw = (W - left - gap * (lc.length - 1)) / lc.length, ch = (H - top - 6) / la.length, cw = pw / lb.length;
+  g.font = "11px system-ui"; g.fillStyle = css("--muted");
+  la.forEach((v, r) => g.fillText(v.slice(0, 16), 4, top + r * ch + ch * 0.65));
+  lc.forEach((lev, k) => {
+    const x0 = left + k * (pw + gap); g.fillStyle = css("--muted"); g.fillText(lev ?? "", x0, 12);
+    la.forEach((va, r) => lb.forEach((vb, q) => {
+      const d = { [a]: va, [b]: vb }; if (c) d[c] = lev; conts.forEach(f => d[f] = sel[f].value);
+      const i = find(d); if (i === undefined) return;
+      g.fillStyle = colour(P.truth[i]); g.fillRect(x0 + q * cw, top + r * ch, cw - 1, ch - 1);
+      cells.push({ x: x0 + q * cw, y: top + r * ch, w: cw, h: ch, i });
+    }));
+  });
+  g.fillStyle = css("--muted"); g.fillText(`${b}: ${lb.join(", ")}`, left, H - 1);
+}
+document.getElementById("heat").addEventListener("mousemove", e => {
+  const r = e.target.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  const c = cells.find(c => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h); if (!c) return;
+  const i = c.i, lines = [Object.keys(P.designs).map(k => `${k}: ${P.designs[k][i]}`).join("\n"), "",
+    `truth yield: ${P.truth[i].toFixed(2)} %`, `simulated measurement: ${P.simulated[i].toFixed(2)} %` + (P.measured ? `\nmeasured (real): ${P.measured[i].toFixed(2)} %` : ""),
+    `gate activity: ${P.gate[i].toFixed(3)}`, ...D.processes.map(p => `ln k′_${p}: ${P.ln_k[p][i].toFixed(3)}`),
+    "contribution to ln k′_cat:", ...Object.keys(P.contribution).map(f => `  ${f}: ${P.contribution[f][i].toFixed(3)}`)];
+  document.getElementById("readout").textContent = lines.join("\n");
+});
+
+// ---- scatter: truth against simulated (and real measurements for calibration worlds)
+function drawScatter() {
+  const [g, W, H] = fit(document.getElementById("scatter")), m = 34, s = Math.min(W, H) - m - 8;
+  g.strokeStyle = css("--line"); g.strokeRect(m, 8, s, s); g.beginPath(); g.moveTo(m, 8 + s); g.lineTo(m + s, 8); g.stroke();
+  const ys = P.measured || P.simulated; g.fillStyle = css("--accent"); g.globalAlpha = 0.45;
+  for (let i = 0; i < N; i++) { g.beginPath(); g.arc(m + P.truth[i] / 100 * s, 8 + s - ys[i] / 100 * s, 1.8, 0, 7); g.fill(); }
+  g.globalAlpha = 1; g.fillStyle = css("--muted"); g.font = "11px system-ui";
+  g.fillText("truth (%)", m + s / 2 - 20, 8 + s + 24); g.save(); g.translate(10, 8 + s / 2 + 30); g.rotate(-Math.PI / 2); g.fillText(P.measured ? "measured, real (%)" : "simulated (%)", 0, 0); g.restore();
+  [0, 50, 100].forEach(v => { g.fillText(v, m + v / 100 * s - 6, 8 + s + 12); g.fillText(v, m - 22, 8 + s - v / 100 * s + 4); });
+  if (P.measured) { document.getElementById("scatterTitle").textContent = "Parity: real measurements against the world's truth";
+    document.getElementById("scatterNote").textContent = "Calibration world: every pool point was measured. The diagonal is perfect agreement."; }
+}
+
+// ---- 1D slices of the process rates
+const slicectl = document.getElementById("slicectl"); let sliceK = 0;
+D.slices.forEach((s, k) => { const b = document.createElement("button"); b.textContent = s.factor; if (!k) b.className = "on"; b.onclick = () => { sliceK = k; [...slicectl.children].forEach((x, j) => x.className = j === k ? "on" : ""); drawSlice(); }; slicectl.appendChild(b); });
+const pc = ["#2f6fb3", "#c0504d", "#4f9a4f", "#8a63b8", "#b8862f"];
+function drawSlice() {
+  const s = D.slices[sliceK]; if (!s) return; const [g, W, H] = fit(document.getElementById("slice")), m = 40;
+  const all = D.processes.flatMap(p => s.ln_k[p]), lo = Math.min(...all), hi = Math.max(...all), xs = s.values, x0 = xs[0], x1 = xs[xs.length - 1];
+  const X = v => m + (v - x0) / (x1 - x0 || 1) * (W - m - 90), Y = v => 8 + (hi - v) / (hi - lo || 1) * (H - 40);
+  g.strokeStyle = css("--line"); g.strokeRect(m, 8, W - m - 90, H - 40);
+  D.processes.forEach((p, j) => { g.strokeStyle = pc[j % pc.length]; g.lineWidth = 2; g.beginPath(); s.ln_k[p].forEach((v, i) => i ? g.lineTo(X(xs[i]), Y(v)) : g.moveTo(X(xs[i]), Y(v))); g.stroke();
+    g.fillStyle = pc[j % pc.length]; g.fillText(`ln k′_${p}`, W - 84, 20 + 14 * j); });
+  g.fillStyle = css("--muted"); g.fillText(`${s.factor}: ${x0} – ${x1}`, m, H - 10); g.fillText(hi.toFixed(1), 4, 16); g.fillText(lo.toFixed(1), 4, H - 32);
+}
+
+// ---- 3D surface (Three.js r159, inlined)
+let mode = "slice", mesh, renderer, scene, camera, rot = { x: -0.9, z: 0.6 };
+function surfaceGeometry(S, key) {
+  const nx = S.xs.length, ny = S.ys.length, Z = S[key], pos = [], col = [], ind = [];
+  for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+    pos.push(i / (nx - 1) - 0.5, j / (ny - 1) - 0.5, Z[i][j] / 100 * 0.6);
+    const c = new THREE.Color(colour(Z[i][j])); col.push(c.r, c.g, c.b);
+  }
+  for (let i = 0; i < nx - 1; i++) for (let j = 0; j < ny - 1; j++) { const a = i * ny + j, b = a + ny; ind.push(a, b, a + 1, b, b + 1, a + 1); }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3)); geo.setIndex(ind); geo.computeVertexNormals(); return geo;
+}
+function initThree() {
+  const host = document.getElementById("three"), S = D.surfaces[0];
+  if (!S) { host.textContent = "No pair of continuous factors in this configuration."; return; }
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); renderer.setSize(host.clientWidth, host.clientHeight); host.appendChild(renderer.domElement);
+  scene = new THREE.Scene(); camera = new THREE.PerspectiveCamera(40, host.clientWidth / host.clientHeight, 0.01, 10); camera.position.set(0, 0, 2.1);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.75)); const l = new THREE.DirectionalLight(0xffffff, 0.6); l.position.set(1, 1, 2); scene.add(l);
+  const group = new THREE.Group(); scene.add(group);
+  const box = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 0.6)), new THREE.LineBasicMaterial({ color: css("--muted") }));
+  box.position.z = 0.3; group.add(box);
+  mesh = new THREE.Mesh(surfaceGeometry(S, mode), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); group.add(mesh);
+  const apply = () => { group.rotation.set(rot.x, 0, rot.z); renderer.render(scene, camera); }; apply();
+  let drag = null; host.onpointerdown = e => drag = [e.clientX, e.clientY]; window.onpointerup = () => drag = null;
+  host.onpointermove = e => { if (!drag) return; rot.z += (e.clientX - drag[0]) * 0.01; rot.x += (e.clientY - drag[1]) * 0.01; drag = [e.clientX, e.clientY]; apply(); };
+  const set = m => { mode = m; mesh.geometry.dispose(); mesh.geometry = surfaceGeometry(S, m); document.getElementById("bSlice").className = m === "slice" ? "on" : ""; document.getElementById("bProfile").className = m === "profile" ? "on" : ""; apply(); };
+  document.getElementById("bSlice").onclick = () => set("slice"); document.getElementById("bProfile").onclick = () => set("profile");
+  document.getElementById("surfnote").textContent = `x: ${S.x} (${S.xs[0]}–${S.xs[S.xs.length - 1]}), y: ${S.y} (${S.ys[0]}–${S.ys[S.ys.length - 1]}), height and colour: yield 0–100%. Slice at ${Object.entries(S.slice_at).map(([k, v]) => k + " " + v).join(", ")}.`;
+}
+function drawAll() { drawHeat(); drawScatter(); drawSlice(); }
+drawAll(); initThree(); window.addEventListener("resize", drawAll);
+</script>
+</body>
+</html>
