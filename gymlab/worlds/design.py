@@ -29,7 +29,8 @@ def component_levels(config: ChemistryConfig) -> dict[str, list[str]]:
     return out
 
 
-GEOMETRIC = ("time", "catalyst_loading")  # range factors spaced geometrically
+GEOMETRIC = ("time", "res_time", "catalyst_loading")  # range factors spaced geometrically
+TIME_UNITS = {"h": 1.0, "min": 1.0 / 60.0, "s": 1.0 / 3600.0}
 N_RANGE_LEVELS = 5
 
 
@@ -115,7 +116,7 @@ class DesignEncoder:
             component_names=tuple(comp),
             concentration=self._column(designs, self.concentration_factor, self.c_ref),
             temperature=self._column(designs, self.temperature_factor, self.t_ref),
-            time_h=self._optional(designs, self.time_factor),
+            time_h=self._time(designs),
             loading_pct=self._optional(designs, self.loading_factor),
         )
 
@@ -123,6 +124,15 @@ class DesignEncoder:
         if name in self.config.factors:
             return designs[name].to_numpy(dtype=float)
         return np.full(len(designs), default)
+
+    def _time(self, designs: pd.DataFrame) -> np.ndarray | None:
+        """Reaction time in hours: the ``time`` factor, or a flow ``res_time`` (Reizman cases),
+        converted from the factor's unit."""
+        for name in (self.time_factor, "res_time"):
+            if name in self.config.factors:
+                unit = self.config.factors[name].unit or "h"
+                return designs[name].to_numpy(dtype=float) * TIME_UNITS[unit]
+        return None
 
     def _optional(self, designs: pd.DataFrame, name: str) -> np.ndarray | None:
         return designs[name].to_numpy(dtype=float) if name in self.config.factors else None

@@ -136,3 +136,35 @@ def test_a_configuration_without_temperature_runs() -> None:
     for i in range(3):
         draw = {k: prior[k].values[0, i] for k in prior.data_vars}
         assert np.max(np.abs(draw["mu_pool"] - true_yield(world_params(spec, draw), pool))) < 1e-9
+
+
+def test_lifecycle_modules_with_time_and_loading_agree_with_the_world() -> None:
+    """P1.12: with time (flow residence time in s) and loading as factors, activation or
+    second-order deactivation in closed form; model and world agree."""
+    import copy
+
+    from gymlab.calibrate.priors import PriorSpec
+    from gymlab.config.schema import Factor
+
+    factors = dict(CFG.factors)
+    factors["res_time"] = Factor(role="condition", unit="s", range=(60.0, 600.0))
+    factors["catalyst_loading"] = Factor(role="amount", unit="mol%", range=(0.5, 2.5))
+    cfg = CFG.model_copy(update={"factors": factors})
+    enc = DesignEncoder(cfg, synthetic_z_tables(cfg, seed=4))
+    designs = candidate_pool(cfg).sample(300, random_state=0)
+    pool = enc.encode(designs)
+    assert np.allclose(pool.time_h, designs["res_time"].to_numpy() / 3600.0)
+    raw = copy.deepcopy(PRIORS.raw)
+    raw["structure"]["activation"] = {"alpha": {"mu": 2.0, "sd": 1.0}}
+    raw["structure"]["deactivation_2nd"] = {"alpha": {"mu": 0.0, "sd": 1.0}}
+    pr = PriorSpec(raw)
+    base = model_spec(cfg, enc, pr)
+    assert abs(base.loading_ref - 0.5 * 5**0.5) < 1e-6  # median of 5 geometric levels (6 d.p.)
+    for changes in ({}, {"activation": True}, {"deactivation_2nd": True}):
+        spec = base.with_structure(**changes)
+        with build_model(spec, pr, pool, pool=pool):
+            prior = pm.sample_prior_predictive(draws=3, random_seed=6).prior
+        for i in range(3):
+            draw = {k: prior[k].values[0, i] for k in prior.data_vars}
+            jax_mu = true_yield(world_params(spec, draw), pool)
+            assert np.max(np.abs(draw["mu_pool"] - jax_mu)) < 1e-8, spec.structure_label

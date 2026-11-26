@@ -13,14 +13,19 @@ For the reduced-form catalysis world (template T1, core cycle; Section 5.4):
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import jax.numpy as jnp
 import numpy as np
 import pandas as pd
 
 from gymlab.kinetics.rates import gate, ln_k, residual
-from gymlab.kinetics.reduced import catalyst_exposure, structured_yield_jax
+from gymlab.kinetics.reduced import (
+    exposure_first_order,
+    exposure_second_order,
+    exposure_with_activation,
+    structured_yield_jax,
+)
 from gymlab.worlds.design import Encoded
 from gymlab.worlds.params import WorldParams
 
@@ -68,6 +73,18 @@ def true_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
             kc = kc * pi
         if "side" in params.gate.targets:
             ks = ks * pi
+    t = jnp.asarray(enc.time_h) if enc.time_h is not None else params.time_h
+    load: Any = 1.0
+    if enc.loading_pct is not None:  # k' carries C(0): it scales with the loading
+        load = jnp.asarray(enc.loading_pct / params.loading_ref)
+        kc, ks = kc * load, ks * load
+    kd_j = jnp.asarray(kd)
+    if params.ln_k_act is not None:
+        lam = exposure_with_activation(jnp.exp(params.ln_k_act), kd_j, t)
+    elif params.ln_k_dec2_c0 is not None:
+        lam = exposure_second_order(kd_j, jnp.exp(params.ln_k_dec2_c0) * load, t)
+    else:
+        lam = exposure_first_order(kd_j, t)
     c_rel = enc.concentration / params.c_ref
     kappa0 = None if params.kappa0 is None else jnp.asarray(params.kappa0 * c_rel)
     phi = None
@@ -75,7 +92,6 @@ def true_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
         comp, a_off, b_off = params.off_cycle
         cols = [m for m, ref in enumerate(enc.descriptor_names) if ref.split(".")[0] == comp]
         phi = jnp.asarray(1.0 + np.exp(a_off + enc.z[:, cols] @ np.asarray(b_off)) * c_rel)
-    lam = catalyst_exposure(jnp.asarray(kd), params.time_h)
     y = structured_yield_jax(jnp.asarray(kc), jnp.asarray(ks), lam, kappa0=kappa0, phi=phi,
                              template=params.template, b_equiv=params.b_equiv)  # fmt: skip
     return 100.0 * np.asarray(y)

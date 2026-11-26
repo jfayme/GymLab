@@ -64,3 +64,13 @@ def test_comparison_rule() -> None:
     assert not cmp.kept and "failed" in cmp.reason
     bad_base = Score("base", "kfold", np.zeros(n), float("nan"), BAD, ok=False)
     assert not compare(bad_base, big, "c").kept
+
+
+def test_lifecycle_modules_become_candidates_when_inferred() -> None:
+    from gymlab.config.schema import ModuleSetting
+
+    infer = ModuleSetting(mode="infer")
+    modules = CFG.modules.model_copy(update={"activation": infer, "deactivation_2nd": infer})
+    cfg = CFG.model_copy(update={"modules": modules})
+    names = [c.name for c in candidates(cfg, model_spec(cfg, ENC, PRIORS), PRIORS)]
+    assert {"activation", "deactivation_2nd"} <= set(names)

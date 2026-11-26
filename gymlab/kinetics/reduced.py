@@ -146,23 +146,30 @@ def structured_yield_jax(k_cat: Any, k_side: Any, lam: Any, **kw: Any) -> Any:
 # The two together have no closed form here; P1.12 compares them one at a time.
 
 
-def exposure_with_activation(k_act: Any, k_dec: Any, t: Any) -> Any:
-    def phi(k: Any) -> Any:  # (1 − e^{−kt})/k, stable at k → 0
-        return catalyst_exposure(k, t)
+def exposure_first_order(k_dec: Any, t: Any, xp: Any = jnp) -> Any:
+    """(1 − e^{−k_dec t})/k_dec for either backend, with the k_dec → 0 limit t."""
+    small = xp.abs(k_dec * t) < 1e-8
+    safe = xp.where(small, 1.0, k_dec)
+    return xp.where(small, t * (1.0 - 0.5 * k_dec * t), -xp.expm1(-safe * t) / safe)
 
+
+def exposure_with_activation(k_act: Any, k_dec: Any, t: Any, xp: Any = jnp) -> Any:
+    """Λ with a precatalyst activated at k_act (either backend)."""
     diff = k_act - k_dec
-    close = jnp.abs(diff) < 1e-6 * jnp.maximum(k_act, 1e-12)
-    safe = jnp.where(close, 1.0, diff)
-    general = k_act / safe * (phi(k_dec) - phi(k_act))
+    close = xp.abs(diff) < 1e-6 * xp.maximum(k_act, 1e-12)
+    safe = xp.where(close, 1.0, diff)
+    general = (
+        k_act / safe * (exposure_first_order(k_dec, t, xp) - exposure_first_order(k_act, t, xp))
+    )
     k = 0.5 * (k_act + k_dec)
-    exact = -(jnp.expm1(-k * t) + k * t * jnp.exp(-k * t)) / jnp.maximum(k, 1e-300)
-    limit = jnp.where(k * t < 1e-8, 0.5 * k * t * t, exact)
-    return jnp.where(close, limit, general)
+    exact = -(xp.expm1(-k * t) + k * t * xp.exp(-k * t)) / xp.maximum(k, 1e-300)
+    limit = xp.where(k * t < 1e-8, 0.5 * k * t * t, exact)
+    return xp.where(close, limit, general)
 
 
-def exposure_second_order(k_dec: Any, k_dec2_c0: Any, t: Any) -> Any:
-    """k_dec2_c0 = k_dec2 · C(0) (h⁻¹)."""
-    u = catalyst_exposure(k_dec, t)  # (1 − e^{−k_dec t})/k_dec
+def exposure_second_order(k_dec: Any, k_dec2_c0: Any, t: Any, xp: Any = jnp) -> Any:
+    """Λ with second-order deactivation; k_dec2_c0 = k_dec2 · C(0) (h⁻¹; either backend)."""
+    u = exposure_first_order(k_dec, t, xp)
     small = k_dec2_c0 * u < 1e-10
-    safe = jnp.where(small, 1.0, k_dec2_c0)
-    return jnp.where(small, u, jnp.log1p(safe * u) / safe)
+    safe = xp.where(small, 1.0, k_dec2_c0)
+    return xp.where(small, u, xp.log1p(safe * u) / safe)

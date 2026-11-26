@@ -56,6 +56,9 @@ class WorldParams:
     kappa0: float | None = None  # S0/K_P at c_ref (product inhibition), None = off
     off_cycle: tuple[str, float, tuple[float, ...]] | None = None  # (component, α_off, β_off)
     template: str = "T1"  # closed-form template: "T1" or "T2"
+    ln_k_act: float | None = None  # ln k_act (h⁻¹), precatalyst activation (P1.12)
+    ln_k_dec2_c0: float | None = None  # ln(k_dec2 · C0) (h⁻¹) at the reference loading
+    loading_ref: float = 1.0  # mol%: k' scales with loading / loading_ref when loading varies
 
     def process_index(self, name: str) -> int:
         return self.processes.index(name)

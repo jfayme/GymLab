@@ -112,6 +112,9 @@ def candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec) -> l
     if spec.family == "t1_reduced":
         if config.modules.product_inhibition.mode == "infer":
             out.append(Candidate("product_inhibition", {"product_inhibition": True}))
+        for module in ("activation", "deactivation_2nd"):
+            if getattr(config.modules, module).mode == "infer":
+                out.append(Candidate(module, {module: True}))
         oc = config.modules.off_cycle
         if oc.mode == "infer":
             comp = oc.component
@@ -303,9 +306,9 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
     comparisons = [compare(scores["base"], scores[c.name], c.name) for c in cands]
     kept = sorted((cmp for cmp in comparisons if cmp.kept), key=lambda x: -x.delta)
     names = [cmp.candidate for cmp in kept]
-    if "template:T2" in names and "product_inhibition" in names:
-        drop = names[max(names.index("template:T2"), names.index("product_inhibition"))]
-        names.remove(drop)
+    for a, b in (("template:T2", "product_inhibition"), ("activation", "deactivation_2nd")):
+        if a in names and b in names:  # no joint closed form: the larger Δelpd stays
+            names.remove(names[max(names.index(a), names.index(b))])
     if not names:
         s, idata, diag = fits["base"]
         return Selection(s, idata, diag, comparisons, method)

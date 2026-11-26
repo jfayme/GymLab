@@ -44,7 +44,12 @@ from pytensor.link.jax.ops import wrap_jax
 from gymlab.calibrate.priors import PriorSpec
 from gymlab.config import ChemistryConfig
 from gymlab.kinetics.rates import KELVIN, LFER, R_KJ
-from gymlab.kinetics.reduced import structured_yield
+from gymlab.kinetics.reduced import (
+    exposure_first_order,
+    exposure_second_order,
+    exposure_with_activation,
+    structured_yield,
+)
 from gymlab.worlds.design import DesignEncoder, Encoded, component_levels, numeric_levels
 from gymlab.worlds.params import GateParams, NoiseParams, WorldParams
 
@@ -81,6 +86,9 @@ class ModelSpec:
     product_inhibition: bool = False
     off_cycle: str | None = None  # component that traps the catalyst
     template: str = "T1"  # "T1" or "T2" (closed form; t1_reduced family only)
+    activation: bool = False  # precatalyst activation (closed form, P1.12)
+    deactivation_2nd: bool = False  # second-order deactivation (closed form, P1.12)
+    loading_ref: float = 1.0  # mol%: k' scales with loading / loading_ref when loading varies
 
     def pidx(self, name: str) -> int:
         return self.processes.index(name)
@@ -105,6 +113,8 @@ class ModelSpec:
         parts += ["product_inhibition"] if self.product_inhibition else []
         parts += [f"off_cycle:{self.off_cycle}"] if self.off_cycle else []
         parts += ["template:T2"] if self.template == "T2" else []
+        parts += ["activation"] if self.activation else []
+        parts += ["deactivation_2nd"] if self.deactivation_2nd else []
         return " + ".join(parts) or "base"
 
 
@@ -140,6 +150,9 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
         n_levels={f: len(v) for f, v in component_levels(config).items()},
         t_ref_c=float(np.median(levels["temperature"])) if "temperature" in levels else 25.0,
         has_temperature="temperature" in levels,
+        loading_ref=float(np.median(levels["catalyst_loading"]))
+        if "catalyst_loading" in levels
+        else 1.0,
         c_ref=float(np.median(conc)) if conc else 1.0,
         t_rxn_h=priors.t_rxn_h,
         lod=priors.noise["lod"],
@@ -246,8 +259,18 @@ def mean_yield(spec: ModelSpec, enc: Encoded, v: dict[str, Any],
             ks = ks * pi
     if spec.family == "t2_ode":
         return _t2_mean(spec, enc, v, lnk, kc, ks)
+    t = pt.as_tensor(enc.time_h) if enc.time_h is not None else spec.t_rxn_h
+    load: Any = 1.0
+    if enc.loading_pct is not None:  # k' carries C(0): it scales with the loading
+        load = pt.as_tensor(enc.loading_pct / spec.loading_ref)
+        kc, ks = kc * load, ks * load
     kd = pt.exp(lnk[:, spec.pidx("dec")])
-    lam = -pt.expm1(-kd * spec.t_rxn_h) / kd
+    if spec.activation:
+        lam = exposure_with_activation(pt.exp(v["alpha_act"]), kd, t, pt)
+    elif spec.deactivation_2nd:
+        lam = exposure_second_order(kd, pt.exp(v["alpha_dec2"]) * load, t, pt)
+    else:
+        lam = exposure_first_order(kd, t, pt)
     c_rel = pt.as_tensor(enc.concentration / spec.c_ref)
     kappa0 = pt.exp(v["ln_kappa"]) * c_rel if spec.product_inhibition else None
     phi = None
@@ -372,6 +395,12 @@ def _structure_priors(spec: ModelSpec, priors: PriorSpec, v: dict[str, Any], n_o
         lam_t = pt.sqrt(c2 * lam**2 / (c2 + tau**2 * lam**2))
         raw = pm.Normal("gamma_raw", 0.0, 1.0, shape=q)
         v["gamma"] = pm.Deterministic("gamma", tau * lam_t * raw)
+    if spec.activation:
+        a = priors.structure("activation")["alpha"]
+        v["alpha_act"] = pm.Normal("alpha_act", float(a["mu"]), float(a["sd"]))
+    if spec.deactivation_2nd:
+        a = priors.structure("deactivation_2nd")["alpha"]
+        v["alpha_dec2"] = pm.Normal("alpha_dec2", float(a["mu"]), float(a["sd"]))
     if spec.product_inhibition:
         pi = priors.structure("product_inhibition")["ln_kappa"]
         v["ln_kappa"] = pm.Normal("ln_kappa", float(pi["mu"]), float(pi["sd"]))
@@ -478,4 +507,7 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
         kappa0=float(np.exp(draw["ln_kappa"])) if spec.product_inhibition else None,
         off_cycle=off,
         template=spec.template,
+        ln_k_act=float(draw["alpha_act"]) if spec.activation else None,
+        ln_k_dec2_c0=float(draw["alpha_dec2"]) if spec.deactivation_2nd else None,
+        loading_ref=spec.loading_ref,
     )
