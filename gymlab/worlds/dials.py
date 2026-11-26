@@ -23,10 +23,10 @@ is found by bisection, capped at ``S_MAX``.
 
 Cost, stated plainly: the fastest system is not always the best-yielding one (a side reaction or
 the gate can compete there), so the optimum y* can fall. On ten prior worlds at dial 1 it fell
-from 59 to 37 and from 78 to 47 in two, by under 15 points in three, and not at all in five. y*
+from 59 to 37 and from 78 to 47 in two, by 1 to 13 points in five, and not at all in three. y*
 is recomputed for the dialled world, so regret stays fair. Anchoring on the yield optimum instead
 was tried and rejected: faster systems then gain activity, the optimum moves and rises (59 to 85,
-68 to 100), the share stops being monotone and the target was missed in 8 of 10 worlds. A
+68 to 100), the share stops being monotone and the target was missed in 7 of 10 worlds. A
 transform of the reported yields would keep every ranking and was rejected too (D-048).
 """
 

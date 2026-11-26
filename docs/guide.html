@@ -103,7 +103,9 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#checks">Checking the model</a></li>
     <li><a href="#structure">Choosing the structure</a></li>
     <li><a href="#validation">Validation against real data</a></li>
+    <li><a href="#dials">Making worlds harder</a></li>
     <li><a href="#phase2">Phase 2: the formulation world</a></li>
+    <li><a href="#website">The website</a></li>
     <li><a href="#decisions">Design decisions</a></li>
     <li><a href="#sources">Where the ideas came from</a></li>
     <li><a href="#safeguards">Safeguards</a></li>
@@ -138,9 +140,17 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="figure"><b>P1.7–P1.10</b><span>Code committed; validation v1 passes M1–M8 (66 of 100 subsamples run)</span></div>
   <div class="figure"><b>P1.11–P1.12</b><span>Back in scope; data, configuration and runners ready, fits pending</span></div>
   <div class="figure"><b>P2.1–P2.5</b><span>Solvers, data, priors, model, protocol and hypotheses written</span></div>
+  <div class="figure"><b>Website</b><span>Built and tested; waiting for you to connect Railway</span></div>
+  <div class="figure"><b>Sparsity dial</b><span>Built ahead of Phase 3 (D-048); the plan's four dials follow in Phase 3</span></div>
+  <div class="figure"><b class="num">215</b><span>automated tests pass before every commit</span></div>
 </div>
-<h3>Added in the latest session (code only, no long runs)</h3>
+<h3>Added today (code only, no long runs)</h3>
 <ul>
+  <li><b>A public website (D-046).</b> Reports and decisions, a world viewer, a page where people and agents play episodes, and the validation results. See <a href="#website">The website</a>.</li>
+  <li><b>Signs and activity cliffs made universal (D-047).</b> Sign-free slopes are the default for a new chemistry, and an activity-cliff screen in the style of the Sigman group proposes gates from the calibration points. See <a href="#model">The catalysis model</a>.</li>
+  <li><b>A sparsity dial (D-048).</b> It sets how lopsided a world is towards low yields. See <a href="#dials">Making worlds harder</a>.</li>
+  <li><b>ROBERT and the Sigman tools assessed (D-049).</b> Their code is in <code>external/</code> for reading. Three of ROBERT's checks are proposed for a version 2. See <a href="#sources">Where the ideas came from</a>.</li>
+  <li><b>Validation is for the core (D-050).</b> Worlds with added cliffs, maxima or roughness are not scored against the real grid. They pass four checks of their own instead. See <a href="#validation">Validation</a>.</li>
   <li><b>M10, the landscape fingerprint.</b> 16 sampled worlds, each measured once as the real grid was, look like the real grid on the Appendix D statistics:
     <ul>
       <li>local optima: 11 against a median of 11;</li>
@@ -157,13 +167,27 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <p><b>Validation version 1 passes M1–M8 at 50 calibration points.</b> The run was stopped at 66 of 100 subsamples to free the laptop. All 60 subsamples with 50 points, the ones the pass levels use, were complete, and with your agreement they were read. Over 48 accepted fits: rank agreement ρ = 0.73, top-5% recall 0.41 (only just above 0.40), predicted best in the measured top 5% in 81% of subsamples, interval coverage 0.91, dead-zone AUC 0.90. The model beats both black-box GPs on 4 of 5 metrics. Full report: <code>reports/phase1_validation.md</code>.</p>
   <p>Caveats (D-044): 12 of 60 fits failed their diagnostics and are excluded. Those subsamples are easier for the GPs, so the exclusion does not flatter the model. Structure selection fell back to the base model in 27 of 52 subsamples, because the base model's cross-validation fits failed their checks. Where the comparison did run, no candidate came close to the threshold.</p>
 </div>
-<p>About 160 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
+<p>215 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
 </section>
 
 <section id="pipeline">
 <h2>The pipeline at a glance</h2>
 <p>Read the diagram from top to bottom. Real data go in at the top. Hidden worlds that agents can be tested on come out at the bottom. The boxes on the right are the checks that must pass before a world is trusted.</p>
-<p class="callout"><a href="/">The pipeline is drawn on the site's overview page.</a></p>
+<pre class="mermaid">
+flowchart TD
+  A[Published data and papers<br/>Shields 2021, Burger 2020, HypBO] --> B[Phase 0: copy data with checksums,<br/>data cards, fixed test splits]
+  B --> C[Descriptor catalogue<br/>kraken DFT values, MLIP corrections]
+  C --> D[Kinetic engine<br/>reaction networks, closed forms, ODE solver]
+  D --> E[Calibration model in PyMC<br/>priors, censored likelihood]
+  E --> F{Prior predictive check}
+  F -->|pass| G{Simulation-based calibration}
+  G -->|pass| H[Structure selection<br/>inside each calibration subsample]
+  H --> I[Validation on held-out real data<br/>metrics M1 to M10]
+  I --> J[Reference fit on all data<br/>= development world]
+  J --> K[Worlds for agents<br/>with dials and invented layers]
+  J --> L[Viewer and landscape fingerprint]
+  K --> M[Website: play episodes,<br/>agent API, results]
+</pre>
 </section>
 
 <section id="names">
@@ -201,6 +225,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <dt>Reaction order</dt><dd>How a rate changes with concentration. First order means doubling the concentration doubles the rate.</dd>
   <dt>Deactivation</dt><dd>The catalyst slowly dies (for example palladium black forms). With a fixed 24 h reaction this caps the yield.</dd>
   <dt>Side reaction</dt><dd>A competing path that uses up the starting material without making the product.</dd>
+  <dt>Activity cliff</dt><dd>A small change in a component that gives a large change in outcome: a slightly smaller ligand, and the yield collapses.</dd>
   <dt>Steric gate</dt><dd>A switch: a ligand that is too small (by its buried volume) cannot give the open site the reaction needs, so turnover falls off sharply below a threshold.</dd>
   <dt>pKa</dt><dd>The pH at which an acid group is half deprotonated. Used in the formulation world to work out how much L-cysteine is in its active form.</dd>
   <dt>Sacrificial donor</dt><dd>In photocatalytic H₂ evolution, a chemical (here L-cysteine) that gives up electrons to refill the light-excited photocatalyst.</dd>
@@ -241,6 +266,12 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <dt>Regularised horseshoe</dt><dd>A prior that shrinks most interaction terms to near zero while letting a few be large (Piironen and Vehtari 2017).</dd>
   <dt>GP, Matérn 5/2, ARD</dt><dd>A Gaussian process is a flexible black-box regression model. Matérn 5/2 is its smoothness setting; ARD gives each input its own length scale.</dd>
   <dt>GP-EI, qLogEI</dt><dd>Bayesian optimisation: fit a GP, then choose the next experiments by expected improvement. qLogEI is a batch version (BoTorch).</dd>
+  <dt>Threshold analysis, y-cut</dt><dd>The Sigman group's method for cliffs. A run counts as active if its yield reaches a cut, the y-cut (10% here). Then find the single descriptor value that best separates active from inactive runs.</dd>
+  <dt>MCC</dt><dd>Matthews correlation coefficient: a score for a yes-or-no prediction that stays fair when one answer is rare. 1 is perfect and 0 is chance.</dd>
+  <dt>Permutation test</dt><dd>Shuffle the data so that the effect being tested is destroyed, recompute the score many times, and count how often chance does as well as the real data.</dd>
+  <dt>Nested cross-validation</dt><dd>Any choice made from the data, such as a gate's threshold, is made again inside each training fold, so the held-out fold never influences it.</dd>
+  <dt>Leverage, applicability domain</dt><dd>Leverage measures how far a point lies from the data a model was fitted on, allowing for correlated descriptors. Points with high leverage are outside the model's applicability domain, where every prediction is an extrapolation.</dd>
+  <dt>Falsification control</dt><dd>A test a good model must fail on purpose. For example, refit on shuffled yields and check that the predictions become useless (ROBERT's y-shuffle test).</dd>
 </dl>
 <h3>GymLab-specific</h3>
 <dl class="terms">
@@ -248,8 +279,11 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <dt>truth()</dt><dd>The noise-free outcome of a world. Only the evaluator, the viewer and the audit may call it; a test fails the build if anything else does.</dd>
   <dt>DataGuard</dt><dd>An object that records which rows are calibration, validation and test, and refuses any fit that is handed a validation or test row.</dd>
   <dt>Tiers</dt><dd>Calibration rows train the model. Validation rows score it, once per frozen version. Test rows are used once, at the end.</dd>
-  <dt>Dials, operators, layers</dt><dd>Dials adjust difficulty (noise, roughness). Operators add mechanistic features (matching, thresholds, saturation). A layer is one invented feature with its parameters.</dd>
+  <dt>Dials, operators, layers</dt><dd>Dials adjust difficulty: sparsity (built), and noise, roughness, alignment and hidden phenomena (Phase 3). Operators add mechanistic features (matching, thresholds, saturation). A layer is one invented feature with its parameters.</dd>
   <dt>Card</dt><dd>What the agent is told about a task: the factors, the budget, the objective. Never the hidden model.</dd>
+  <dt>Episode</dt><dd>One run of an agent, or a person, on one world: rounds of experiments within the card's budget, then a score.</dd>
+  <dt>Inactive share</dt><dd>The share of all candidate reactions whose true yield is below 10%. The sparsity dial raises it.</dd>
+  <dt>Core and perturbed worlds</dt><dd>The core is the fitted mechanistic model with no dials or layers, the part validated against real data. Perturbed worlds add dials or invented layers to it and are checked differently (D-050).</dd>
   <dt>Development world</dt><dd>The world from the fit to all 1,728 points. It is used for building and viewing, never for validation claims.</dd>
 </dl>
 </section>
@@ -287,12 +321,29 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
         − (E_j / R)(1/T − 1/378 K)    temperature effect (Arrhenius, centred at 105 °C)
         + u_j(levels)                 random effects per ligand, base, solvent, ligand × base</div>
 <p>Then:</p>
-<div class="equation">turnover is multiplied by the steric gate   π = σ(s · (vbur_min − θ) / w)
+<div class="equation">turnover is multiplied by each gate     π = σ(s · (z − θ) / w)     (Shields: z = vbur_min)
 yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k′_side) · Λ))
 Λ     = (1 − exp(−k′_dec · 24 h)) / k′_dec      the catalyst's effective lifetime</div>
 <ul>
   <li><b>Centring</b> at 105 °C and 0.1 M (the middle of the design) makes α the rate at the design centre, so α and the slopes are estimated almost independently.</li>
-  <li><b>Signed priors.</b> Four slopes have a sign fixed by chemical argument before any fit. For example, bulkier ligands favour the monoligated palladium the reaction needs (Shields SI p. 58).</li>
+  <li><b>How each slope's direction is set.</b> Each slope β<sub>jm</sub> says how ln k of process j moves when descriptor m rises by one IQR. Its sign can be positive (rate rises) or negative (rate falls).
+    <ul>
+      <li><b>Sign-free priors, the default.</b> A prior centred on zero makes a negative slope as likely as a positive one before fitting, so the data decide the direction. The posterior then gives the probability that the slope is positive. This is the sound way to read a sign from 50 points. Reading it first and then fixing it in the prior would use the same data twice and make the model overconfident (D-047).</li>
+      <li><b>Signed priors, only with a written reason.</b> A configuration may fix a sign by chemical argument before any fit. Shields has four, from its descriptor note: for example, bulkier ligands favour the monoligated palladium the reaction needs (Shields SI p. 58). Nothing in the code is specific to Shields, and another chemistry may sign none.</li>
+      <li><b>What the four signs change.</b> A sensitivity variant, <code>unsigned</code>, refits the same subsamples with every slope sign-free. It is written but has not run yet.</li>
+    </ul>
+    Four of the sign-free slopes stay prior-driven (see SBC below), so generated worlds vary in both the size and the sign of those effects.
+  </li>
+  <li><b>Where the straight line breaks: activity cliffs.</b> A linear term cannot produce a cliff. The model now handles cliffs in a way that does not depend on Shields (D-047):
+    <ul>
+      <li><b>Gates on any descriptor.</b> A gate is a smooth switch π = σ(s · (z − θ) / w) on one descriptor z, in either direction s, with a fitted threshold θ and width w. A narrow width is a cliff. A configuration declares the threshold operator <code>on</code> (from the literature, as Shields' gate on <code>vbur_min</code>), <code>infer</code> (the data propose it) or <code>off</code>.</li>
+      <li><b>The activity-cliff screen</b> (<code>calibrate/threshold_screen.py</code>) proposes gates from the calibration points, following the Sigman group's threshold analysis. A run counts as active if its yield is at least 10%. For each descriptor, a one-node decision tree finds the split that best separates active from inactive runs. Active runs are weighted 20 to 1, so almost none falls on the wrong side. A permutation test keeps only splits that beat chance across every descriptor searched.</li>
+      <li><b>Limits that keep the screen honest.</b> Only components with at least 8 levels are screened: with 4 bases, a threshold is just a split of 4 points and cannot be told apart from a random effect. At most two gates are proposed, on different components, and they multiply.</li>
+      <li><b>The data decide.</b> Each proposed gate is a structure candidate, kept only if it passes the elpd rule (next section). The screen is run again inside every cross-validation fold, so a threshold never sees the points it is scored on.</li>
+      <li><b>Random effects</b> per ligand, base and solvent still let one level sit far off the line its descriptors predict.</li>
+      <li><b>A check on version 1.</b> M10 now counts cliffs: the share of neighbouring designs whose yields differ by at least 30 points. Real grid 0.228; sampled worlds 0.243 (10–90% range 0.17–0.26). Version 1 already reproduces the real grid's cliff frequency.</li>
+    </ul>
+    Shields still runs with its literature gate and four signs, as validated. Switching it to sign-free slopes and an inferred gate would be a version 2 and needs a new validation; see <a href="#open">Open questions</a>.</li>
   <li><b>The likelihood</b> treats zeros as "below 1%" and yields of 100 as "above 99.5%". Noise grows with the yield.</li>
   <li><b>Code.</b> The same equations run in PyMC for fitting (<code>gymlab/calibrate/model.py</code>) and in JAX for the worlds (<code>gymlab/worlds/truth.py</code>). A test checks the two agree to 10⁻⁸.</li>
 </ul>
@@ -323,15 +374,23 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 
 <section id="structure">
 <h2>Choosing the structure (P1.6)</h2>
-<p>Some mechanistic features are set to <code>infer</code> in the configuration: the data decide whether they are kept. For Shields there are four candidates:</p>
+<p>Some mechanistic features are set to <code>infer</code> in the configuration: the data decide whether they are kept, by the elpd rule described below. For Shields there are four candidates:</p>
 <ul>
   <li><b>product inhibition</b>: the product slows the catalyst down;</li>
   <li><b>off-cycle reservoir</b>: the base traps some of the catalyst;</li>
   <li><b>matching, ligand × base</b>: the best base depends on the ligand;</li>
   <li><b>matching, base × solvent</b>: the same for base and solvent.</li>
 </ul>
+<p>A chemistry whose threshold operator is set to <code>infer</code> gets one more kind of candidate: the gates proposed by the activity-cliff screen (D-047). Shields keeps its literature gate, so it has none.</p>
 <p>All four keep an exact formula, so fitting stays fast. Product inhibition solves an equation of the form (1 + κ) ln s + κ(1 − s) = −τ by Newton's method. Matching adds descriptor-product terms under a horseshoe prior. Tests check each formula against the ODE.</p>
-<p><b>The rule</b> (plan, Section 6.5): keep a feature only if it improves elpd by at least 4 and by at least 2 standard errors. Otherwise the simpler model wins. The choice is made <b>inside each calibration subsample only</b>, so no validation data influence the structure. On data simulated from the base model, the candidates scored between −0.8 and +2.9 and none was kept, as expected.</p>
+<p><b>The rule</b> (plan, Section 6.5), applied in four steps:</p>
+<ol>
+  <li>Fit the base model and the base model plus each candidate (5 fits) on the calibration subsample.</li>
+  <li>Score each fit by elpd: how well it predicts points it was not fitted on. PSIS-LOO is tried first. When its Pareto k diagnostic flags it as unreliable (k &gt; 0.7), the plan's fallback, 10-fold cross-validation, is used instead.</li>
+  <li>Compare each candidate with the base model. Keep it only if it improves elpd by at least 4 <i>and</i> by at least 2 standard errors of that difference. Otherwise the simpler model wins.</li>
+  <li>No separate complexity penalty is needed: an extra feature that only fits noise predicts held-out points worse, so it cannot clear the threshold.</li>
+</ol>
+<p> The choice is made <b>inside each calibration subsample only</b>, so no validation data influence the structure. On data simulated from the base model, the candidates scored between −0.8 and +2.9 and none was kept, as expected.</p>
 <p><b>A complication.</b> With 50 points and about 100 parameters (48 ligand × base effects alone), PSIS-LOO was unreliable for 30–40% of points, even after integrating out each lone point's own pair effect. So the plan's fallback, 10-fold cross-validation, applies almost always. That is why validation is slow: each subsample needs 5 full fits plus 50 fold fits (D-039).</p>
 </section>
 
@@ -352,15 +411,59 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
       <li>M7: trend agreement.</li>
       <li>M8: does the mechanistic model beat black-box GPs on at least 3 of 5 metrics?</li>
       <li>M9: do optimisers behave the same on the worlds as on the real grid?</li>
-      <li>M10: landscape fingerprint (local optima, interaction share, correlation length).</li>
+      <li>M10: landscape fingerprint (local optima, interaction share, correlation length, and now the share of activity cliffs).</li>
     </ul>
   </li>
+  <li><b>What validation covers.</b> Validation tests the <b>core</b> only: the fitted mechanistic model, with no dials or invented layers. It asks one question: does the core mechanism predict the real chemistry? Worlds built from the core by adding cliffs, extra maxima or roughness are <i>meant</i> to differ from the real grid, so they are not scored against it. They get four checks of their own instead (D-050):
+    <ul>
+      <li><b>Physical validity:</b> yields within 0–100%, mass conserved, rate constants and activation energies in the plan's ranges. Largely true by construction, because every dial and layer acts on rate constants.</li>
+      <li><b>A plausibility envelope:</b> landscape statistics (optima, roughness, cliffs, zero-yield share) inside the range seen across several real data sets, not matched to Shields alone. The statistics of a real data set may only be computed after that set's own validation, so the envelope is Shields only until P1.11 and P1.12 pass.</li>
+      <li><b>Novelty:</b> a measured distance from the core (rank correlation, overlap of the top 5%, whether the optimum moves) inside a band set by the dial.</li>
+      <li><b>Solvability:</b> reference optimisers must still tell strategies apart. The plan already requires this: GP-EI must beat random search, and the correct-structure agent must beat GP-EI (Section 9.5).</li>
+    </ul>
+    Dial strength then sets one axis from realism to novelty. Results on perturbed worlds measure how agents generalise. They are not evidence about real chemistry, which comes only from the core, M9 and the held-out test.</li>
   <li><b>Already written, waiting for the run:</b> the reference fit on all 1,728 points and the sensitivity checks (P1.8); the one-off test on the two new ligands (P1.9), which refuses to run twice; the viewer (P1.10). The viewer is a self-contained HTML file with a 3D response surface (Three.js, pinned to version r159), heat maps, optima and a hover readout. A test checks every number it shows against <code>truth()</code>.</li>
 </ul>
 </section>
 
+<section id="dials">
+<h2>Making worlds harder: the sparsity dial (D-048)</h2>
+<p>Real screening data are often lopsided: in many published screens most reactions give almost nothing and a few work well (Haas, Kalyani and Sigman, <i>Sci. Adv.</i> 2025, p. 2, Fig. 1B). An agent in such a landscape learns little from most experiments, which is a different task from climbing a smooth hill. The sparsity dial sets how lopsided a world is. You proposed it; it was built ahead of Phase 3 because it needed no long run.</p>
+<div class="figures">
+  <div class="figure"><b class="num">0 → 0.9</b><span>target inactive share: dial 0 is the calibrated world, dial 1 aims for 90% of reactions below 10% yield</span></div>
+  <div class="figure"><b class="num">8 of 10</b><span>prior worlds reached 0.9 at dial 1; the other two stopped at the cap with 0.87 and 0.83</span></div>
+  <div class="figure"><b class="num">7 of 10</b><span>worlds where dial 1 moved the optimum to another recipe</span></div>
+</div>
+<h3>How it works</h3>
+<p>The dial changes the chemistry, not the reported numbers. For each catalyst system (ligand, base and solvent), the part of the turnover rate that depends on the system is stretched away from the fastest system by a factor s ≥ 1:</p>
+<div class="equation">ln k′_cat  →  α + u_max + s · (u − u_max)
+u      the system-dependent part of ln k′_cat (descriptor slopes, matching terms, random effects)
+u_max  its value for the fastest system, which keeps its rate</div>
+<ul>
+  <li>Every other system gets slower, by more the further it was behind, so catalysts differ more, as they do in sparse real screens.</li>
+  <li>No rate rises anywhere, so no yield rises, and the inactive share grows steadily with s. The dial value sets a target share, and s is found by bisection (repeatedly halving the search interval), capped at 4.</li>
+  <li>Temperature and concentration effects, the side reaction, deactivation and the gates are untouched, so activation energies stay physical.</li>
+  <li>The dial is part of the world's identity: the same setting always gives the same world.</li>
+</ul>
+<h3>What was rejected, and what the kept version costs</h3>
+<ul>
+  <li><b>Transforming the reported yields</b>, for example raising them to a power, was rejected. It keeps every ranking, so the landscape an agent explores would only change in scale.</li>
+  <li><b>Stretching about the best-yielding system</b> was tried and rejected. Systems faster than it then gained activity: on ten prior worlds the optimum rose (59% to 85%, 68% to 100%), and the target share was missed in 7 of 10.</li>
+  <li><b>The cost.</b> The fastest system is not always the best-yielding one, because a side reaction or a gate can compete there. So the best yield can fall: at dial 1 it fell from 59% to 37% and from 78% to 47% in two worlds, by 1 to 13 points in five, and not at all in three. Regret is computed against the dialled world's own optimum, so scores stay fair, but in those worlds the dial also lowers the prize.</li>
+</ul>
+<h3>Realism against novelty</h3>
+<p>The dial is the first one measured on the novelty axis of D-050. Over ten prior worlds, comparing true yields with the dial-0 world:</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Dial</th><th>Rank correlation, median (lowest)</th><th>Top 5% still in the top 5%, median (lowest)</th><th>Optimum unchanged</th></tr></thead>
+<tbody>
+<tr><td class="num">0.5</td><td class="num">0.96 (0.84)</td><td class="num">83% (34%)</td><td class="num">5 of 10</td></tr>
+<tr><td class="num">1</td><td class="num">0.87 (0.66)</td><td class="num">58% (6%)</td><td class="num">3 of 10</td></tr>
+</tbody></table></div>
+<p>So the dial makes a world harder <i>and</i> different: stretching catalyst differences moves the optimum in most worlds. The play page offers off, moderate (0.5) and strong (1), and the agent API accepts <code>"dials": {"sparsity": 0.5}</code>. Whether the range tells strategies apart is checked in Phase 3, as the plan requires for every dial (Section 9.5).</p>
+</section>
+
 <section id="phase2">
-<h2>Phase 2: the formulation world (P2.1–P2.3, started)</h2>
+<h2>Phase 2: the formulation world (P2.1–P2.5 written, runs pending)</h2>
 <p>Burger's robot mixed up to ten components in a vial and measured the hydrogen made in 60 minutes of light. The world's rate law follows template T6:</p>
 <div class="equation">H₂ = H_base · (light absorbed by P10 × donor saturation) ÷ (the same for the baseline recipe)
           · exp(sparse pairwise interactions)
@@ -369,7 +472,27 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <ul>
   <li><b>P2.1, latent states</b> (<code>gymlab/kinetics/latent.py</code>): a pH solver (bisection on the charge balance, which has exactly one root), ionic strength, and Beer–Lambert light shares. Tested against hand-calculated cases: buffers, a zwitterion's isoelectric point, sodium carbonate.</li>
   <li><b>P2.2, data and priors</b> (<code>gymlab/data/hypbo.py</code>, <code>configs/priors/her_photocatalysis.yaml</code>). BB is the main set and SC a separate batch with its own offset. One SC row with a negative NaOH volume is dropped (D-019). Amounts are converted to vial concentrations, with molar masses computed from the molecules' structures. pKa values carry the spread between literature sources.</li>
-  <li><b>P2.3, model</b> (<code>gymlab/calibrate/formulation_model.py</code>). The pH solve is written once for both JAX and PyTensor, with exact gradients. The prior predictive passes adapted criteria: the median best recipe is 10.4 times the baseline, against the paper's six-fold best found (D-043). The validation protocol is written but not yet tested or committed.</li>
+  <li><b>P2.3, model</b> (<code>gymlab/calibrate/formulation_model.py</code>). The pH solve is written once for both JAX and PyTensor, with exact gradients. The prior predictive passes adapted criteria: the median best recipe is 10.4 times the baseline, against the paper's six-fold best found (D-043). The validation protocol is written, unit-tested and committed, but not yet run.</li>
+  <li><b>P2.5, expert hypotheses</b> (part 1): HypBO's 12 hypotheses for this chemistry are ported as card resources: regions of the 10-component space an agent can be told about, each checked to be feasible.</li>
+</ul>
+</section>
+
+<section id="website">
+<h2>The website (D-046)</h2>
+<p>A public website presents the project and lets people and agents play episodes. Railway hosts it and rebuilds it from GitHub on every push to <code>main</code>. It is modelled on your <code>note_gatherer</code> app: Flask, pages and charts drawn on the server, plain CSS, and nothing loaded from other sites. Its colours follow the pipeline figure you sent.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Part</th><th>What it shows</th></tr></thead>
+<tbody>
+<tr><td>Project dashboard</td><td class="wrap-ok">The reports, the decision log, the validation log and this guide, read straight from the repository.</td></tr>
+<tr><td>World viewer</td><td class="wrap-ok">Three fixed prior worlds (seeds 1–3) in the 3D viewer.</td></tr>
+<tr><td>Play and agent API</td><td class="wrap-ok">An episode console in the browser and a JSON API (<code>/api/v1/episodes</code>). Batch size, budget and allowed levels are enforced. Each round returns measured yields with noise and a detection limit. A finished episode is scored by regret against the world's true optimum. The sparsity dial can be set per episode.</td></tr>
+<tr><td>Results explorer</td><td class="wrap-ok">Validation metrics per subsample and SBC summaries, exported locally. No measured yield is published.</td></tr>
+</tbody></table></div>
+<ul>
+  <li><b>Hidden worlds stay hidden.</b> Each episode draws a world with a random seed of at least 10⁶, kept on the server and never returned. The viewer uses seeds 1–3, so it cannot reveal an episode's world. Only the evaluator reads a world's truth, to score a finished episode.</li>
+  <li><b>Safe in public.</b> Limits on request size, limits per address on episodes, rounds and viewer builds, and security headers.</li>
+  <li><b>A small server.</b> It installs only Flask, gunicorn and Markdown, pinned to the lock file, and none of the fitting software. Raw data, fits and posteriors never reach it.</li>
+  <li><b>Still needed from you:</b> connect the GitHub repository in Railway, and optionally add a volume at <code>/app/data</code> so episodes survive redeploys.</li>
 </ul>
 </section>
 
@@ -393,6 +516,13 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>D-041</td><td class="wrap-ok">Formulation scale prior centred on the published baseline (3.36 µmol)</td><td class="wrap-ok">Appendix A's median BB target would put validation outcomes into a prior.</td><td><span class="tag warn">PI to review</span></td></tr>
 <tr><td>D-042</td><td class="wrap-ok">The neutral thiol of cysteine also donates, at relative activity ω</td><td class="wrap-ok">Thiolate alone would make NaOH 2,000-fold; the paper reports six-fold at best.</td><td><span class="tag warn">PI to review</span></td></tr>
 <tr><td>D-043</td><td class="wrap-ok">Formulation interactions on amounts scaled to the design range; adapted prior-predictive criteria</td><td class="wrap-ok">z-scores of mostly-zero amounts blew interactions up by about 16 times.</td><td><span class="tag warn">PI to review</span></td></tr>
+<tr><td>D-044</td><td class="wrap-ok">Read validation v1 at 66 of 100 subsamples; compare M8 on the same 48 fits</td><td class="wrap-ok">The pass levels use the 60 subsamples of 50 points, all complete. Unequal comparison sets were a report bug.</td><td><span class="tag warn">PI to review</span></td></tr>
+<tr><td>D-045</td><td class="wrap-ok">P1.11 and P1.12 back in Phase 1</td><td class="wrap-ok">Your request.</td><td><span class="tag ok">PI decision</span></td></tr>
+<tr><td>D-046</td><td class="wrap-ok">A public website on Railway, built from GitHub</td><td class="wrap-ok">Your request. Each world's truth stays on the server.</td><td><span class="tag ok">PI decision</span></td></tr>
+<tr><td>D-047</td><td class="wrap-ok">Sign-free slopes by default; gates proposed by a Sigman-style cliff screen, run again in every fold</td><td class="wrap-ok">Four fixed signs and a gate on <code>vbur_min</code> were specific to Shields.</td><td><span class="tag warn">PI to review</span></td></tr>
+<tr><td>D-048</td><td class="wrap-ok">Sparsity dial: stretch catalyst differences in rate space about the fastest system</td><td class="wrap-ok">Real screens are often sparse. A yield transform would keep every ranking.</td><td><span class="tag warn">PI to review</span></td></tr>
+<tr><td>D-049</td><td class="wrap-ok">What GymLab takes from ROBERT and the Sigman repositories</td><td class="wrap-ok">Three checks GymLab lacks, proposed for a version 2.</td><td><span class="tag warn">PI to decide</span></td></tr>
+<tr><td>D-050</td><td class="wrap-ok">M1–M8 validate the core only; perturbed worlds pass validity, envelope, novelty and solvability checks</td><td class="wrap-ok">Your question: a world meant to differ from the real grid should not be failed for differing.</td><td><span class="tag warn">PI to confirm</span></td></tr>
 </tbody></table></div>
 </section>
 
@@ -407,6 +537,7 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>HypBO (paper and code)</td><td class="wrap-ok">The packaged BB and SC data, the search bounds, and the GP emulator recipe to refit in P2.4. Its pickled model is never loaded.</td></tr>
 <tr><td>kraken (phosphine DFT library)</td><td class="wrap-ok">Ligand descriptors for all Shields ligands, and the reference for MLIP corrections.</td></tr>
 <tr><td>Summit (Felton et al., Chemistry–Methods 2021)</td><td class="wrap-ok">Kinetic test cases re-implemented as engine cross-checks. Summit itself is never installed in the main environment.</td></tr>
+<tr><td>Haas, Kalyani and Sigman, Sci. Adv. 2025 (review)</td><td class="wrap-ok">Why the yield distribution matters (p. 2, Fig. 1B), the threshold-analysis recipe (pp. 3–4, Fig. 2B), and the guide of about 8–10 data points per parameter (p. 8).</td></tr>
 <tr><td>Coates, Marsden and Rigg 1969; amino-acid pKa tables</td><td class="wrap-ok">Cysteine's coupled thiol and ammonium deprotonations, and the spread of its pKa values.</td></tr>
 </tbody></table></div>
 <h3>Methods</h3>
@@ -418,6 +549,17 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>Vehtari et al. 2016 (JMLR)</td><td class="wrap-ok">Integrated LOO for observation-level random effects.</td></tr>
 <tr><td>Piironen and Vehtari 2017</td><td class="wrap-ok">Regularised horseshoe prior for sparse interactions.</td></tr>
 <tr><td>Linear free-energy relationships, Arrhenius, Michaelis–Menten, quasi-steady state</td><td class="wrap-ok">The form of every rate constant and template.</td></tr>
+<tr><td>Newman-Stonebraker et al., Science 2021</td><td class="wrap-ok">Threshold analysis of phosphine ligands by %V<sub>bur</sub>(min): the reason for Shields' gate and the basis of the cliff screen.</td></tr>
+</tbody></table></div>
+<h3>Code read for ideas (in <code>external/</code>, never imported)</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Repository</th><th>What GymLab takes from it</th></tr></thead>
+<tbody>
+<tr><td>Sigman threshold tool (MIT)</td><td class="wrap-ok">The split rule of the cliff screen: a one-node decision tree with class weights 1 to 20, reported with accuracy, F1, MCC and recall. Rewritten on scikit-learn, with attribution.</td></tr>
+<tr><td>Ullmann project (no licence)</td><td class="wrap-ok">A depth-3 decision tree with thresholds on three components (Samha et al., Sci. Adv. 2024), the reason two gates multiply. Read only: with no licence, nothing is ported.</td></tr>
+<tr><td>CopperMap (MIT)</td><td class="wrap-ok">Never run, because it loads pickled models. It supports two choices already made: asking first whether a reaction works at all (above 20% yield there), and the warning that a model trained at fixed conditions does not transfer to others.</td></tr>
+<tr><td>ROBERT (MIT)</td><td class="wrap-ok">Three checks proposed for a version 2 (D-049): falsification controls, including a one-hot control that tests whether descriptors add anything beyond knowing which ligand was used; the top fold of a cross-validation sorted by yield, a test of extrapolation to better recipes; and leverage, to flag new kraken ligands outside the calibration domain. Not adopted: its models in place of GymLab's mechanism, its CheckML score as a pass level, and hyperparameter search on cross-validation scores.</td></tr>
+<tr><td><code>note_gatherer</code> (yours)</td><td class="wrap-ok">The website's stack and layout.</td></tr>
 </tbody></table></div>
 <h3>Your repositories and the software stack</h3>
 <ul>
@@ -434,6 +576,8 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
   <li><b>Everything seeded.</b> Every random number comes from a recorded seed, so every result can be reproduced.</li>
   <li><b>No tuning on validation scores.</b> Each validation run is logged with its model version. A failed validation follows a fixed protocol, and after five versions without a pass, work stops for review.</li>
   <li><b>No unsafe files.</b> Third-party pickles are never loaded (pickles can run code), and third-party data and papers are never committed.</li>
+  <li><b>Choices are made again inside each fold.</b> A gate's threshold is screened again in every cross-validation training fold, so the held-out points never shape it.</li>
+  <li><b>The public site shows no truth.</b> Episode seeds stay on the server, and only the evaluator reads a world's truth, after the episode ends.</li>
   <li><b>Failures are reported, not hidden.</b> Rejected fits are listed. Archived runs are kept. Decisions made after seeing a failure say so.</li>
 </ul>
 </section>
@@ -448,7 +592,13 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td class="wrap-ok">Toy SBC (about 18 h per fit)</td><td class="wrap-ok">(a) 20 simulations at full settings. (b) Fix the toy's three binding constants, which yields barely identify, then run 100. (c) Defer it.</td><td class="wrap-ok">(b)</td></tr>
 <tr><td class="wrap-ok">L-cysteine stock (STOP 0)</td><td class="wrap-ok">The labels say 100 g/L; HypBO's code says 50 g/L.</td><td class="wrap-ok">Ask the authors; meanwhile the label value is used.</td></tr>
 <tr><td class="wrap-ok">Second solvent descriptor (STOP 0)</td><td class="wrap-ok">Keep Kamlet–Taft β (r = 0.86 with dielectric over the four solvents), or drop it.</td><td class="wrap-ok">Your call. The sensitivity run tests dropping it.</td></tr>
-<tr><td class="wrap-ok">Decisions marked "PI to review"</td><td class="wrap-ok">D-034, D-036 and D-039 to D-043, above.</td><td class="wrap-ok">Review before reading the validation scores.</td></tr>
+<tr><td class="wrap-ok">Version 2 for Shields: sign-free slopes and an inferred gate (D-047)</td><td class="wrap-ok">(a) Keep version 1 as validated. (b) Run the <code>unsigned</code> sensitivity variant first (part of P1.8, a long run). If no metric moves, adopt sign-free slopes with the gate set to <code>infer</code> as version 2, and validate it again.</td><td class="wrap-ok">(b). The cliff screen itself is built and tested; only Shields' switch to it waits for you.</td></tr>
+<tr><td class="wrap-ok">How to check perturbed worlds, which by design do not match the real grid</td><td class="wrap-ok">Keep M1–M8 for the validated core only. Each perturbed world then passes four checks of its own: (1) physical validity, such as yields within 0–100%, conserved mass and rate constants in plausible ranges; (2) a plausibility envelope, with landscape statistics (optima, roughness, cliffs, zero-yield share) inside the range seen across real data sets (Shields, Perera, Ahneman, Reizman), not matched to one; (3) novelty, a measured distance from the core (rank correlation, shift of the optimum, overlap of the top 5%) that lies in a target band set by the dial; (4) solvability, meaning reference optimisers find a good recipe within the budget, so the task is neither trivial nor impossible.</td><td class="wrap-ok">Adopted as D-050, mapped onto checks the plan already has (Sections 9.4 and 9.5). One rule added: a real data set's landscape statistics are computed only after its own validation, so the envelope is Shields only for now. The sparsity dial is the first dial measured on the novelty axis.</td></tr>
+<tr><td class="wrap-ok">ROBERT-style checks (D-049)</td><td class="wrap-ok">Add to a version 2: a one-hot control (descriptor slopes removed), a top-fold extrapolation diagnostic without a pass level, and a leverage check on new kraken ligands in the Phase 3 audit. Optionally, run ROBERT itself as an extra M8 baseline in its own environment (a long run).</td><td class="wrap-ok">The one-hot control and the leverage check, because they test claims GymLab makes. The ROBERT baseline is your call.</td></tr>
+<tr><td class="wrap-ok">Sparsity dial (D-048)</td><td class="wrap-ok">Keep the stretch about the fastest system, accepting that the best yield falls in some worlds, or choose another anchor. Show the dial setting on the agent's card, or keep it off.</td><td class="wrap-ok">Keep it as built and off the card. Check its range in Phase 3 (P3.5).</td></tr>
+<tr><td class="wrap-ok">The website (D-046)</td><td class="wrap-ok">Connect the GitHub repository in Railway, and optionally add a volume at <code>/app/data</code>.</td><td class="wrap-ok">Needed before the site goes live.</td></tr>
+<tr><td class="wrap-ok">The Sci. Adv. review</td><td class="wrap-ok">It is cited from the copy you attached in conversation.</td><td class="wrap-ok">Put it in <code>external/papers/</code> so it gets a checksum.</td></tr>
+<tr><td class="wrap-ok">Decisions marked "PI to review"</td><td class="wrap-ok">D-034, D-036, D-039 to D-044 and D-047 to D-050, above.</td><td class="wrap-ok">Review before reading the validation scores.</td></tr>
 </tbody></table></div>
 <h3>P1.11 and P1.12 are back in Phase 1 (D-045)</h3>
 <p>At your request, the two generality tests on Olympus data are part of Phase 1 again. Done so far:</p>

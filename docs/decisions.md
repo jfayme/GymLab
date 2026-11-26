@@ -234,13 +234,15 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Mapping.** Dial d ∈ [0, 1] sets a target inactive share, base + d·(0.9 − base), relative to the calibrated world. s comes from bisection, capped at 4. At d = 0 the world is the calibrated draw (same parameters, same world identity). The dial is part of the world identity (Section 3.3).
 - **Rejected alternatives.**
   - *A transform of the reported yields* (for example a power law on y). It keeps every ranking, so the landscape an agent explores is unchanged in all but scale, and it breaks the link between yields and rates.
-  - *Stretching about the yield optimum's catalyst system.* That keeps y* exactly, but systems faster than the optimum gain activity. On ten prior worlds at d = 1 the optimum moved and rose (59 to 85, 68 to 100), the share stopped being monotone in s, and the target share was missed in 8 of 10.
+  - *Stretching about the yield optimum's catalyst system.* That keeps y* exactly, but systems faster than the optimum gain activity. On ten prior worlds at d = 1 the optimum moved and rose (59 to 85, 68 to 100), the share stopped being monotone in s, and the target share was missed in 7 of 10.
 - **Cost, measured on ten prior worlds with the real descriptors.**
   - At d = 1 the target share of 0.9 was reached in 8 of 10; the other two stopped at the cap with 0.87 and 0.83.
-  - The fastest system is not always the best-yielding one: a side reaction or the gate can compete there. y* fell from 59 to 37 and from 78 to 47 in two worlds, by under 15 points in three, and not at all in five. y* is recomputed for the dialled world, so regret stays fair, but in those worlds the dial also lowers the prize.
+  - The fastest system is not always the best-yielding one: a side reaction or the gate can compete there. y* fell from 59 to 37 and from 78 to 47 in two worlds, by 1 to 13 points in five, and not at all in three. y* is recomputed for the dialled world, so regret stays fair, but in those worlds the dial also lowers the prize.
   - Building a dialled world takes about 0.1 s; the website caches episode worlds.
 - **Where it is exposed.** `make_world(..., dials={"sparsity": d})` and `prior_world(..., dials=...)`. The episode API accepts `"dials": {"sparsity": d}`: unknown names and values outside [0, 1] are refused. The play page offers off, moderate (0.5) and strong (1). The dial is stored with the episode and returned in its public record; it is not shown on the experiment card.
 - **Still to do.** Section 9.5's range check (random search, GP-EI and the correct-structure agent at d = 0, 0.25, 0.5, 0.75, 1) applies to this dial too, in Phase 3 (P3.5). Until then, the range is provisional.
+
+- **Correction (same day).** The first version of this entry miscounted two results: y* fell by 1 to 13 points in five worlds and not at all in three (not "under 15 points in three, not at all in five"), and the optimum-anchored variant missed the target in 7 of 10 worlds (not 8). Neither changes the choice.
 
 *PI proposal; Claude Code (assessment and design); PI to review.*
 
@@ -258,3 +260,23 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **The review.** Haas, Kalyani and Sigman, *Sci. Adv.* 11, eadt3013 (2025) is cited in D-047 and D-048 from the copy the PI attached in conversation. It should be placed in `external/papers/` and given a checksum in `sources.md`.
 
 *PI request; Claude Code (assessment); PI to decide on the version 2 proposals and the ROBERT baseline run.*
+
+**D-050 (26 Nov 2026). Validation is for the core; perturbed worlds get their own four checks.** The PI asked whether M1–M8 are too strict for worlds with added cliffs, extra maxima or roughness, which by design differ from the real grid, and how to balance realism against novelty. Assessment: the plan's structure already separates the two (a validated core, and worlds built from it with dials and layers), but it never says that M1–M8 apply to the core only, and it has no explicit realism-versus-novelty axis. Recorded here:
+- **The core stays strict and unchanged.** M1–M8 test one claim: the mechanism, fitted on 50 points, predicts the real chemistry. That claim is what anchors every world in chemistry, so it is not loosened. Evidence about real chemistry comes only from the core, M9 and the one-off held-out test (P1.9).
+- **Perturbed worlds are not scored against the real grid.** Each passes four checks of its own, mostly already in the plan:
+  1. *Physical validity*: yields within 0–100%, mass and catalyst conserved, rate constants and activation energies inside the Appendix A ranges. Largely true by construction, because every dial and layer acts on rate constants (Section 9.3, rule 2).
+  2. *A plausibility envelope*: landscape statistics (Appendix D, plus the zero-yield share and the cliff share of D-047) inside the range seen across several real data sets (Shields, Perera, Ahneman, Reizman), not matched to one. **Rule:** landscape statistics of a real data set may be computed only after that set's own validation (CLAUDE.md), so the envelope grows as P1.11 and P1.12 pass. Until then it is Shields only (M10).
+  3. *Novelty*: a measured distance from the core (Spearman ρ of true yields, top-5% overlap, whether the optimum moves) that lands in a band set by the dial.
+  4. *Solvability and discrimination*: Section 9.5 already requires it. GP-EI must beat random search and the correct-structure agent must beat GP-EI, so the task is neither trivial nor impossible. Section 9.4's confirmation test does the same for each invented layer.
+- **One axis.** Dial strength sets the distance from the core. Episodes can be sampled across that range, and agent results reported per band. Results on perturbed worlds measure how agents generalise, not how they would do on real chemistry.
+- **First measurement: the sparsity dial (D-048)**, ten prior worlds, true yields against the dial-0 world:
+
+  | Dial | Spearman ρ, median (min) | Top-5% overlap, median (min) | Optimum unchanged |
+  | --- | --- | --- | --- |
+  | 0.5 | 0.96 (0.84) | 0.83 (0.34) | 5 of 10 |
+  | 1 | 0.87 (0.66) | 0.58 (0.06) | 3 of 10 |
+
+  The dial adds novelty as well as difficulty: the fastest catalyst system is often not the best-yielding one, so stretching catalyst differences moves the optimum in most worlds.
+- **Where it is built.** Novelty metrics and the envelope check go into the Phase 3 dial report (P3.5) and the audit (Section 9.4).
+
+*PI proposal; Claude Code (assessment); PI to confirm.*
