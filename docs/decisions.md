@@ -227,6 +227,8 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Check on version 1.** A cliff statistic is added to M10: the share of neighbouring designs whose yields differ by at least 30 points. Real grid 0.228; sampled worlds, measured once, 0.243 (10–90%: 0.17–0.26); noise-free 0.218. Version 1 reproduces the real grid's cliff frequency.
 - **Not yet applied to Shields.** The configuration keeps `threshold: on` and its four signs. Version 1 was validated with them. Switching to `infer` and unsigned is a model version 2 and needs revalidation. Proposal: run the `unsigned` sensitivity variant first. If no metric moves, adopt unsigned with gate `infer` as version 2.
 
+- **Revision of the version 2 proposal (same day).** The proposal above ("if no metric moves, adopt") makes the choice of model depend on validation scores, which Section 7 and CLAUDE.md forbid. It is withdrawn. The options are now: (a) keep version 1; (b) decide on principle, before any score is seen, that version 2 is sign-free with the gate set to `infer`, and validate it once as validation version 2, with version 1's result still reported; (c) run the `unsigned` variant in P1.8 as a sensitivity result only, never as a decision rule. Recommendation: (b), with (c) run anyway.
+
 *PI request; Claude Code (design); PI to review the version 2 proposal.*
 
 **D-048 (26 Nov 2026). A sparsity dial: how skewed the yield landscape is towards low yields.** The PI proposed a dial for the yield distribution (how far it is skewed to the left). Assessment: worth having. The review calls the data distribution one of the main determinants of what a model can learn, and real screening sets range from well distributed to heavily skewed (Haas, Kalyani and Sigman, *Sci. Adv.* 11, eadt3013 (2025), p. 2, Fig. 1B). For an agent, a sparse landscape is a different task: most experiments return almost nothing, and the agent must explore with little signal. The plan's four dials (Section 9.1: noise, roughness, alignment, hidden phenomenon) do not control this. Implemented in `worlds/dials.py`, ahead of Phase 3 because it needed no long run:
@@ -258,6 +260,8 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - *The CheckML score as a pass criterion.* It is a heuristic rubric. GymLab's pass levels are fixed in the plan (Section 7), and a second scoring scheme would invite tuning towards it.
   - *Hyperparameter search on cross-validation scores.* GymLab's priors are set before data (Section 6.2). Selecting them on cross-validation would be a form of the tuning the plan forbids.
 - **The review.** Haas, Kalyani and Sigman, *Sci. Adv.* 11, eadt3013 (2025) is cited in D-047 and D-048 from the copy the PI attached in conversation. It should be placed in `external/papers/` and given a checksum in `sources.md`.
+
+- **Addition (same day): a prior-only control.** The cheap form of ROBERT's y-shuffle test is to score the model's predictions from its priors alone, with no data. If that already scores well, the priors, not the 50 points, carry the result. That bears directly on the four Shields signs (D-047). It needs no fit, and it would be logged as a validation run like any other scoring. M8 already includes a GP on one-hot identities; the one-hot control above is the same test for the mechanistic model.
 
 *PI request; Claude Code (assessment); PI to decide on the version 2 proposals and the ROBERT baseline run.*
 

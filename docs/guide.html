@@ -109,6 +109,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#decisions">Design decisions</a></li>
     <li><a href="#sources">Where the ideas came from</a></li>
     <li><a href="#safeguards">Safeguards</a></li>
+    <li><a href="#discuss">Decisions to discuss</a></li>
     <li><a href="#open">Open questions</a></li>
   </ol>
 </nav>
@@ -582,19 +583,76 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 </ul>
 </section>
 
+<section id="discuss">
+<h2>Decisions to discuss</h2>
+<p>Three proposals need your decision. For each: what would change, what it costs, what it would show, and my recommendation. None of them has run.</p>
+
+<h3>1. A version 2 for Shields without Shields-specific knowledge (D-047)</h3>
+<p><b>What would change.</b> Version 1 builds in four slope signs and one gate, all written down in the descriptor note before any fit:</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Fixed in version 1</th><th>Direction</th><th>Reason given in the configuration</th></tr></thead>
+<tbody>
+<tr><td>Turnover × ligand %V<sub>bur</sub>(min)</td><td>+</td><td class="wrap-ok">Bulkier ligands favour the monoligated palladium with the open site the reaction needs (Shields SI p. 58).</td></tr>
+<tr><td>Turnover × base anion volume</td><td>+</td><td class="wrap-ok">Pivalate is the bulkier, more basic and more soluble carboxylate, the standard proton shuttle in this mechanism (CMD).</td></tr>
+<tr><td>Turnover × base cation radius</td><td>+</td><td class="wrap-ok">Caesium carboxylates dissolve better in organic solvents and form looser ion pairs than potassium ones.</td></tr>
+<tr><td>Turnover × solvent dielectric</td><td>+</td><td class="wrap-ok">A polar medium dissolves the carboxylate salt and stabilises the polar CMD transition state.</td></tr>
+<tr><td>Gate on ligand %V<sub>bur</sub>(min)</td><td>active above θ</td><td class="wrap-ok">The Sigman %V<sub>bur</sub>(min) threshold for phosphine ligation.</td></tr>
+</tbody></table></div>
+<p>Version 2 would make all four slopes sign-free and set the gate to <code>infer</code>. The cliff screen may then propose this gate, another one or none, and the elpd rule decides.</p>
+<p><b>Why consider it.</b> GymLab claims its calibration works for any chemistry. Version 1 shows that it works with Shields-specific knowledge built in. Version 2 would show whether it works without that knowledge, which is the situation for every new chemistry that has no descriptor note.</p>
+<div class="callout warn">
+<p><b>A problem with my earlier proposal.</b> I had proposed running the <code>unsigned</code> sensitivity variant first, and adopting version 2 if no metric moved. That makes the choice of model depend on validation scores, which the plan forbids. The sound route is to decide on principle, before seeing any score, and then validate version 2 once. Version 1's result stays reported whatever happens.</p>
+</div>
+<div class="table-scroll"><table>
+<thead><tr><th>Option</th><th>What it costs</th><th>What it would show</th></tr></thead>
+<tbody>
+<tr><td>(a) Keep version 1</td><td class="wrap-ok">Nothing. Sign-free slopes and <code>infer</code> remain the default for new chemistries only.</td><td class="wrap-ok">Nothing new about how the method performs without built-in knowledge.</td></tr>
+<tr><td>(b) Decide now; validate version 2</td><td class="wrap-ok">A validation run as long as version 1's. It uses the second of the five versions the plan allows.</td><td class="wrap-ok">Whether the method stands without Shields knowledge. If version 2 fails, version 1 stays the validated core, and the failure measures how much the priors were carrying.</td></tr>
+<tr><td>(c) Sensitivity only</td><td class="wrap-ok">20 fits, already planned in P1.8.</td><td class="wrap-ok">How much the four signs change the predictions. Reported as a sensitivity result, never used to choose the model.</td></tr>
+</tbody></table></div>
+<p><b>Recommendation:</b> (b), and run (c) anyway as part of P1.8.</p>
+
+<h3>2. Checks taken from ROBERT (D-049)</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Check</th><th>The question it asks</th><th>Cost</th><th>Recommendation</th></tr></thead>
+<tbody>
+<tr><td>One-hot control</td><td class="wrap-ok">Do the descriptors add anything beyond knowing which ligand, base and solvent were used? Refit with every descriptor slope removed, keeping the per-level and per-pair effects. M8 already includes a GP on one-hot identities. This would be the same control for the mechanistic model.</td><td class="wrap-ok">20–60 fits: a long run</td><td class="wrap-ok">Yes. New kraken ligands enter worlds only through their descriptors, so this tests a claim the worlds depend on.</td></tr>
+<tr><td>Prior-only control</td><td class="wrap-ok">How much of the score comes from the priors rather than the 50 points? Score the model's predictions from its priors alone, with no data. This is the cheap form of ROBERT's y-shuffle test, and it bears directly on the four signs above.</td><td class="wrap-ok">No fits; minutes</td><td class="wrap-ok">Yes. It would be logged as a validation run, like any other scoring.</td></tr>
+<tr><td>Top-fold extrapolation</td><td class="wrap-ok">Fitted on the lower 80% of a subsample's yields, does the model rank the top 20% highest? It uses calibration points only, so no validation data. Reported without a pass level.</td><td class="wrap-ok">One fit per subsample</td><td class="wrap-ok">Yes, as a diagnostic. Optimisation is about finding recipes better than any seen so far.</td></tr>
+<tr><td>Leverage of new ligands</td><td class="wrap-ok">Do new kraken ligands lie inside the descriptor range of the calibration ligands? A ligand far outside makes the world an extrapolation.</td><td class="wrap-ok">Seconds; no fits</td><td class="wrap-ok">Yes, in the Phase 3 audit.</td></tr>
+<tr><td>ROBERT as an M8 baseline</td><td class="wrap-ok">How does a well-known automated low-data ML workflow compare? It would run in its own environment, on the same subsamples.</td><td class="wrap-ok">A separate environment and a long run</td><td class="wrap-ok">Your call.</td></tr>
+</tbody></table></div>
+
+<h3>3. Realism and novelty (D-050): where each check stands</h3>
+<p>The framework is recorded, but only one check is fully in place, and only for Shields. The others are Phase 3 work, as the plan schedules them.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Check</th><th>State</th><th>What exists</th><th>What is missing</th><th>When</th></tr></thead>
+<tbody>
+<tr><td>Physical validity</td><td><span class="tag warn">partly</span></td><td class="wrap-ok">True by construction for what exists: the sparsity dial acts on rate constants, so yields stay within 0–100%. Its tests check that no rate rises and that conditions are untouched.</td><td class="wrap-ok">An automatic check on every generated world: mass balance for ODE worlds, and rate constants and activation energies within the plan's ranges.</td><td>Phase 3 (P3.1)</td></tr>
+<tr><td>Plausibility envelope</td><td><span class="tag warn">Shields only</span></td><td class="wrap-ok">The M10 fingerprint (<code>viz/fingerprint.py</code>): local optima, global basin share, interaction share, correlation length and cliff share, against the real Shields grid.</td><td class="wrap-ok">The zero-yield share in the fingerprint. Envelopes from other data sets, which may only be computed after each passes its own validation.</td><td>After P1.11 and P1.12</td></tr>
+<tr><td>Novelty</td><td><span class="tag warn">measured once</span></td><td class="wrap-ok">Rank correlation, top-5% overlap and optimum shift for the sparsity dial on ten prior worlds (table in <a href="#dials">Making worlds harder</a>), from a one-off script.</td><td class="wrap-ok">A novelty function in the code base, run for every dial and layer, and the target band for each dial.</td><td>Phase 3 (P3.5)</td></tr>
+<tr><td>Solvability</td><td><span class="tag todo">not built</span></td><td class="wrap-ok">The plan's rules: the dial-range test (Section 9.5) and the confirmation test for layers (Section 9.4).</td><td class="wrap-ok">The baselines (random search, GP-EI, the correct-structure agent) at 5 dial values × 20 seeds: a long run.</td><td>Phase 3 (P3.5)</td></tr>
+</tbody></table></div>
+<p><b>Questions for you:</b></p>
+<ul>
+  <li><b>Confirm the framework.</b> M1–M8 for the core only; four checks for perturbed worlds.</li>
+  <li><b>How to set novelty bands.</b> Either per dial, from each value's measured spread, or fixed bands shared by every dial. Fixed bands are my suggestion, so that results are comparable across dials: for example low novelty at rank correlation ≥ 0.9, medium at 0.7–0.9, high below 0.7. These cut-offs are a starting point, not a measured result.</li>
+  <li><b>Worlds outside the envelope.</b> Either reject them, or keep them labelled "beyond realism" for stress tests. My suggestion: reject them from the benchmark set, and keep them only as labelled stress tests.</li>
+</ul>
+</section>
+
 <section id="open">
 <h2>Open questions for the PI</h2>
 <div class="table-scroll"><table>
 <thead><tr><th>Question</th><th>Options</th><th>Recommendation</th></tr></thead>
 <tbody>
+<tr><td class="wrap-ok">Version 2 for Shields, and the ROBERT checks</td><td class="wrap-ok">Set out in detail above.</td><td class="wrap-ok">See <a href="#discuss">Decisions to discuss</a>, items 1 and 2.</td></tr>
 <tr><td class="wrap-ok">Validation v1: the learning curve is unfinished (34 subsamples)</td><td class="wrap-ok">Finish them later as part of version 1 (about 8–10 h of CPU), or report the learning curve as partial.</td><td class="wrap-ok">Finish them on a day the laptop is free; they do not change the pass or fail verdict.</td></tr>
 <tr><td class="wrap-ok">Structure selection fell back to base in 27 of 52 subsamples</td><td class="wrap-ok">Accept for version 1, or make failed fold fits refit in a future version.</td><td class="wrap-ok">Accept now. Fix it if a version 2 is ever needed.</td></tr>
 <tr><td class="wrap-ok">Toy SBC (about 18 h per fit)</td><td class="wrap-ok">(a) 20 simulations at full settings. (b) Fix the toy's three binding constants, which yields barely identify, then run 100. (c) Defer it.</td><td class="wrap-ok">(b)</td></tr>
 <tr><td class="wrap-ok">L-cysteine stock (STOP 0)</td><td class="wrap-ok">The labels say 100 g/L; HypBO's code says 50 g/L.</td><td class="wrap-ok">Ask the authors; meanwhile the label value is used.</td></tr>
 <tr><td class="wrap-ok">Second solvent descriptor (STOP 0)</td><td class="wrap-ok">Keep Kamlet–Taft β (r = 0.86 with dielectric over the four solvents), or drop it.</td><td class="wrap-ok">Your call. The sensitivity run tests dropping it.</td></tr>
-<tr><td class="wrap-ok">Version 2 for Shields: sign-free slopes and an inferred gate (D-047)</td><td class="wrap-ok">(a) Keep version 1 as validated. (b) Run the <code>unsigned</code> sensitivity variant first (part of P1.8, a long run). If no metric moves, adopt sign-free slopes with the gate set to <code>infer</code> as version 2, and validate it again.</td><td class="wrap-ok">(b). The cliff screen itself is built and tested; only Shields' switch to it waits for you.</td></tr>
-<tr><td class="wrap-ok">How to check perturbed worlds, which by design do not match the real grid</td><td class="wrap-ok">Keep M1–M8 for the validated core only. Each perturbed world then passes four checks of its own: (1) physical validity, such as yields within 0–100%, conserved mass and rate constants in plausible ranges; (2) a plausibility envelope, with landscape statistics (optima, roughness, cliffs, zero-yield share) inside the range seen across real data sets (Shields, Perera, Ahneman, Reizman), not matched to one; (3) novelty, a measured distance from the core (rank correlation, shift of the optimum, overlap of the top 5%) that lies in a target band set by the dial; (4) solvability, meaning reference optimisers find a good recipe within the budget, so the task is neither trivial nor impossible.</td><td class="wrap-ok">Adopted as D-050, mapped onto checks the plan already has (Sections 9.4 and 9.5). One rule added: a real data set's landscape statistics are computed only after its own validation, so the envelope is Shields only for now. The sparsity dial is the first dial measured on the novelty axis.</td></tr>
-<tr><td class="wrap-ok">ROBERT-style checks (D-049)</td><td class="wrap-ok">Add to a version 2: a one-hot control (descriptor slopes removed), a top-fold extrapolation diagnostic without a pass level, and a leverage check on new kraken ligands in the Phase 3 audit. Optionally, run ROBERT itself as an extra M8 baseline in its own environment (a long run).</td><td class="wrap-ok">The one-hot control and the leverage check, because they test claims GymLab makes. The ROBERT baseline is your call.</td></tr>
+<tr><td class="wrap-ok">How to check perturbed worlds, which by design do not match the real grid</td><td class="wrap-ok">Keep M1–M8 for the validated core only. Each perturbed world then passes four checks of its own: (1) physical validity, such as yields within 0–100%, conserved mass and rate constants in plausible ranges; (2) a plausibility envelope, with landscape statistics (optima, roughness, cliffs, zero-yield share) inside the range seen across real data sets (Shields, Perera, Ahneman, Reizman), not matched to one; (3) novelty, a measured distance from the core (rank correlation, shift of the optimum, overlap of the top 5%) that lies in a target band set by the dial; (4) solvability, meaning reference optimisers find a good recipe within the budget, so the task is neither trivial nor impossible.</td><td class="wrap-ok">Adopted as D-050, mapped onto checks the plan already has (Sections 9.4 and 9.5). One rule added: a real data set's landscape statistics are computed only after its own validation. What is built and what is not: <a href="#discuss">Decisions to discuss</a>, item 3.</td></tr>
 <tr><td class="wrap-ok">Sparsity dial (D-048)</td><td class="wrap-ok">Keep the stretch about the fastest system, accepting that the best yield falls in some worlds, or choose another anchor. Show the dial setting on the agent's card, or keep it off.</td><td class="wrap-ok">Keep it as built and off the card. Check its range in Phase 3 (P3.5).</td></tr>
 <tr><td class="wrap-ok">The website (D-046)</td><td class="wrap-ok">Connect the GitHub repository in Railway, and optionally add a volume at <code>/app/data</code>.</td><td class="wrap-ok">Needed before the site goes live.</td></tr>
 <tr><td class="wrap-ok">The Sci. Adv. review</td><td class="wrap-ok">It is cited from the copy you attached in conversation.</td><td class="wrap-ok">Put it in <code>external/papers/</code> so it gets a checksum.</td></tr>
