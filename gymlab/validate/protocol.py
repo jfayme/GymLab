@@ -43,29 +43,44 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data" / "processed" / "validation"
 CONFIG = "shields_direct_arylation"
 POSTERIOR_DRAWS = 400
+# Shields names, kept for the Shields-only steps (M9, M10, P1.8-P1.10); the protocol itself
+# takes its factor names from the configuration (P1.11).
 DESIGN = ["ligand", "base", "solvent", "concentration", "temperature"]
 COMPONENTS = ["ligand", "base", "solvent"]
 CONDITIONS = ["concentration", "temperature"]
 
 
-def _context() -> dict[str, Any]:
+def results_folder(config: str, version: int) -> Path:
+    """Shields keeps data/processed/validation/v<n>; other configurations get their own."""
+    if config == CONFIG:
+        return OUT / f"v{version}"
+    return OUT.parent / f"validation_{config}" / f"v{version}"
+
+
+def _context(config: str = CONFIG) -> dict[str, Any]:
     from gymlab.calibrate.model import model_spec
     from gymlab.calibrate.priors import load_priors
     from gymlab.config import load_config
-    from gymlab.data.shields import load_grid
+    from gymlab.data.grids import load_grid
     from gymlab.descriptors.lookup import level_descriptors
     from gymlab.validate.subsample import features
-    from gymlab.worlds.sampler import shields_encoder
+    from gymlab.worlds.design import DesignEncoder
 
-    cfg = load_config(ROOT / "configs" / "chemistry" / f"{CONFIG}.yaml")
+    cfg = load_config(ROOT / "configs" / "chemistry" / f"{config}.yaml")
     priors = load_priors(cfg.chemistry)
-    enc = shields_encoder(cfg)
-    grid = load_grid()
-    e_all = enc.encode(grid[DESIGN])
+    components = [n for n, f in cfg.factors.items() if f.role == "component"]
+    conditions = [n for n, f in cfg.factors.items() if f.role in ("amount", "condition")]
+    design = components + conditions
+    # catalogue descriptors only: a real grid never gets synthetic descriptors
+    tables = level_descriptors(cfg) if cfg.descriptor_refs() else {}
+    enc = DesignEncoder(cfg, tables)
+    grid = load_grid(cfg)
+    e_all = enc.encode(grid[design])
     return {
         "cfg": cfg, "priors": priors, "enc": enc, "grid": grid, "e_all": e_all,
-        "spec": model_spec(cfg, enc, priors), "levels": level_descriptors(cfg),
-        "x_fill": features(grid[DESIGN], e_all, COMPONENTS, CONDITIONS),
+        "spec": model_spec(cfg, enc, priors), "levels": tables, "design": design,
+        "components": components, "conditions": conditions,
+        "x_fill": features(grid[design], e_all, components, conditions),
     }  # fmt: skip
 
 
@@ -177,18 +192,20 @@ def mechanistic_share(spec: Any, draws: list[dict[str, np.ndarray]], e_all: Any)
     return float(np.var(dm) / np.var(dm + um))
 
 
-def run_one(key: str, rows: tuple[int, ...], version: int, seed: int) -> dict[str, Any]:
+def run_one(key: str, rows: tuple[int, ...], version: int, seed: int,
+            config: str = CONFIG) -> dict[str, Any]:  # fmt: skip
     from gymlab.baselines.gp import fit_predict, gp_features
     from gymlab.calibrate.guard import DataGuard
     from gymlab.calibrate.select import select
     from gymlab.validate.metrics import subsample_metrics
 
-    c = _context()
+    c = _context(config)
     grid, e_all, spec, priors = c["grid"], c["e_all"], c["spec"], c["priors"]
+    comps, conds = c["components"], c["conditions"]
     n = len(grid)
     cal = sorted(rows)
     val_rows = sorted(set(range(n)) - set(cal))
-    guard = DataGuard.build(f"{CONFIG}_v{version}_{key}", calibration=cal, validation=val_rows)
+    guard = DataGuard.build(f"{config}_v{version}_{key}", calibration=cal, validation=val_rows)
     y_all = grid["yield"].to_numpy(dtype=float)
     e_cal = _subset(e_all, cal)
     start = time.perf_counter()
@@ -206,33 +223,33 @@ def run_one(key: str, rows: tuple[int, ...], version: int, seed: int) -> dict[st
         draws = posterior_draws(sel.idata, POSTERIOR_DRAWS, seed + 1)
         pred, _ = predict(sel.spec, priors, e_cal, y_all[cal], sel.idata, draws, e_all, val,
                           lod, seed + 2)  # fmt: skip
-        rec["grey"] = subsample_metrics(grid, y_all, val, pred, lod, COMPONENTS, c["levels"])
+        rec["grey"] = subsample_metrics(grid, y_all, val, pred, lod, comps, c["levels"])
         rec["identifiability"] = identifiability(sel.spec, priors, e_cal, sel.idata, seed + 3)
         rec["mechanistic_share"] = mechanistic_share(sel.spec, draws, e_all)
-        folder = OUT / f"v{version}"
+        folder = results_folder(config, version)
         arrays = {k: np.stack([d[k] for d in draws]) for k in draws[0]}
         np.savez_compressed(folder / f"{key}_posterior.npz", **arrays)  # type: ignore[arg-type]
-    for feat in gp_features(grid, e_all.z, COMPONENTS, CONDITIONS):
+    for feat in gp_features(grid, e_all.z, comps, conds):
         gp = fit_predict(feat.x[cal], y_all[cal], feat.x, val, lod, seed + 4)
-        rec[f"gp_{feat.name}"] = subsample_metrics(grid, y_all, val, gp, lod, COMPONENTS,
-                                                   c["levels"])  # fmt: skip
+        rec[f"gp_{feat.name}"] = subsample_metrics(grid, y_all, val, gp, lod, comps, c["levels"])
     return rec
 
 
-def _worker(args: tuple[str, tuple[int, ...], int, int]) -> str:
+def _worker(args: tuple[str, tuple[int, ...], int, int, str]) -> str:
     return json.dumps(run_one(*args), default=float)
 
 
-def run(version: int, workers: int, seed: int, only: str | None = None) -> None:
+def run(version: int, workers: int, seed: int, only: str | None = None,
+        config: str = CONFIG) -> None:  # fmt: skip
     from gymlab.validate.subsample import plan
 
-    folder = OUT / f"v{version}"
+    folder = results_folder(config, version)
     folder.mkdir(parents=True, exist_ok=True)
-    c = _context()
+    c = _context(config)
     subs = plan(len(c["grid"]), c["x_fill"])
     if only:
         subs = [s for s in subs if s.key.startswith(only)]
-    todo = [(s.key, s.rows, version, seed + i) for i, s in enumerate(subs)
+    todo = [(s.key, s.rows, version, seed + i, config) for i, s in enumerate(subs)
             if not (folder / f"{s.key}.json").exists()]  # fmt: skip
     print(f"{len(subs) - len(todo)} done, {len(todo)} to run with {workers} workers", flush=True)
     with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as pool:
@@ -251,16 +268,19 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--workers", type=int, default=6)
     r.add_argument("--seed", type=int, default=20261125)
     r.add_argument("--only", default=None, help="run only subsample keys with this prefix")
+    r.add_argument("--config", default=CONFIG)
     rep = sub.add_parser("report")
     rep.add_argument("--version", type=int, required=True)
+    rep.add_argument("--config", default=CONFIG)
     args = parser.parse_args(argv)
     if args.command == "run":
-        run(args.version, args.workers, args.seed, args.only)
+        run(args.version, args.workers, args.seed, args.only, args.config)
     else:
         from gymlab.validate.report import write_report
 
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-        print(write_report(OUT / f"v{args.version}", args.version))
+        name = "phase1_validation" if args.config == CONFIG else f"phase1_validation_{args.config}"
+        print(write_report(results_folder(args.config, args.version), args.version, name))
     return 0
 
 
