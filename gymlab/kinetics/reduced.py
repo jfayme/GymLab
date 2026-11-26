@@ -130,3 +130,39 @@ def structured_yield_jax(k_cat: Any, k_side: Any, lam: Any, **kw: Any) -> Any:
     import jax
 
     return structured_yield(k_cat, k_side, lam, jnp, jax.lax.stop_gradient, **kw)
+
+
+# ---- Lifecycle modules in closed form (P1.12; docs/decisions.md, D-045) -------------------
+#
+# Λ = ∫₀ᵗ C(τ)/C(0) dτ, the catalyst's effective exposure, replaces the first-order Λ:
+#
+# - activation (precatalyst → active at k_act, death at k_dec):
+#       C/C0 = k_act/(k_act − k_dec) · (e^{−k_dec t} − e^{−k_act t})
+#       Λ    = k_act/(k_act − k_dec) · [(1 − e^{−k_dec t})/k_dec − (1 − e^{−k_act t})/k_act]
+#   with the limit k_act = k_dec = k: Λ = (1 − e^{−kt}(1 + kt))/k;
+# - second-order deactivation (dC/dt = −k_dec C − k_dec2 C², from C0):
+#       Λ = ln(1 + k_dec2 C0 (1 − e^{−k_dec t})/k_dec) / (k_dec2 C0).
+#
+# The two together have no closed form here; P1.12 compares them one at a time.
+
+
+def exposure_with_activation(k_act: Any, k_dec: Any, t: Any) -> Any:
+    def phi(k: Any) -> Any:  # (1 − e^{−kt})/k, stable at k → 0
+        return catalyst_exposure(k, t)
+
+    diff = k_act - k_dec
+    close = jnp.abs(diff) < 1e-6 * jnp.maximum(k_act, 1e-12)
+    safe = jnp.where(close, 1.0, diff)
+    general = k_act / safe * (phi(k_dec) - phi(k_act))
+    k = 0.5 * (k_act + k_dec)
+    exact = -(jnp.expm1(-k * t) + k * t * jnp.exp(-k * t)) / jnp.maximum(k, 1e-300)
+    limit = jnp.where(k * t < 1e-8, 0.5 * k * t * t, exact)
+    return jnp.where(close, limit, general)
+
+
+def exposure_second_order(k_dec: Any, k_dec2_c0: Any, t: Any) -> Any:
+    """k_dec2_c0 = k_dec2 · C(0) (h⁻¹)."""
+    u = catalyst_exposure(k_dec, t)  # (1 − e^{−k_dec t})/k_dec
+    small = k_dec2_c0 * u < 1e-10
+    safe = jnp.where(small, 1.0, k_dec2_c0)
+    return jnp.where(small, u, jnp.log1p(safe * u) / safe)

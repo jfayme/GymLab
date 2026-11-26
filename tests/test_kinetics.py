@@ -302,3 +302,41 @@ def test_structured_closed_forms_match_the_ode() -> None:
                                               catalyst_exposure(jnp.full(3, 0.05), t),
                                               template="T2", b_equiv=b_eq))  # fmt: skip
     assert np.max(np.abs(closed2 - ode2)) < 2e-3, (closed2, ode2)
+
+
+def test_lifecycle_closed_forms_match_the_ode() -> None:
+    """D-045: catalyst exposure with activation, or with second-order deactivation, in the
+    S << K_S regime the reduced form assumes (T1 QSS model)."""
+    from gymlab.kinetics.reduced import (
+        catalyst_exposure,
+        exposure_second_order,
+        exposure_with_activation,
+    )
+
+    s0, c0, k_s, t = 1e-4, 1e-5, 1.0, 10.0
+    kc = 3e3
+    cases = [  # (k_act, k_dec, k_dec2)
+        (0.5, 0.05, 0.0), (5.0, 0.2, 0.0), (0.3, 0.3, 0.0),  # activation (incl. k_act = k_dec)
+        (0.0, 0.05, 2e4), (0.0, 0.0, 5e4), (0.0, 0.1, 1e3),  # second-order deactivation
+    ]  # fmt: skip
+    p = np.stack([modules.param_vector({"k_cat": kc, "K_S": k_s, "k_act": a, "k_dec": d,
+                                        "k_dec2": d2}) for a, d, d2 in cases])  # fmt: skip
+    y0 = np.stack([modules.initial_state(s0, c0, precatalyst=a > 0) for a, _, _ in cases])
+    solver = make_solver(modules.t1_cycle_rhs, c_ref=s0)
+    ode = (
+        np.asarray(solver(jnp.asarray(y0), jnp.asarray(p), jnp.full(len(cases), t)))[:, -1, 1] / s0
+    )
+    lam = []
+    for a, d, d2 in cases:
+        if a > 0:
+            lam.append(float(exposure_with_activation(jnp.asarray(a), jnp.asarray(d), t)))
+        else:
+            lam.append(float(exposure_second_order(jnp.asarray(d), jnp.asarray(d2 * c0), t)))
+    closed = 1.0 - np.exp(-kc * c0 / k_s * np.asarray(lam))
+    assert np.max(np.abs(closed - ode)) < 2e-4, (closed, ode)
+    # limits: no activation delay and no second-order death recover the first-order exposure
+    first = float(catalyst_exposure(jnp.asarray(0.05), t))
+    assert (
+        abs(float(exposure_with_activation(jnp.asarray(1e6), jnp.asarray(0.05), t)) - first) < 1e-5
+    )
+    assert abs(float(exposure_second_order(jnp.asarray(0.05), jnp.asarray(0.0), t)) - first) < 1e-12
