@@ -198,9 +198,10 @@ def m10(version: int) -> str:
     lines = [
         "## M10: landscape fingerprint (Appendix D)",
         "",
-        "Real grid: measured yields. Worlds: the 20 sampled dial-0 worlds of M9, measured once "
-        "(as the real grid is) and, in the last column, noise-free. No pass level is agreed "
-        "yet (R18); reported for version 0.1.",
+        f"Real grid: measured yields. Worlds: {len(wl)} sampled dial-0 worlds, draw 0 of each "
+        "accepted fit among the first 20 random n_cal = 50 subsamples (rejected fits are not "
+        "used), measured once (as the real grid is) and, in the last column, noise-free. No "
+        "pass level is agreed yet (R18); reported for version 0.1.",
         "",
         "| Statistic | Real grid | Worlds, measured (median; 10–90%) "
         "| Worlds, noise-free (median) |",

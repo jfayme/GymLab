@@ -79,7 +79,7 @@ def m8(grey: dict[str, Any], gp: dict[str, Any]) -> dict[str, bool]:
     }
 
 
-def write_report(folder: Path, version: int, name: str = "phase1_validation") -> str:
+def write_report(folder: Path, version: int, report_name: str = "phase1_validation") -> str:
     recs = load(folder)
     main = [r for r in recs if r["n_cal"] == MAIN_N]
     rejected = [r["key"] for r in recs if not r["accepted"]]
@@ -217,5 +217,5 @@ def write_report(folder: Path, version: int, name: str = "phase1_validation") ->
               + ("" if verdict else ": " + ", ".join(k for k, v in ok.items() if v is False)
                  + ("" if m8_pass else ", M8")) + ".", ""]  # fmt: skip
     text = "\n".join(lines)
-    (ROOT / "reports" / f"{name}.md").write_text(text, encoding="utf-8")
+    (ROOT / "reports" / f"{report_name}.md").write_text(text, encoding="utf-8")
     return text

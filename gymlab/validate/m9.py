@@ -6,8 +6,9 @@ fingerprint.
 GP-EI (batch 5, as in EDBO) and random search are replayed, 50 seeds each, on:
 
 - the real grid, as a lookup of the measured yields;
-- 20 sampled dial-0 worlds: draw 0 of the posteriors of the first 20 random n_cal = 50
-  subsamples of validation version ``--version``. Each world is measured once over the full
+- sampled dial-0 worlds: draw 0 of the posterior of each accepted fit among the first 20
+  random n_cal = 50 subsamples of validation version ``--version`` (rejected fits are not
+  used, so there may be fewer than 20). Each world is measured once over the full
   grid through ``World.measure`` (the agents' interface; failed runs off, p_fail = 0, so the
   lookup is complete like the real grid). Readings below the detection limit are 0.
 

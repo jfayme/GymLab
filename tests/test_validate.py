@@ -9,6 +9,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from gymlab.baselines.gp import fit_predict
 from gymlab.config import load_config
@@ -121,3 +122,29 @@ def test_fingerprint_on_a_tiny_grid() -> None:
     assert np.isnan(correlation_length(y, g))  # rugged: rho(1) < 0, length undefined
     smooth = d["temp"].to_numpy(float) * 10 + d["cat"].map({"x": 0, "y": 1, "z": 2}).to_numpy()
     assert correlation_length(smooth, g) > 0.5
+
+
+def test_report_is_written_under_its_own_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Regression: a loop variable once shadowed the report name and sent the report to M6.md."""
+    import json
+
+    import gymlab.validate.report as rep
+
+    grey = {"M1_spearman": 0.7, "M1_spearman_nonzero": 0.6, "M1_kendall_tau_b": 0.5,
+            "M2_top5_recall": 0.45, "M3_best_percentile": 98.0, "M3_best_in_top5": True,
+            "M4_mae": 12.0, "M5_coverage90": 0.9, "M6_deadzone_auc": 0.9, "M7a_all": True,
+            "M7b_all": True}  # fmt: skip
+    folder = tmp_path / "v9"
+    folder.mkdir()
+    for i in range(3):
+        rec = {"key": f"n50_random_{i:02d}", "n_cal": 50, "accepted": True, "method": "loo",
+               "selection": {"structure": "base"}, "grey": grey, "gp_descriptors": grey,
+               "gp_onehot": grey, "mechanistic_share": 0.3,
+               "identifiability": {"prior_driven": [], "high_correlation": []}}  # fmt: skip
+        (folder / f"{rec['key']}.json").write_text(json.dumps(rec), encoding="utf-8")
+    (tmp_path / "reports").mkdir()
+    monkeypatch.setattr(rep, "ROOT", tmp_path)
+    rep.write_report(folder, 9, report_name="phase1_validation_test")
+    assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == ["phase1_validation_test.md"]
