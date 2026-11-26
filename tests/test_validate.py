@@ -1,0 +1,123 @@
+"""Validation protocol pieces (P1.7): subsamples, metrics, GP baseline, landscape fingerprint.
+
+All tests use synthetic outcomes; none reads the real yields.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from gymlab.baselines.gp import fit_predict
+from gymlab.config import load_config
+from gymlab.validate.metrics import (
+    Predictions,
+    reported_quantiles,
+    subsample_metrics,
+    summarise,
+    top_set,
+)
+from gymlab.validate.subsample import features, greedy_maximin, plan
+from gymlab.viz.fingerprint import (
+    basins,
+    candidate_graph,
+    correlation_length,
+    fingerprint,
+    interaction_share,
+    local_optima,
+)
+from gymlab.worlds.design import DesignEncoder, candidate_pool, synthetic_z_tables
+
+ROOT = Path(__file__).resolve().parents[1]
+CFG = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml")
+POOL = candidate_pool(CFG)
+ENC = DesignEncoder(CFG, synthetic_z_tables(CFG, seed=4))
+E = ENC.encode(POOL)
+COMP, COND = ["ligand", "base", "solvent"], ["concentration", "temperature"]
+
+
+def test_subsample_plan_counts_and_seeding() -> None:
+    x = features(POOL, E, COMP, COND)
+    subs = plan(len(POOL), x)
+    assert len(subs) == 100
+    counts = pd.Series([(s.n_cal, s.kind) for s in subs]).value_counts()
+    assert counts[(50, "random")] == 30 and counts[(50, "spacefill")] == 30
+    assert counts[(25, "random")] == 10 and counts[(100, "spacefill")] == 10
+    assert all(len(set(s.rows)) == s.n_cal for s in subs)
+    assert [s.rows for s in plan(len(POOL), x)] == [s.rows for s in subs]
+    assert len({s.rows for s in subs}) == 100
+
+
+def test_maximin_spreads_better_than_random() -> None:
+    x = features(POOL, E, COMP, COND)
+    rng = np.random.default_rng(1)
+
+    def min_dist(rows: list[int]) -> float:
+        d = np.linalg.norm(x[rows][:, None] - x[rows][None], axis=-1)
+        return float(d[np.triu_indices(len(rows), 1)].min())
+
+    fill = greedy_maximin(x, 50, rng)
+    rand = list(rng.choice(len(x), 50, replace=False))
+    assert min_dist(fill) > min_dist(rand)
+    # one-hot levels are at unit distance
+    assert np.isclose(np.linalg.norm(x[0, -20:] - x[1728 // 12 * 1, -20:]), 1.0)
+
+
+def test_top_set_keeps_ties_and_metrics_on_perfect_predictions() -> None:
+    y = np.array([0.0] * 50 + list(np.linspace(1, 99, 50)))
+    assert set(top_set(y, 0.05)) == set(range(95, 100))
+    rng = np.random.default_rng(0)
+    yy = np.round(rng.uniform(0, 100, len(POOL)) * (rng.random(len(POOL)) > 0.3), 1)
+    val = np.ones(len(POOL), dtype=bool)
+    val[:50] = False
+    nv = int(val.sum())
+    perfect = Predictions(mean=yy, q05=yy[val] - 1, q95=yy[val] + 1,
+                          p_zero=(yy[val] == 0).astype(float))  # fmt: skip
+    levels = {"ligand": pd.DataFrame({"d": np.arange(12.0)},
+                                     index=[str(v) for v in POOL["ligand"].unique()])}  # fmt: skip
+    m = subsample_metrics(POOL, yy, val, perfect, 1.0, COMP, levels)
+    assert m["M1_spearman"] > 0.999 and m["M2_top5_recall"] == 1.0 and m["M3_best_in_top5"]
+    assert m["M4_mae"] == 0.0 and m["M5_coverage90"] == 1.0 and m["M6_deadzone_auc"] == 1.0
+    assert m["M7a_all"]
+    s = summarise([0.1, 0.5, 0.9, float("nan")])
+    assert s["n"] == 3 and s["median"] == 0.5 and s["ci_lo"] <= 0.5 <= s["ci_hi"]
+    assert nv == len(perfect.q05)
+
+
+def test_reported_quantiles_censor_like_measurements() -> None:
+    draws = np.array([[0.5, 50.0], [0.2, 52.0], [2.0, 101.0], [0.1, 49.0]])
+    lo, hi, p0 = reported_quantiles(draws, lod=1.0)
+    assert lo[0] == 0.0 and p0[0] == 0.75 and hi[1] <= 100.0
+
+
+def test_gp_baseline_fits_a_smooth_surface() -> None:
+    rng = np.random.default_rng(2)
+    x = rng.uniform(-1, 1, (300, 2))
+    y = 50 + 30 * np.sin(2 * x[:, 0]) + 10 * x[:, 1]
+    val = np.ones(300, dtype=bool)
+    val[:60] = False
+    p = fit_predict(x[:60], y[:60], x, val, lod=1.0, seed=0)
+    assert np.corrcoef(p.mean[val], y[val])[0, 1] > 0.95
+    assert 0.8 <= np.mean((y[val] >= p.q05) & (y[val] <= p.q95)) <= 1.0
+
+
+def test_fingerprint_on_a_tiny_grid() -> None:
+    d = pd.DataFrame([(a, t) for a in "xyz" for t in (1, 2, 3)], columns=["cat", "temp"])
+    g = candidate_graph(d, ["cat"], ["temp"])
+    # (x, 2) neighbours: (y, 2), (z, 2), (x, 1), (x, 3)
+    assert set(g.neighbours[1].tolist()) == {4, 7, 0, 2}
+    y = np.array([1.0, 5, 2, 0, 1, 0, 3, 2, 9])
+    assert set(local_optima(y, g).tolist()) == {1, 6, 8}  # (z, 1) = 3 beats 1, 0 and 2
+    ends = basins(y, g)
+    assert ends[8] == 8 and ends[5] == 8 and ends[0] == 1
+    fp = fingerprint(d, y, ["cat"], ["temp"])
+    assert fp["local_optima"] == 3 and 0.0 < fp["global_basin_share"] < 1.0
+    # additive landscape on the logit scale: no interaction
+    t = np.add.outer([0.0, 1.0, 2.0], [0.0, 0.5, 1.5]).ravel()
+    additive = 101.0 / (1.0 + np.exp(-t)) - 0.5
+    assert abs(interaction_share(d, additive, ["cat", "temp"])) < 1e-12
+    assert np.isnan(correlation_length(y, g))  # rugged: rho(1) < 0, length undefined
+    smooth = d["temp"].to_numpy(float) * 10 + d["cat"].map({"x": 0, "y": 1, "z": 2}).to_numpy()
+    assert correlation_length(smooth, g) > 0.5
