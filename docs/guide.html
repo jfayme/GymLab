@@ -105,6 +105,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#cliffs">Signs and activity cliffs</a></li>
     <li><a href="#validation">Validation against real data</a></li>
     <li><a href="#dials">Making worlds harder</a></li>
+    <li><a href="#rules">Every selection rule</a></li>
     <li><a href="#phase2">Phase 2: the formulation world</a></li>
     <li><a href="#website">The website</a></li>
     <li><a href="#decisions">Design decisions</a></li>
@@ -546,6 +547,112 @@ u_max  its value for the fastest system, which keeps its rate</div>
 <tr><td class="num">1</td><td class="num">0.87 (0.66)</td><td class="num">58% (6%)</td><td class="num">3 of 10</td></tr>
 </tbody></table></div>
 <p>So the dial makes a world harder <i>and</i> different: stretching catalyst differences moves the optimum in most worlds. The play page offers off, moderate (0.5) and strong (1), and the agent API accepts <code>"dials": {"sparsity": 0.5}</code>. Whether the range tells strategies apart is checked in Phase 3, as the plan requires for every dial (Section 9.5).</p>
+</section>
+
+<section id="rules">
+<h2>Every selection rule, with its number</h2>
+<p>A world passes through many decisions: which fits count, which structure is kept, which cliffs are real, whether the core is good enough, and which new worlds may be used. This section lists every rule with its number, where the number came from, and how well founded it is. The tags mean:</p>
+<ul>
+  <li><span class="tag ok">standard</span>: common practice in the field, with a published basis. The references are standard texts; their PDFs are not in <code>external/papers</code>, so they are cited without page numbers.</li>
+  <li><span class="tag">plan</span>: set in the plan with a reason and agreed with you. A judgement, not derived from data.</li>
+  <li><span class="tag warn">our convention</span>: chosen during the build, with a reason recorded in a D-entry.</li>
+  <li><span class="tag ok">tested here</span>: checked by a study or run in this project.</li>
+  <li><span class="tag todo">not yet tested</span>: belongs to a later phase or has not yet met real data.</li>
+</ul>
+
+<h3>1. Whether a fit counts</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Rule</th><th>Number</th><th>Where it comes from, and how it was picked</th><th>Standing</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Chains agree</td><td class="wrap-ok num">R̂ ≤ 1.01, every parameter</td><td class="wrap-ok">The rank-normalised R̂ of Vehtari et al. (Bayesian Analysis, 2021), whose recommended limit is 1.01.</td><td class="wrap-ok"><span class="tag ok">standard</span> Strict with 30-plus parameters: some good fits fail by chance.</td></tr>
+<tr><td class="wrap-ok">Enough independent draws</td><td class="wrap-ok num">bulk and tail ESS ≥ 400</td><td class="wrap-ok">The same paper: about 100 per chain for 4 chains.</td><td class="wrap-ok"><span class="tag ok">standard</span></td></tr>
+<tr><td class="wrap-ok">No divergences</td><td class="wrap-ok num">0</td><td class="wrap-ok">Any divergence means the sampler missed part of the posterior, so the estimates may be biased.</td><td class="wrap-ok"><span class="tag ok">standard</span> Strict: one divergence rejects the fit.</td></tr>
+<tr><td class="wrap-ok">Energy diagnostic</td><td class="wrap-ok num">E-BFMI > 0.3</td><td class="wrap-ok">Betancourt's heuristic for poor exploration (2016).</td><td class="wrap-ok"><span class="tag ok">standard</span> (a heuristic)</td></tr>
+<tr><td class="wrap-ok">Sampler settings</td><td class="wrap-ok num">4 chains × 1,000 + 1,000 draws; target_accept 0.99</td><td class="wrap-ok">The plan asked for 0.9, or 0.95 if divergences appear. Raised to 0.99 when the first SBC accepted only 29 of 100 fits (D-036).</td><td class="wrap-ok"><span class="tag warn">our convention</span> <span class="tag ok">tested here</span>: acceptance rose to 93 of 100.</td></tr>
+<tr><td class="wrap-ok">Second chance</td><td class="wrap-ok num">one retry at double length</td><td class="wrap-ok">Only when the effective sample size alone falls short (D-036).</td><td class="wrap-ok"><span class="tag warn">our convention</span></td></tr>
+<tr><td class="wrap-ok">Fold fits (cross-validation)</td><td class="wrap-ok num">500 + 500 draws; R̂ ≤ 1.05, no divergences; one refit at 1,000 + 1,000</td><td class="wrap-ok">A fold fit only scores its held-out points. Requiring 1.01 on every parameter of all 10 folds would fail by chance often enough to bias selection towards the base model (D-039). The refit is new (D-052).</td><td class="wrap-ok"><span class="tag warn">our convention</span> <span class="tag todo">not yet tested</span>: the refit has not yet met real data.</td></tr>
+</tbody></table></div>
+
+<h3>2. Which structure is kept</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Rule</th><th>Number</th><th>Where it comes from, and how it was picked</th><th>Standing</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Keep a candidate structure</td><td class="wrap-ok num">Δelpd ≥ 4 and ≥ 2 SE</td><td class="wrap-ok">Plan, Section 6.5. The 4 follows the guidance that smaller elpd differences cannot be told from noise (Sivula, Magnusson, Matamoros and Vehtari, 2020); 2 SE is a common convention.</td><td class="wrap-ok"><span class="tag ok">standard</span> for the basis, and deliberately conservative. Two weaknesses. The same paper shows the SE of Δelpd is too small at small n, and at 50 points the rule has little power: version 1 never kept a candidate (largest +3.05).</td></tr>
+<tr><td class="wrap-ok">Is PSIS-LOO reliable?</td><td class="wrap-ok num">Pareto k > 0.7 flags a point</td><td class="wrap-ok">Vehtari, Gelman and Gabry (2017); the later PSIS paper gives min(1 − 1/log₁₀S, 0.7), which is 0.7 for our 4,000 draws.</td><td class="wrap-ok"><span class="tag ok">standard</span></td></tr>
+<tr><td class="wrap-ok">When to switch to k-fold</td><td class="wrap-ok num">more than 10% of points flagged; then 10 folds</td><td class="wrap-ok">Plan, Section 6.5. Ten folds is the usual default; 10% is a judgement.</td><td class="wrap-ok"><span class="tag">plan</span> In practice LOO failed almost everywhere at 50 points: 177 of 192 comparisons used k-fold.</td></tr>
+<tr><td class="wrap-ok">Candidates</td><td class="wrap-ok num">product inhibition, off-cycle reservoir, ligand × base and base × solvent matching, up to 2 screened gates</td><td class="wrap-ok">The configuration's <code>infer</code> settings. T2 is not a per-subsample candidate, because its ODE is too slow inside every fold (D-039).</td><td class="wrap-ok"><span class="tag">plan</span></td></tr>
+<tr><td class="wrap-ok">Two kept candidates</td><td class="wrap-ok num">must also pass together</td><td class="wrap-ok">Pairs with no joint closed form (T2 with product inhibition, activation with second-order deactivation) keep the larger Δelpd.</td><td class="wrap-ok"><span class="tag warn">our convention</span></td></tr>
+</tbody></table></div>
+
+<h3>3. Which cliffs are proposed</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Rule</th><th>Number</th><th>Where it comes from, and how it was picked</th><th>Standing</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Active run</td><td class="wrap-ok num">yield ≥ 10%</td><td class="wrap-ok">The review's nickel example (Sci. Adv. 2025, p. 3); the threshold tool's notebook uses 5. A chemistry can set its own.</td><td class="wrap-ok"><span class="tag warn">our convention</span>, taken from a literature example: not a derived value.</td></tr>
+<tr><td class="wrap-ok">The split</td><td class="wrap-ok num">highest MCC; recall breaks ties</td><td class="wrap-ok">Replaced the tool's 1 : 20 weighted tree (D-053) after it chased one borderline run.</td><td class="wrap-ok"><span class="tag ok">tested here</span>: paired on 200 worlds, it found 24 gates the old split missed and missed 8 (p = 0.007).</td></tr>
+<tr><td class="wrap-ok">Which components are screened</td><td class="wrap-ok num">at least 8 levels</td><td class="wrap-ok">Ours. Below this, a threshold splits a handful of points and cannot be told from a random effect. With 8 levels there are 7 possible cuts. For Shields only the 12 ligands qualify.</td><td class="wrap-ok"><span class="tag warn">our convention</span>; 8 was not compared with 6 or 10.</td></tr>
+<tr><td class="wrap-ok">Is the split real?</td><td class="wrap-ok num">500 permutations among levels; family-wise 5%, on the best MCC over all descriptors</td><td class="wrap-ok">The max-statistic permutation method (Westfall and Young, 1993). Permuting among levels keeps runs that share a ligand together.</td><td class="wrap-ok"><span class="tag ok">standard</span> method. <span class="tag ok">tested here</span>: 8.5% false nominations, above 5% because per-ligand effects can mimic a cliff.</td></tr>
+<tr><td class="wrap-ok">How many gates</td><td class="wrap-ok num">at most 2, on different components</td><td class="wrap-ok">The review's guide of about 8–10 points per parameter (Sci. Adv. 2025, p. 8) at 50 points, and the Ullmann tree's thresholds on separate components.</td><td class="wrap-ok"><span class="tag warn">our convention</span></td></tr>
+<tr><td class="wrap-ok">Gate threshold prior</td><td class="wrap-ok num">centred on the cut, sd 0.5 z</td><td class="wrap-ok">Ours: about half a level spacing.</td><td class="wrap-ok"><span class="tag warn">our convention</span>. <span class="tag ok">tested here</span>: the visible cliff lies a median 0.32 z from the true θ, inside one sd.</td></tr>
+<tr><td class="wrap-ok">Gate width prior</td><td class="wrap-ok num">at least 0.1 IQR, plus HalfNormal(0.3)</td><td class="wrap-ok">The plan's plausibility floor (Section 9.2), applied after the first SBC (D-036).</td><td class="wrap-ok"><span class="tag">plan</span> <span class="tag ok">tested here</span> in SBC.</td></tr>
+<tr><td class="wrap-ok">No peeking</td><td class="wrap-ok num">the screen runs again in every training fold</td><td class="wrap-ok">Nested cross-validation: a choice made on all points would have seen each fold's held-out points (Varma and Simon, 2006).</td><td class="wrap-ok"><span class="tag ok">standard</span></td></tr>
+</tbody></table></div>
+
+<h3>4. Priors and the checks before any real data</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Rule</th><th>Number</th><th>Where it comes from, and how it was picked</th><th>Standing</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Descriptors per world</td><td class="wrap-ok num">at most 3 per component and 6 in total; drop one of any pair with |r| &gt; 0.8</td><td class="wrap-ok">Plan, Section 4.2, for identifiability (R2). Chosen before any data, with reasons in the descriptor note.</td><td class="wrap-ok"><span class="tag">plan</span>; sensible for 50 points.</td></tr>
+<tr><td class="wrap-ok">Slope prior</td><td class="wrap-ok num">Normal(0, 0.75) per IQR, sign-free</td><td class="wrap-ok">Modest effects per descriptor IQR (Appendix A). Signs are free by default (D-052).</td><td class="wrap-ok"><span class="tag warn">our convention</span></td></tr>
+<tr><td class="wrap-ok">Side-reaction slopes</td><td class="wrap-ok num">Normal(β_cat, 0.375)</td><td class="wrap-ok">Both pathways share an intermediate, so a descriptor shifts selectivity by about half as much as activity (D-034).</td><td class="wrap-ok"><span class="tag warn">our convention</span> with a chemical reason.</td></tr>
+<tr><td class="wrap-ok">Lifecycle slopes</td><td class="wrap-ok num">only the catalyst components' descriptors</td><td class="wrap-ok">Identifiability with yields at one time point (D-036, made universal in D-051).</td><td class="wrap-ok"><span class="tag warn">our convention</span> <span class="tag ok">tested here</span> in SBC (version 1).</td></tr>
+<tr><td class="wrap-ok">Prior predictive check</td><td class="wrap-ok num">≤ 10% dead worlds (≥ 95% inactive); ≤ 10% saturated (≥ 50% above 99%); inactive share 10th percentile ≤ 25%, 90th ≥ 50%</td><td class="wrap-ok">Ours (D-051), replacing the plan's location criteria at your request. They define a degenerate task; they are not fitted to any data set, by design.</td><td class="wrap-ok"><span class="tag warn">our convention</span>; version 2 passes them.</td></tr>
+<tr><td class="wrap-ok">SBC</td><td class="wrap-ok num">100 simulations at 50 points; ranks in 10 bins; χ² p &lt; 0.01 flags a parameter</td><td class="wrap-ok">The method of Talts et al. (2018); the counts and the flag level are ours.</td><td class="wrap-ok"><span class="tag ok">standard</span> method, but 100 simulations catch only gross miscalibration.</td></tr>
+<tr><td class="wrap-ok">Prior-driven parameter</td><td class="wrap-ok num">contraction &lt; 0.2</td><td class="wrap-ok">Plan, Section 6.7. Such parameters vary between generated worlds.</td><td class="wrap-ok"><span class="tag">plan</span></td></tr>
+<tr><td class="wrap-ok">Correlated parameters</td><td class="wrap-ok num">|posterior correlation| &gt; 0.9</td><td class="wrap-ok">Plan, Section 6.7.</td><td class="wrap-ok"><span class="tag">plan</span></td></tr>
+</tbody></table></div>
+
+<h3>5. Whether the core passes against real data</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Rule</th><th>Number</th><th>Where it comes from, and how it was picked</th><th>Standing</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Calibration subsamples</td><td class="wrap-ok num">100: at 50 points, 30 random and 30 space-filling; at 25 and 100, 10 of each</td><td class="wrap-ok">Plan, Section 6.6. Space-filling uses greedy maximin.</td><td class="wrap-ok"><span class="tag">plan</span></td></tr>
+<tr><td class="wrap-ok">Summaries</td><td class="wrap-ok num">median, 10–90% range, bootstrap 90% interval (1,000 resamples)</td><td class="wrap-ok">Plan, Section 7 (R7): robustness summaries, not significance tests.</td><td class="wrap-ok"><span class="tag ok">standard</span></td></tr>
+<tr><td class="wrap-ok">M1 rank agreement</td><td class="wrap-ok num">median Spearman ρ ≥ 0.6</td><td class="wrap-ok">Plan, agreed with you on 25 November.</td><td class="wrap-ok"><span class="tag">plan</span>: a judgement. Version 1: 0.73.</td></tr>
+<tr><td class="wrap-ok">M2 top-5% recall</td><td class="wrap-ok num">median ≥ 0.4 (chance 0.05)</td><td class="wrap-ok">Plan: eight times chance.</td><td class="wrap-ok"><span class="tag">plan</span>. Version 1: 0.41, only just over.</td></tr>
+<tr><td class="wrap-ok">M3 best placement</td><td class="wrap-ok num">predicted best in the measured top 5% in ≥ 70% of subsamples</td><td class="wrap-ok">Plan.</td><td class="wrap-ok"><span class="tag">plan</span>. Version 1: 81%.</td></tr>
+<tr><td class="wrap-ok">M5 interval coverage</td><td class="wrap-ok num">90% intervals cover 0.80–0.95</td><td class="wrap-ok">Plan: the nominal 0.90 with a tolerance.</td><td class="wrap-ok"><span class="tag">plan</span>. Version 1: 0.91.</td></tr>
+<tr><td class="wrap-ok">M6 dead-zone detection</td><td class="wrap-ok num">AUC ≥ 0.70</td><td class="wrap-ok">Plan; you proposed 0.60, and R8 argued it is too weak. 0.7 is a common floor for acceptable discrimination.</td><td class="wrap-ok"><span class="tag">plan</span>. Version 1: 0.90.</td></tr>
+<tr><td class="wrap-ok">M7 trends</td><td class="wrap-ok num">best level in the measured top half; a clear trend is |ρ| ≥ 0.5</td><td class="wrap-ok">Plan.</td><td class="wrap-ok"><span class="tag">plan</span></td></tr>
+<tr><td class="wrap-ok">M8 against black boxes</td><td class="wrap-ok num">better than the GPs on ≥ 3 of 5 metrics</td><td class="wrap-ok">Plan: a majority.</td><td class="wrap-ok"><span class="tag">plan</span>. Version 1: 4 of 5.</td></tr>
+<tr><td class="wrap-ok">M9 optimiser behaviour</td><td class="wrap-ok num">same ordering of strategies; ratio of medians 0.5–1.5; 20 worlds × 50 seeds; to 90% of the maximum</td><td class="wrap-ok">Plan.</td><td class="wrap-ok"><span class="tag">plan</span> <span class="tag todo">not yet tested</span></td></tr>
+<tr><td class="wrap-ok">M10 cliffs</td><td class="wrap-ok num">neighbours differing by ≥ 30 yield points</td><td class="wrap-ok">Ours (D-047). M10 has no pass level (R18).</td><td class="wrap-ok"><span class="tag warn">our convention</span>. Real grid 0.228, worlds 0.243.</td></tr>
+<tr><td class="wrap-ok">Failed fits</td><td class="wrap-ok num">excluded and listed</td><td class="wrap-ok">D-044. The GP baselines show the excluded subsamples are easier, so excluding them does not flatter the model.</td><td class="wrap-ok"><span class="tag ok">tested here</span></td></tr>
+<tr><td class="wrap-ok">Stop rule</td><td class="wrap-ok num">at most 5 validation versions without a pass</td><td class="wrap-ok">Plan, Section 7. It limits how often a model can be adjusted after seeing scores.</td><td class="wrap-ok">Sound: it guards against tuning on validation.</td></tr>
+</tbody></table></div>
+
+<h3>6. Making and admitting new worlds</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Rule</th><th>Number</th><th>Where it comes from, and how it was picked</th><th>Standing</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Sparsity dial</td><td class="wrap-ok num">target inactive share base + d·(0.9 − base); stretch s from 1 to 4; 30 bisection steps</td><td class="wrap-ok">Ours (D-048). 0.9 keeps one recipe in ten above 10% yield; 4 caps how far catalysts can be pulled apart.</td><td class="wrap-ok"><span class="tag warn">our convention</span> <span class="tag ok">tested here</span>: 8 of 10 prior worlds reach 0.9; the best yield can fall.</td></tr>
+<tr><td class="wrap-ok">Invented layers: sizes</td><td class="wrap-ok num">matching |γ| ≤ 1.0, at most 3 pairs; parallel pathway 10–60% of the rate, |β| ≤ 1.5; threshold inside the design range, width ≥ 0.1 IQR; saturation K inside the range; speciation pK within ±2; induction ≤ 30% of reaction time, deactivation half-life ≥ 5%; role switch in 5–30% of the space</td><td class="wrap-ok">Plan, Section 9.2: each layer must be large enough to see and inside what the design can reveal.</td><td class="wrap-ok"><span class="tag">plan</span> <span class="tag todo">not yet tested</span> (Phase 3)</td></tr>
+<tr><td class="wrap-ok">Benchmark worlds from Shields</td><td class="wrap-ok num">need alignment &gt; 0.5, new kraken ligands, or an invented layer</td><td class="wrap-ok">Plan: the dial-0 Shields world is published data a language model may have seen.</td><td class="wrap-ok"><span class="tag">plan</span>: sound reasoning about contamination.</td></tr>
+<tr><td class="wrap-ok">Surprise audit</td><td class="wrap-ok num">2+ model families × 10 samples at temperature 1; if ≥ 30% name the layer, relabel the world as matching priors</td><td class="wrap-ok">Plan, Section 9.4, which calls these starting values to be tuned in Phase 3.</td><td class="wrap-ok"><span class="tag">plan</span> <span class="tag todo">not yet tested</span></td></tr>
+<tr><td class="wrap-ok">Confirmation test</td><td class="wrap-ok num">posterior &gt; 0.9 on the layer's attachment and direction in ≥ 80% of 20 seeds, else the world is rejected as undetectable</td><td class="wrap-ok">Plan, Section 9.4; starting values.</td><td class="wrap-ok"><span class="tag">plan</span> <span class="tag todo">not yet tested</span></td></tr>
+<tr><td class="wrap-ok">Dial ranges</td><td class="wrap-ok num">dial 0, 0.25, 0.5, 0.75, 1; random, GP-EI and the correct-structure agent, 20 seeds each; keep the range where GP-EI beats random clearly and the correct-structure agent beats GP-EI</td><td class="wrap-ok">Plan, Section 9.5: a dial setting must still tell strategies apart.</td><td class="wrap-ok"><span class="tag">plan</span>; "clearly" still needs a number. <span class="tag todo">not yet tested</span></td></tr>
+<tr><td class="wrap-ok">Perturbed-world checks</td><td class="wrap-ok num">validity, envelope, novelty band, solvability; bands suggested at ρ ≥ 0.9 (low), 0.7–0.9, &lt; 0.7 (high)</td><td class="wrap-ok">D-050. The bands are a suggestion awaiting you.</td><td class="wrap-ok"><span class="tag warn">our convention</span> <span class="tag todo">not yet tested</span></td></tr>
+</tbody></table></div>
+
+<h3>How scientifically valid is this, overall?</h3>
+<ul>
+  <li><b>The main source of validity is the order, not the numbers.</b> Every limit was written down before the outcomes it judges were seen, with its reason. Validation scores are read once per frozen version, and the stop rule caps the number of versions. A pass level of 0.6 instead of 0.55 is a judgement, but fixing it in advance makes the verdict honest.</li>
+  <li><b>The sampler diagnostics and the cross-validation machinery are on firm ground.</b> They follow published practice and are, if anything, strict.</li>
+  <li><b>The weakest link is structure selection at 50 points.</b> The rule is conservative, its uncertainty estimate is optimistic at small n, and in version 1 it never kept a candidate. It keeps the model simple, but it may miss real structure. A power study of selection at 50 points would measure this (the missing runner in <a href="#runs">Long runs</a>).</li>
+  <li><b>SBC with 100 simulations</b> catches gross miscalibration only. That is enough to catch broken code, as it did with version 1's first run, but not subtle bias.</li>
+  <li><b>Our own conventions are reasoned but mostly untested:</b> the 8-level minimum, the 0.5 z threshold prior, the 30-point cliff, the sparsity limits and the prior predictive limits. Two have been checked so far: the screen's split, and partly the threshold prior. Each lives in one place in the code and changes only with a recorded decision.</li>
+  <li><b>The Phase 3 rules are starting values by the plan's own statement:</b> the layer sizes, the audit thresholds and the dial ranges. They will be judged by whether worlds still tell strategies apart.</li>
+</ul>
 </section>
 
 <section id="phase2">
