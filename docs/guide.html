@@ -106,6 +106,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#validation">Validation against real data</a></li>
     <li><a href="#dials">Making worlds harder</a></li>
     <li><a href="#rules">Every selection rule</a></li>
+    <li><a href="#specific">What is still specific</a></li>
     <li><a href="#phase2">Phase 2: the formulation world</a></li>
     <li><a href="#website">The website</a></li>
     <li><a href="#decisions">Design decisions</a></li>
@@ -655,6 +656,61 @@ u_max  its value for the fastest system, which keeps its rate</div>
 </ul>
 </section>
 
+<section id="specific">
+<h2>What is still specific to Shields or HER (D-055)</h2>
+<p>You asked for the whole pipeline to be checked for facts taken from the two anchor data sets, Shields' direct arylation and Burger's hydrogen evolution, where it should instead use logic that transfers to a similar but different catalysis problem. I searched the code for data-set names, factor names, process names, descriptor names and numeric constants, and read every hit. The full list, with file and line references, is in <code>docs/universality_audit.md</code>.</p>
+<div class="callout"><p><b>Verdict.</b> The calibration and validation logic is largely general. Six things are not yet general:</p>
+<ol>
+  <li>physical roles are recognised by factor name;</li>
+  <li>the Shields file's censoring convention is written into the likelihood;</li>
+  <li>a few defaults silently assume Shields values;</li>
+  <li>the percent-yield scale is assumed;</li>
+  <li>the steps the plan scopes to Shields use Shields factor lists;</li>
+  <li>the hydrogen-evolution model is a bespoke model of one system.</li>
+</ol>
+<p>None of them changes the Shields version 2 runs.</p></div>
+
+<h3>Facts that should move to the configuration</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>What</th><th>Why it matters</th><th>Fix</th><th>Changes Shields v2?</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Temperature, concentration, loading and time are recognised by the factor's <i>name</i></td><td class="wrap-ok">A chemistry that calls its factor <code>temp_C</code> silently loses its Arrhenius term, with no error. The same holds for reaction order, loading and time.</td><td class="wrap-ok">Each condition declares what it is (<code>quantity: temperature</code>), checked by the schema.</td><td><span class="tag ok">no</span></td></tr>
+<tr><td class="wrap-ok">Saturation is fixed at 99.5%, and a value of 100 is read as saturated</td><td class="wrap-ok">The configuration declares its own limit, but the model ignores it. A data set that reports saturation differently would be mis-censored.</td><td class="wrap-ok">Read the limits and the convention from the configuration's measurement block.</td><td><span class="tag ok">no</span></td></tr>
+<tr><td class="wrap-ok">The detection limit is stored twice</td><td class="wrap-ok">The two copies can disagree without warning.</td><td class="wrap-ok">One source, checked.</td><td><span class="tag ok">no</span></td></tr>
+<tr><td class="wrap-ok">T2 substrate amounts have silent defaults, different in model and world</td><td class="wrap-ok">For Shields the model uses 2.0 equivalents and prior worlds 1.5. It is dormant, because Shields runs T1.</td><td class="wrap-ok">One shared function, and an error instead of a default.</td><td><span class="tag ok">no</span></td></tr>
+<tr><td class="wrap-ok">Concentration defaults disagree when a chemistry has no concentration factor (0.1 M against 1.0 M)</td><td class="wrap-ok">Harmless only because Reizman's priors switch the order term off; a new priors file could forget.</td><td class="wrap-ok">Infer the order term from the factors.</td><td><span class="tag ok">no</span></td></tr>
+<tr><td class="wrap-ok">The 24 h reaction time sits in the priors file</td><td class="wrap-ok">It is an experimental fact, not a belief.</td><td class="wrap-ok">Move it to the fixed conditions, with its source.</td><td><span class="tag ok">no</span></td></tr>
+</tbody></table></div>
+
+<h3>Assumptions that hold for yield data only</h3>
+<p>Active at 10% yield, saturated above 99%, a cliff as a 30-point jump, yield as 100 × selectivity × conversion. These transfer to other catalysis reactions that report yield in percent, which is the case you have in mind. For another observable (selectivity, ee, turnover number, µmol of H₂), each cut needs a definition relative to the observable's declared range. The cliff screen's cut is already configurable; the others are not.</p>
+
+<h3>Template assumptions, declared per chemistry</h3>
+<p>T1's three processes (turnover, side reaction, deactivation), the closed form valid when the substrate is far below its binding constant, and the side reaction sharing the catalytic intermediate. These are model choices that each chemistry makes, not facts of one data set. They fit single-product homogeneous catalysis. Selectivity between products, enantioselectivity and heterogeneous catalysis would need other templates. Which component pairs get pair effects is declared per chemistry, with no general default.</p>
+
+<h3>Scoped to Shields by the plan</h3>
+<p>M9, M10, the reference fit and sensitivity checks, the extended test and the development viewer use Shields' factor lists, as the plan intends. So does one sensitivity variant, the alternative descriptors. The website plays Shields only. To generalise later: build the fingerprint and that variant from the configuration.</p>
+
+<h3>The hydrogen-evolution model is bespoke</h3>
+<p>The formulation model writes the Burger system into its code: the ten component names, the 5 mg and 5 mL bounds, the cysteine baseline, the cysteine and silicate acid-base systems, P10's light absorption and the donor activity. Only the pH, ionic-strength and light-share solvers (<code>kinetics/latent.py</code>) are general. Carrying it over to another photocatalytic formulation means compiling the world from the configuration: which components absorb light, donate electrons, or act as acids and bases, with their tables. That is substantial work, in the scope of Phase 2.</p>
+
+<h3>Coverage gaps, not logic</h3>
+<ul>
+  <li>The descriptor catalogue covers phosphines (1,558 from kraken), 27 solvents, anions, cations, dyes and salts. It has no class for substrates (aryl halides, amines, boronic acids), nitrogen or carbene ligands, metal precursors or additives. The MLIP route can compute sterics for new molecules.</li>
+  <li>The validation subsample sizes are absolute (25, 50, 100). A data set of about 90 points, such as Reizman's, cannot take 100. They should be capped at a share of the data.</li>
+</ul>
+
+<h3>Why nothing was fixed tonight</h3>
+<p>The runners start a fresh process for every task and re-import the code from disk. Editing the code during tonight's SBC and validation would change what later tasks run, in the middle of a frozen version. The fixes are queued for after the runs, in this order:</p>
+<ol>
+  <li>the six configuration items above;</li>
+  <li>cuts relative to the observable's range;</li>
+  <li>the fingerprint and sensitivity variants built from the configuration;</li>
+  <li>subsample sizes capped by the data's size;</li>
+  <li>compiling the formulation world from the configuration.</li>
+</ol>
+</section>
+
 <section id="phase2">
 <h2>Phase 2: the formulation world (P2.1–P2.5 written, runs pending)</h2>
 <p>Burger's robot mixed up to ten components in a vial and measured the hydrogen made in 60 minutes of light. The world's rate law follows template T6:</p>
@@ -720,6 +776,7 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>D-052</td><td class="wrap-ok">Shields model version 2: sign-free slopes, gates from the screen; literature variant; three silent faults fixed; selection waste removed</td><td class="wrap-ok">Your decision, made before any version 2 score.</td><td><span class="tag ok">PI decision</span></td></tr>
 <tr><td>D-053</td><td class="wrap-ok">Gate-discovery study; the screen's split chosen by MCC, with recall breaking ties</td><td class="wrap-ok">The weighted split could chase one borderline run.</td><td><span class="tag warn">PI to review</span></td></tr>
 <tr><td>D-054</td><td class="wrap-ok">The long-run queue: SBC and validation of version 2 first; version 1's unfinished runs dropped or replaced</td><td class="wrap-ok">Every Shields run must now use version 2.</td><td><span class="tag warn">PI to approve</span></td></tr>
+<tr><td>D-055</td><td class="wrap-ok">Universality audit: six fragile conventions, the yield-scale assumptions, template choices, Shields-scoped steps and the bespoke formulation model</td><td class="wrap-ok">Your request. Nothing fixed until tonight's runs finish.</td><td><span class="tag warn">PI to approve the queue</span></td></tr>
 </tbody></table></div>
 </section>
 

@@ -367,3 +367,19 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Not tested.** Whether the elpd rule keeps true gates and rejects false ones at 50 points needs fits (D-054).
 
 *PI request; Claude Code (study and change); PI to review.*
+
+**D-055 (26 Nov 2026). Universality audit: what is still hard-coded from Shields or the HER data set.** The PI asked for the whole pipeline to be checked for facts taken from the two anchor data sets instead of logic that transfers to a similar catalysis problem. Full findings, with file and line references: `docs/universality_audit.md`.
+- **Fragile conventions and dormant faults, all neutral for Shields version 2:**
+  - A1: temperature, concentration, loading and time are recognised by factor name, so a factor called `temp_C` would silently lose its Arrhenius term.
+  - A2: upper censoring is hard-coded at 99.5, and the configuration's `censor_high` is ignored.
+  - A3: the detection limit lives in two places.
+  - A4: T2 substrate amounts have silent defaults that differ between model and world (base ratio 2.0 against 1.5).
+  - A5: the concentration defaults are inconsistent when a chemistry has no concentration factor; harmless only because of `order: none`.
+  - A6: the reaction time sits in the priors file, not with the fixed conditions.
+- **Assumptions of the percent-yield scale** (the 10% cut, 99% saturation, the 30-point cliff). They hold for yield data and need relative definitions for other observables.
+- **Template assumptions declared per chemistry** (T1's processes, the reduced form, the shared intermediate), and **steps scoped to Shields by the plan** (M9, M10, P1.8–P1.10, one sensitivity variant).
+- **The HER formulation model is bespoke.** Components, bounds, baseline, acid-base systems and light absorption are written into `calibrate/formulation_model.py`. Only `kinetics/latent.py` is general. Compiling the T6 world from the configuration is Phase 2 work.
+- **Coverage gaps, not logic:** the catalogue has no substrate, nitrogen-ligand, carbene, metal or additive classes, and the subsample sizes are absolute.
+- **No code was changed.** The runners start a fresh process per task and re-import the code from disk, so editing `gymlab/` during tonight's SBC and validation would change the code later tasks run. The fixes are queued for after the runs, in the order given in the audit. A1–A5 are small, testable and neutral for Shields.
+
+*PI request; Claude Code (audit); PI to approve the queue.*
