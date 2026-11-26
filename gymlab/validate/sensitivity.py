@@ -1,0 +1,255 @@
+"""Reference fit and sensitivity analyses (EXECUTION_PLAN.md, Section 6.8; P1.8).
+
+    uv run python -m gymlab.validate.sensitivity reference --version 1
+    uv run python -m gymlab.validate.sensitivity run --version 1 --workers 8
+    uv run python -m gymlab.validate.sensitivity report --version 1
+
+**Reference fit.** The model on all 1,728 Shields points, with the structure selected most
+often at n_cal = 50 in validation version ``--version`` (selection by cross-validation on the
+full grid would need some 50 fits of 1,728 rows; D-041). It provides the development world and
+never enters validation claims (R3). Its posterior goes to data/processed/reference_fit/.
+
+**Sensitivity runs.** Each variant is fitted to 20 of the n_cal = 50 subsamples (random and
+space-filling 00–09), with the structure each subsample selected in version ``--version``
+held fixed, and scored with the same metrics. The report lists which metric medians move by
+more than 0.05 against version ``--version`` on the same subsamples. Variants: noise priors
+halved and doubled; gate off; detection limit ℓ at 0.5% and 2% (1% is the base); the
+alternative descriptor set of the descriptor note (ligand HOMO for Vmin, solvent dielectric
+only); and template T2, which the configuration fixes to T1 (D-039).
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import json
+import sys
+import time
+from concurrent.futures import ProcessPoolExecutor
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from gymlab.validate.protocol import (
+    COMPONENTS,
+    CONFIG,
+    DESIGN,
+    OUT,
+    POSTERIOR_DRAWS,
+    ROOT,
+    _context,
+    _subset,
+    posterior_draws,
+    predict,
+)
+
+VARIANTS = ("noise_half", "noise_double", "gate_off", "lod_0.5", "lod_2", "alt_descriptors",
+            "template_T2")  # fmt: skip
+SUBSAMPLES = [f"n50_{kind}_{i:02d}" for kind in ("random", "spacefill") for i in range(10)]
+MOVE = 0.05
+REF_OUT = ROOT / "data" / "processed" / "reference_fit"
+LN2 = float(np.log(2.0))
+
+
+def structure_of(rec: dict[str, Any]) -> dict[str, Any]:
+    ch = rec["selection"]["changes"]
+    return {"matching": tuple(tuple(p) for p in ch["matching"]),
+            "product_inhibition": ch["product_inhibition"], "off_cycle": ch["off_cycle"],
+            "template": ch["template"]}  # fmt: skip
+
+
+def modal_structure(version: int) -> dict[str, Any]:
+    recs = [json.loads(p.read_text(encoding="utf-8"))
+            for p in sorted((OUT / f"v{version}").glob("n50_*.json"))]  # fmt: skip
+    counts: dict[str, list[dict[str, Any]]] = {}
+    for r in recs:
+        if r["accepted"]:
+            counts.setdefault(r["selection"]["structure"], []).append(r)
+    label = max(counts, key=lambda k: len(counts[k]))
+    return structure_of(counts[label][0])
+
+
+def variant_context(name: str) -> dict[str, Any]:
+    """The protocol context with one sensitivity change applied."""
+    from gymlab.calibrate.model import model_spec
+    from gymlab.calibrate.priors import PriorSpec
+    from gymlab.descriptors.lookup import level_descriptors
+    from gymlab.worlds.sampler import shields_encoder
+
+    c = _context()
+    raw = copy.deepcopy(c["priors"].raw)
+    cfg = c["cfg"]
+    if name in ("noise_half", "noise_double"):
+        shift = -LN2 if name == "noise_half" else LN2
+        for k in ("sigma_abs_lognormal", "sigma_rel_lognormal"):
+            raw["noise"][k]["log_mu"] = float(raw["noise"][k]["log_mu"]) + shift
+    if name.startswith("lod_"):
+        raw["noise"]["lod"] = float(name.split("_")[1])
+    if name == "alt_descriptors":
+        factors = dict(cfg.factors)
+        factors["ligand"] = factors["ligand"].model_copy(
+            update={"descriptors": ["vbur_min", "homo"]}
+        )
+        factors["solvent"] = factors["solvent"].model_copy(update={"descriptors": ["dielectric"]})
+        signs = {k: v for k, v in cfg.signs.items() if "solvent.kt_beta" not in k}
+        cfg = cfg.model_copy(update={"factors": factors, "signs": signs})
+        raw["beta"]["process_descriptors"] = {"dec": ["ligand.vbur_min", "ligand.homo"]}
+        c["enc"] = shields_encoder(cfg)
+        c["e_all"] = c["enc"].encode(c["grid"][DESIGN])
+        c["levels"] = level_descriptors(cfg)
+    priors = PriorSpec(raw)
+    spec = model_spec(cfg, c["enc"], priors)
+    if name == "gate_off":
+        spec = replace(spec, gate=None)
+    c.update({"cfg": cfg, "priors": priors, "spec": spec})
+    return c
+
+
+def run_variant(name: str, key: str, version: int, seed: int) -> dict[str, Any]:
+    from gymlab.calibrate.fit import fit
+    from gymlab.calibrate.guard import DataGuard
+    from gymlab.validate.metrics import subsample_metrics
+
+    base = json.loads((OUT / f"v{version}" / f"{key}.json").read_text(encoding="utf-8"))
+    c = variant_context(name)
+    st = structure_of(base)
+    if name == "template_T2":
+        st = {**st, "template": "T2", "product_inhibition": False}
+    spec = c["spec"].with_structure(**st)
+    grid, e_all = c["grid"], c["e_all"]
+    cal = list(base["rows"])
+    n = len(grid)
+    val_rows = sorted(set(range(n)) - set(cal))
+    guard = DataGuard.build(f"{CONFIG}_sens_{name}_{key}", calibration=cal, validation=val_rows)
+    y = grid["yield"].to_numpy(dtype=float)
+    e_cal = _subset(e_all, cal)
+    start = time.perf_counter()
+    idata, diag = fit(spec, c["priors"], guard, cal, e_cal, y[cal], seed=seed)
+    rec: dict[str, Any] = {"variant": name, "key": key, "accepted": diag.accepted,
+                           "diagnostics": diag.__dict__, "structure": spec.structure_label,
+                           "seconds": time.perf_counter() - start}  # fmt: skip
+    if diag.accepted:
+        val = np.zeros(n, dtype=bool)
+        val[val_rows] = True
+        draws = posterior_draws(idata, POSTERIOR_DRAWS, seed + 1)
+        pred, _ = predict(spec, c["priors"], e_cal, y[cal], idata, draws, e_all, val, spec.lod,
+                          seed + 2)  # fmt: skip
+        rec["grey"] = subsample_metrics(grid, y, val, pred, spec.lod, COMPONENTS, c["levels"])
+    return rec
+
+
+def _worker(args: tuple[str, str, int, int]) -> str:
+    return json.dumps(run_variant(*args), default=float)
+
+
+def run(version: int, workers: int, seed: int) -> None:
+    folder = OUT / f"v{version}" / "sensitivity"
+    folder.mkdir(parents=True, exist_ok=True)
+    todo = [
+        (v, k, version, seed + 100 * i + j)
+        for i, v in enumerate(VARIANTS)
+        for j, k in enumerate(SUBSAMPLES)
+        if not (folder / f"{v}__{k}.json").exists()
+    ]
+    print(f"{len(todo)} variant fits to run", flush=True)
+    with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as pool:
+        for line in pool.map(_worker, todo):
+            rec = json.loads(line)
+            (folder / f"{rec['variant']}__{rec['key']}.json").write_text(line, encoding="utf-8")
+            print(f"{rec['variant']} {rec['key']}: accepted={rec['accepted']}", flush=True)
+
+
+def reference_fit(version: int, seed: int) -> Path:
+    """All 1,728 points, modal structure of version ``version``; saves the posterior."""
+    from gymlab.calibrate.fit import fit
+    from gymlab.calibrate.guard import DataGuard
+
+    c = _context()
+    spec = c["spec"].with_structure(**modal_structure(version))
+    grid, e_all = c["grid"], c["e_all"]
+    rows = list(range(len(grid)))
+    guard = DataGuard.build(f"{CONFIG}_reference_fit", calibration=rows)
+    y = grid["yield"].to_numpy(dtype=float)
+    start = time.perf_counter()
+    idata, diag = fit(spec, c["priors"], guard, rows, e_all, y, seed=seed)
+    REF_OUT.mkdir(parents=True, exist_ok=True)
+    draws = posterior_draws(idata, POSTERIOR_DRAWS, seed + 1)
+    np.savez_compressed(REF_OUT / f"v{version}_posterior.npz",
+                        **{k: np.stack([d[k] for d in draws]) for k in draws[0]})  # type: ignore[arg-type]  # fmt: skip
+    meta = {"version": version, "structure": spec.structure_label,
+            "changes": {k: (list(map(list, v)) if k == "matching" else v)
+                        for k, v in modal_structure(version).items()},
+            "accepted": diag.accepted, "diagnostics": diag.__dict__,
+            "seconds": time.perf_counter() - start, "seed": seed}  # fmt: skip
+    path = REF_OUT / f"v{version}.json"
+    path.write_text(json.dumps(meta, indent=1, default=float), encoding="utf-8")
+    return path
+
+
+def report(version: int) -> str:
+    from gymlab.validate.report import evaluate
+
+    folder = OUT / f"v{version}"
+    base = {k: json.loads((folder / f"{k}.json").read_text(encoding="utf-8")) for k in SUBSAMPLES}
+    ev0 = evaluate([r for r in base.values() if "grey" in r])
+    keys = [("M1_spearman", "M1 ρ"), ("M2_top5_recall", "M2"), ("M5_coverage90", "M5"),
+            ("M6_deadzone_auc", "M6"), ("M4_mae", "M4 (yield %)")]  # fmt: skip
+    lines = ["## Sensitivity analyses (Section 6.8)", "",
+             f"20 n_cal = 50 subsamples (random and space-filling 00–09), each with the "
+             f"structure it selected in version {version}. Medians; **bold** marks a move of "
+             f"more than {MOVE} from version {version} on the same subsamples (M4 in yield "
+             "points: more than 5).", "",
+             "| Variant | Fits accepted | " + " | ".join(k[1] for k in keys) + " | M3 in top 5% |",
+             "| --- | --- | " + " | ".join("---" for _ in keys) + " | --- |",
+             f"| version {version} | {ev0['n']}/20 | "
+             + " | ".join(f"{ev0[k]['median']:.2f}" for k, _ in keys)
+             + f" | {ev0['M3_share_top5']:.0%} |"]  # fmt: skip
+    moved: list[str] = []
+    for v in VARIANTS:
+        recs = [json.loads(p.read_text(encoding="utf-8"))
+                for p in sorted((folder / "sensitivity").glob(f"{v}__*.json"))]  # fmt: skip
+        if not recs:
+            lines.append(f"| {v} | not run | " + " | ".join("—" for _ in keys) + " | — |")
+            continue
+        ev = evaluate([r for r in recs if "grey" in r])
+        cells = []
+        for k, label in keys:
+            d = ev[k]["median"] - ev0[k]["median"]
+            big = abs(d) > (5.0 if k == "M4_mae" else MOVE)
+            if big:
+                moved.append(f"{v}: {label} {d:+.2f}")
+            cells.append(f"**{ev[k]['median']:.2f}**" if big else f"{ev[k]['median']:.2f}")
+        d3 = ev["M3_share_top5"] - ev0["M3_share_top5"]
+        if abs(d3) > MOVE:
+            moved.append(f"{v}: M3 share {d3:+.0%}")
+        acc = sum(r["accepted"] for r in recs)
+        lines.append(f"| {v} | {acc}/{len(recs)} | " + " | ".join(cells)
+                     + f" | {ev['M3_share_top5']:.0%} |")  # fmt: skip
+    lines += ["", "Metrics that move by more than the threshold: "
+              + ("; ".join(moved) if moved else "none") + ".", ""]  # fmt: skip
+    text = "\n".join(lines)
+    (folder / "sensitivity.md").write_text(text, encoding="utf-8")
+    return text
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m gymlab.validate.sensitivity")
+    parser.add_argument("command", choices=("reference", "run", "report"))
+    parser.add_argument("--version", type=int, required=True)
+    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--seed", type=int, default=20261126)
+    args = parser.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    if args.command == "reference":
+        print(reference_fit(args.version, args.seed).read_text(encoding="utf-8"))
+    elif args.command == "run":
+        run(args.version, args.workers, args.seed)
+    else:
+        print(report(args.version))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
