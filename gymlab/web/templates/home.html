@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Overview{% endblock %}
+{% block content %}
+<section class="intro">
+  <h1>A virtual laboratory for experiment-planning agents</h1>
+  <p class="lead">GymLab builds hidden chemistry <b>worlds</b> from kinetic models calibrated on real data,
+  lets an AI agent run experiments in them through the same card a chemist would get, and scores what it
+  found, learned and understood. Only the evaluator reads the hidden truth.</p>
+  <p class="verdict {{ 'ok' if head.verdict == 'PASS' else 'pending' }}">
+    Catalysis world, validation version {{ head.version or '—' }}:
+    <b>{{ head.verdict }}</b> on the Section 7 pass levels M1–M8
+    ({{ nums.n50_accepted }} of {{ nums.n50 }} fits at 50 calibration points).
+    <a href="{{ url_for('report', name='phase1_validation') }}">Read the report</a>
+  </p>
+</section>
+
+<section class="stage" aria-labelledby="s1">
+  <div class="stage-label"><span class="num">1</span><span class="name" id="s1">Build worlds</span></div>
+  <div class="cards">
+    <article class="card">
+      <h3>Real data</h3><p class="sub">fully measured sets</p>
+      <div class="tagbox catalysis"><b>Catalysis</b><span>Pd direct arylation<br>1,728 reactions</span></div>
+      <div class="tagbox formulation"><b>Formulation</b><span>photocatalytic H<sub>2</sub><br>1,109 formulations</span></div>
+      <p class="small"><b>Descriptors fixed by chemistry, not by fitting:</b> DFT ligand sterics and electronics; component amounts.</p>
+      <p class="note">never shown to agents</p>
+    </article>
+    <article class="card">
+      <h3>Grey-box model</h3><p class="sub">a few competing processes, sign-constrained priors</p>
+      <p class="accent-blue"><b>Catalysis: three competing rates</b></p>
+      <p class="math">ln k<sub>j</sub> = α<sub>j</sub> + β<sub>j</sub><sup>⊤</sup>d + n<sub>j</sub> ln c − E<sub>j</sub>/RT</p>
+      <p class="small">j = catalysis, side, decomposition; steric gate → inactive ligands</p>
+      <p class="accent-green"><b>Formulation: product of physical factors</b></p>
+      <p class="math">H<sub>2</sub> = A f<sub>light</sub> f<sub>scav</sub>(pH) e<sup>Σθ<sub>ij</sub>x<sub>i</sub>x<sub>j</sub></sup></p>
+      <p class="note">priors: sign fixed only where chemistry agrees</p>
+    </article>
+    <article class="card">
+      <h3>Calibrate, then validate</h3><p class="sub">fit on 50 points, predict the rest</p>
+      <p class="math">p(θ | D<sub>50</sub>)</p>
+      <p class="small">PyMC, NUTS · 60 subsamples: 30 random, 30 spread out</p>
+      <p class="accent-teal"><b>Pass checks</b></p>
+      <ul class="checks">
+        <li>Spearman ρ ≥ 0.6 over all points</li><li>top-5% recall ≥ 0.4</li>
+        <li>optimum in the measured top 5%</li><li>90% intervals cover 80–95%</li>
+        <li>beats a black-box GP (same 50)</li>
+      </ul>
+      <a class="more" href="{{ url_for('results') }}">See the results</a>
+    </article>
+    <article class="card teal">
+      <h3>Hidden worlds</h3><p class="math">θ<sup>(i)</sup> ~ p(θ | D<sub>50</sub>) × N unseen</p>
+      <p class="accent-teal"><b>Difficulty dials</b></p>
+      <p class="small">alignment · noise · roughness · hidden effect, set per episode, same seeds</p>
+      <p class="accent-teal"><b>Shortcut audit</b></p>
+      <p class="small">reference strategy passes; random, static, no-op fail</p>
+      <a class="more" href="{{ url_for('worlds') }}">Open the world viewer</a>
+    </article>
+  </div>
+</section>
+
+<section class="stage" aria-labelledby="s2">
+  <div class="stage-label"><span class="num">2</span><span class="name" id="s2">Play</span></div>
+  <div class="cards play">
+    <article class="card">
+      <h3>Experiment card</h3><p class="sub">all the agent is told</p>
+      <ul class="checks"><li>objective</li><li>constraints</li><li>analyses: cost, noise</li><li>batch size, budget</li><li>resources</li></ul>
+    </article>
+    <article class="card orange">
+      <h3>Architecture under test</h3>
+      <div class="pills"><span>Single LLM agent</span><span>Planner–critic</span><span>LLM–BO hybrid</span><span>Multi-agent team</span></div>
+      <p class="note">each runs alone, on identical worlds and seeds</p>
+      <a class="button orange" href="{{ url_for('play') }}">Play a world yourself</a>
+      <a class="more" href="{{ url_for('api_doc') }}">Connect an agent through the API</a>
+    </article>
+    <article class="card teal">
+      <h3>Hidden world</h3><p class="sub">simulates every analysis</p>
+      <div class="pills teal"><span>product</span><span>by-product</span><span>starting material</span></div>
+      <p class="note">+ noise, drift, saturation, failed runs</p>
+    </article>
+    <article class="card">
+      <h3>Experiment record</h3><p class="sub">kept by GymLab, not by the agent</p>
+      <p class="small">every design and analysis, every result, per round; the agent's stated hypothesis, per round</p>
+    </article>
+  </div>
+</section>
+
+<section class="stage" aria-labelledby="s3">
+  <div class="stage-label"><span class="num">3</span><span class="name" id="s3">Score</span></div>
+  <div class="score">
+    <div class="band">Evaluator: the only component that reads the hidden truth</div>
+    <div class="cards five">
+      <article class="card purple main"><h3>Speed <span class="tag">main</span></h3><p class="sub">experiments to insight</p><p class="math">n* = min{n : ĥ<sub>n</sub> ≡ h*}</p></article>
+      <article class="card purple"><h3>Finding</h3><p class="sub">what it found</p><p class="math">r<sub>n</sub> = (y* − y<sub>n</sub><sup>best</sup>) / (y* − ȳ)</p></article>
+      <article class="card purple"><h3>Learning</h3><p class="sub">what it learned</p><p class="math">NDCG@k(f̂, D<sub>held out</sub>)</p></article>
+      <article class="card purple"><h3>Mechanism</h3><p class="sub">why it works</p><p class="math">F<sub>1</sub> of signed links d → k<sub>j</sub></p></article>
+      <article class="card purple"><h3>Reasoning</h3><p class="sub">how it updates</p><p class="math">Σ<sub>n</sub> log p(ĥ<sub>n</sub> | D<sub>n</sub>)</p></article>
+    </div>
+    <p class="note">Episodes on this site are scored on Finding (regret and hits); the other scores need agent claims and come with the evaluator in Phase 3.</p>
+  </div>
+</section>
+
+<section aria-labelledby="status">
+  <h2 id="status">Build status: Phase 1</h2>
+  <div class="table-scroll"><table class="status">
+    <thead><tr><th>Task</th><th>What</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for t in tasks %}
+      <tr><td class="mono">{{ t.task }}</td><td>{{ t.what }}</td><td><span class="state {{ t.state }}">{{ t.status }}</span></td></tr>
+    {% else %}
+      <tr><td colspan="3">No status file yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="small">From <code>reports/stop1_summary.md</code>, regenerated with the project's own scripts.</p>
+</section>
+{% endblock %}

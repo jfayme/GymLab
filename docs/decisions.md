@@ -203,3 +203,13 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - For P1.12, the lifecycle modules get closed forms in the reduced model, so comparing them needs no ODE inside NUTS: activation alone gives Λ = (k_act/(k_act − k_dec))·[(1 − e^{−k_dec t})/k_dec − (1 − e^{−k_act t})/k_act]; second-order deactivation alone gives Λ = ln(1 + k_dec2·C0·(1 − e^{−k_dec t})/k_dec)/(k_dec2·C0). The toy SBC showed that an ODE inside NUTS costs about 18 h per fit.
 
 *PI decision; Claude Code.*
+
+**D-046 (26 Nov 2026). The GymLab website: public, on Railway, built from GitHub.** The PI asked for a website and web interface deployed on Railway, modelled on `note_gatherer`, with all four parts (project dashboard, world viewer, episode console with agent API, results explorer). The PI chose **fully public** access, and Railway building from GitHub on every push to `main`. Design:
+- **Stack** (as `note_gatherer`): Flask, Jinja, plain CSS, server-side SVG charts, no build step and nothing loaded from a CDN. One gunicorn worker with four threads. `/health` for Railway. SQLite for episodes under `$GYMLAB_DATA` (a Railway volume keeps them across deploys).
+- **Dependencies:** a new `web` dependency group (Flask, gunicorn, Markdown). The lock gained 7 packages and changed none. The image installs only `requirements-web.txt` (pinned to the lock): no PyMC, PyTorch, MACE or RDKit. A clean environment with only those packages passes the website tests.
+- **What a public site may show:** repository files (reports, decisions, validation log, the build guide) and derived results exported locally to `reports/data/` (per-subsample metrics, SBC summaries; no measured yield). Raw data, fits and posteriors never enter the image. The viewer shows three fixed prior worlds.
+- **Truth isolation:** episode worlds are prior draws with a random seed (at least 10⁶) stored server-side and never returned. The showcase worlds use seeds 1–3, so the viewer cannot reveal an episode's world. Only the evaluator (`evaluator/finding.py`) reads the truth, to score a finished episode (regret on true values, top-1% hits).
+- **Public safety:** a 64 KB request limit and per-address rate limits on episodes, rounds and viewer builds; security headers (no sniffing, same-origin framing, a content security policy that opens inline scripts only on the viewer page, which inlines Three.js).
+- **Episode runner v0** (Section 11.1): enforces batch size, budget and allowed levels; stores claims (Appendix C) per round; scores Finding only. The other scores need the Phase 3 evaluator.
+
+*PI decision (scope, access, deployment); Claude Code (design).*

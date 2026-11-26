@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Episode{% endblock %}
+{% block content %}
+<h1>Episode <span class="mono small">{{ ep.id }}</span></h1>
+{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+<div class="cards two">
+  <article class="card">
+    <h3>Experiment card</h3>
+    <p class="small">World <span class="mono">{{ card.world_id }}</span> · objective <b>{{ card.objective }}</b></p>
+    <p><b>{{ card.budget_used }}</b> of {{ card.budget }} experiments used · batches of up to {{ card.batch_size }}</p>
+    <ul class="small">{% for f in card.factors %}<li><b>{{ f.name }}</b>{% if f.unit %} ({{ f.unit }}){% endif %}: {{ levels[f.name] | length }} levels</li>{% endfor %}</ul>
+  </article>
+  <article class="card {{ 'purple' if ep.finished else 'orange' }}">
+    {% if ep.finished %}
+      <h3>Score (Finding)</h3>
+      <p>Best true yield among your runs: <b>{{ ep.score.best_true_found }}%</b>, against the world's optimum of <b>{{ ep.score.y_star }}%</b>.</p>
+      <p>Normalised regret at the end: <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b> (0 is the optimum). Area under the regret curve: <b>{{ ep.score.regret_area }}</b>. Designs in the true top 1%: <b>{{ ep.score.hits }}</b>.</p>
+      <p class="small">Regret uses true values, so lucky noise is not rewarded.</p>
+      <a class="button orange" href="{{ url_for('play') }}">Play another world</a>
+    {% else %}
+      <h3>Next batch</h3>
+      <form method="post" action="{{ url_for('episode_round', episode_id=ep.id) }}">
+        <div class="table-scroll"><table class="batch">
+          <thead><tr><th>Run</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}</tr></thead>
+          <tbody>
+          {% for i in range(card.batch_size) %}
+            <tr><td><input type="checkbox" name="use_{{ i }}" id="use_{{ i }}" {% if i == 0 %}checked{% endif %} aria-label="Run row {{ i + 1 }}"></td>
+            {% for f in card.factors %}<td><select name="{{ f.name }}_{{ i }}" aria-label="{{ f.name }}, row {{ i + 1 }}">{% for v in levels[f.name] %}<option>{{ v }}</option>{% endfor %}</select></td>{% endfor %}</tr>
+          {% endfor %}
+          </tbody>
+        </table></div>
+        <button class="button orange" type="submit">Run the ticked rows</button>
+      </form>
+      <form method="post" action="{{ url_for('episode_finish', episode_id=ep.id) }}"><button class="button ghost" type="submit">Finish and score</button></form>
+    {% endif %}
+  </article>
+</div>
+<h2>Experiment record</h2>
+{% if ep.rounds %}
+<div class="table-scroll"><table class="record">
+  <thead><tr><th>Round</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}<th>Yield (%)</th></tr></thead>
+  <tbody>
+  {% for r in ep.rounds %}{% for d in r.designs %}{% set o = r.observations[loop.index0] %}
+    <tr><td>{{ r.round }}</td>{% for f in card.factors %}<td>{{ d[f.name] }}</td>{% endfor %}
+    <td class="num">{% if o.status == 'ok' %}{{ '%.1f' % o.value }}{% else %}<span class="state todo">{{ o.status }}</span>{% endif %}</td></tr>
+  {% endfor %}{% endfor %}
+  </tbody>
+</table></div>
+{% else %}<p class="small">No experiments yet.</p>{% endif %}
+{% endblock %}

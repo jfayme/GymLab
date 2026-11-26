@@ -1,0 +1,564 @@
+{
+ "n": 100,
+ "accepted": 93,
+ "parameters": [
+  {
+   "parameter": "alpha_cat",
+   "hist": [
+    14,
+    7,
+    5,
+    10,
+    12,
+    10,
+    11,
+    10,
+    7,
+    14
+   ],
+   "p_uniform": 0.5341462169096916,
+   "recovery_r": 0.8021654008271192,
+   "contraction": 0.6939850655793607
+  },
+  {
+   "parameter": "order_cat",
+   "hist": [
+    13,
+    12,
+    9,
+    3,
+    13,
+    13,
+    6,
+    10,
+    12,
+    9
+   ],
+   "p_uniform": 0.3345381516340064,
+   "recovery_r": 0.6298999311167987,
+   "contraction": 0.46605693896884826
+  },
+  {
+   "parameter": "E_cat",
+   "hist": [
+    14,
+    13,
+    11,
+    6,
+    6,
+    5,
+    9,
+    14,
+    10,
+    12
+   ],
+   "p_uniform": 0.31908350214261383,
+   "recovery_r": 0.5461039908816553,
+   "contraction": 0.41114591643596554
+  },
+  {
+   "parameter": "beta_cat[ligand.vbur_min]",
+   "hist": [
+    13,
+    10,
+    12,
+    11,
+    6,
+    7,
+    11,
+    9,
+    13,
+    8
+   ],
+   "p_uniform": 0.7981390623953614,
+   "recovery_r": 0.43911224308171143,
+   "contraction": 0.14922032415699393
+  },
+  {
+   "parameter": "beta_cat[ligand.vmin]",
+   "hist": [
+    12,
+    16,
+    10,
+    7,
+    7,
+    6,
+    10,
+    9,
+    10,
+    13
+   ],
+   "p_uniform": 0.4943916864821225,
+   "recovery_r": 0.7179981178155525,
+   "contraction": 0.5659939339049044
+  },
+  {
+   "parameter": "beta_cat[base.anion_volume]",
+   "hist": [
+    17,
+    11,
+    7,
+    11,
+    14,
+    8,
+    13,
+    8,
+    6,
+    5
+   ],
+   "p_uniform": 0.14532611574989807,
+   "recovery_r": 0.731011141432101,
+   "contraction": 0.4303064727237482
+  },
+  {
+   "parameter": "beta_cat[base.cation_radius]",
+   "hist": [
+    5,
+    12,
+    14,
+    9,
+    5,
+    10,
+    13,
+    11,
+    15,
+    6
+   ],
+   "p_uniform": 0.2022676854058257,
+   "recovery_r": 0.6140123289085762,
+   "contraction": 0.25797583679353886
+  },
+  {
+   "parameter": "beta_cat[solvent.dielectric]",
+   "hist": [
+    7,
+    9,
+    16,
+    14,
+    11,
+    9,
+    4,
+    14,
+    8,
+    8
+   ],
+   "p_uniform": 0.19168674084696563,
+   "recovery_r": 0.6335685921977101,
+   "contraction": 0.2914131595293916
+  },
+  {
+   "parameter": "beta_cat[solvent.kt_beta]",
+   "hist": [
+    12,
+    7,
+    11,
+    13,
+    12,
+    6,
+    12,
+    12,
+    7,
+    8
+   ],
+   "p_uniform": 0.6993125708664081,
+   "recovery_r": 0.6641059368402766,
+   "contraction": 0.3808896564032579
+  },
+  {
+   "parameter": "alpha_side",
+   "hist": [
+    12,
+    7,
+    8,
+    12,
+    16,
+    6,
+    6,
+    13,
+    10,
+    10
+   ],
+   "p_uniform": 0.36691779911275246,
+   "recovery_r": 0.829718499698422,
+   "contraction": 0.6463746772919796
+  },
+  {
+   "parameter": "order_side",
+   "hist": [
+    12,
+    10,
+    13,
+    12,
+    16,
+    7,
+    10,
+    7,
+    8,
+    5
+   ],
+   "p_uniform": 0.35048521232336116,
+   "recovery_r": 0.6890047632397917,
+   "contraction": 0.3340841951410233
+  },
+  {
+   "parameter": "E_side",
+   "hist": [
+    10,
+    13,
+    9,
+    6,
+    10,
+    8,
+    12,
+    9,
+    17,
+    6
+   ],
+   "p_uniform": 0.35048521232336116,
+   "recovery_r": 0.5692880280539366,
+   "contraction": 0.21555831712295948
+  },
+  {
+   "parameter": "beta_side[ligand.vbur_min]",
+   "hist": [
+    8,
+    16,
+    13,
+    9,
+    9,
+    8,
+    13,
+    10,
+    10,
+    4
+   ],
+   "p_uniform": 0.35048521232336116,
+   "recovery_r": 0.5715668640043455,
+   "contraction": 0.10265025059037503
+  },
+  {
+   "parameter": "beta_side[ligand.vmin]",
+   "hist": [
+    14,
+    10,
+    14,
+    5,
+    9,
+    13,
+    6,
+    10,
+    6,
+    13
+   ],
+   "p_uniform": 0.2896674903884789,
+   "recovery_r": 0.6645524939366321,
+   "contraction": 0.5366044847572213
+  },
+  {
+   "parameter": "beta_side[base.anion_volume]",
+   "hist": [
+    13,
+    11,
+    9,
+    7,
+    9,
+    10,
+    10,
+    11,
+    11,
+    9
+   ],
+   "p_uniform": 0.9834529512295069,
+   "recovery_r": 0.6532410954885763,
+   "contraction": 0.4168238589124085
+  },
+  {
+   "parameter": "beta_side[base.cation_radius]",
+   "hist": [
+    10,
+    9,
+    9,
+    14,
+    8,
+    14,
+    9,
+    13,
+    8,
+    6
+   ],
+   "p_uniform": 0.6579333062136289,
+   "recovery_r": 0.5330358687254354,
+   "contraction": 0.1845666438759488
+  },
+  {
+   "parameter": "beta_side[solvent.dielectric]",
+   "hist": [
+    13,
+    9,
+    9,
+    5,
+    14,
+    9,
+    5,
+    11,
+    18,
+    7
+   ],
+   "p_uniform": 0.08558679062301312,
+   "recovery_r": 0.6549304736189043,
+   "contraction": 0.3673405173204536
+  },
+  {
+   "parameter": "beta_side[solvent.kt_beta]",
+   "hist": [
+    14,
+    14,
+    8,
+    9,
+    8,
+    5,
+    10,
+    17,
+    7,
+    8
+   ],
+   "p_uniform": 0.171866837466844,
+   "recovery_r": 0.5772191841527864,
+   "contraction": 0.3982437113786216
+  },
+  {
+   "parameter": "alpha_dec",
+   "hist": [
+    9,
+    15,
+    5,
+    12,
+    8,
+    6,
+    11,
+    13,
+    8,
+    13
+   ],
+   "p_uniform": 0.36691779911275246,
+   "recovery_r": 0.6340913518621976,
+   "contraction": 0.39438790056797135
+  },
+  {
+   "parameter": "order_dec",
+   "hist": [
+    12,
+    9,
+    13,
+    11,
+    11,
+    10,
+    6,
+    9,
+    11,
+    8
+   ],
+   "p_uniform": 0.9240759301265984,
+   "recovery_r": 0.4644212821060891,
+   "contraction": 0.24992078412431973
+  },
+  {
+   "parameter": "E_dec",
+   "hist": [
+    14,
+    9,
+    11,
+    5,
+    13,
+    14,
+    3,
+    9,
+    12,
+    10
+   ],
+   "p_uniform": 0.20226768540582551,
+   "recovery_r": 0.37058123243980684,
+   "contraction": 0.25239200303703835
+  },
+  {
+   "parameter": "beta_dec[ligand.vbur_min]",
+   "hist": [
+    8,
+    11,
+    12,
+    12,
+    6,
+    9,
+    7,
+    15,
+    8,
+    12
+   ],
+   "p_uniform": 0.6163052249833654,
+   "recovery_r": 0.5047807269404919,
+   "contraction": 0.22634936194863942
+  },
+  {
+   "parameter": "beta_dec[ligand.vmin]",
+   "hist": [
+    12,
+    7,
+    7,
+    7,
+    10,
+    8,
+    9,
+    13,
+    17,
+    10
+   ],
+   "p_uniform": 0.40119928658025744,
+   "recovery_r": 0.3595067934196174,
+   "contraction": 0.17091820260313784
+  },
+  {
+   "parameter": "gate_theta",
+   "hist": [
+    10,
+    10,
+    9,
+    14,
+    9,
+    6,
+    8,
+    10,
+    11,
+    13
+   ],
+   "p_uniform": 0.851382575356795,
+   "recovery_r": 0.8349105080570397,
+   "contraction": 0.666235869905781
+  },
+  {
+   "parameter": "gate_width",
+   "hist": [
+    11,
+    13,
+    8,
+    16,
+    7,
+    6,
+    5,
+    11,
+    10,
+    13
+   ],
+   "p_uniform": 0.27570893677222197,
+   "recovery_r": 0.4601482990494719,
+   "contraction": 0.4509143393337073
+  },
+  {
+   "parameter": "sigma_abs",
+   "hist": [
+    7,
+    8,
+    12,
+    6,
+    10,
+    8,
+    9,
+    19,
+    9,
+    12
+   ],
+   "p_uniform": 0.1916867408469657,
+   "recovery_r": 0.8483058529627747,
+   "contraction": 0.692668463949924
+  },
+  {
+   "parameter": "sigma_rel",
+   "hist": [
+    7,
+    7,
+    16,
+    9,
+    12,
+    9,
+    9,
+    5,
+    16,
+    10
+   ],
+   "p_uniform": 0.2022676854058257,
+   "recovery_r": 0.6908759804578071,
+   "contraction": 0.5348569119801145
+  },
+  {
+   "parameter": "tau_base",
+   "hist": [
+    9,
+    13,
+    7,
+    12,
+    8,
+    12,
+    10,
+    12,
+    9,
+    8
+   ],
+   "p_uniform": 0.9114125268316792,
+   "recovery_r": 0.6854648322911349,
+   "contraction": 0.4182293289639528
+  },
+  {
+   "parameter": "tau_ligand_base",
+   "hist": [
+    9,
+    8,
+    15,
+    12,
+    6,
+    13,
+    10,
+    8,
+    8,
+    11
+   ],
+   "p_uniform": 0.6579333062136288,
+   "recovery_r": 0.8225326292461204,
+   "contraction": 0.755699445593887
+  },
+  {
+   "parameter": "tau_ligand",
+   "hist": [
+    7,
+    8,
+    8,
+    14,
+    11,
+    6,
+    8,
+    11,
+    10,
+    17
+   ],
+   "p_uniform": 0.31908350214261383,
+   "recovery_r": 0.8161193539030646,
+   "contraction": 0.7103420041075099
+  },
+  {
+   "parameter": "tau_solvent",
+   "hist": [
+    11,
+    5,
+    12,
+    7,
+    13,
+    14,
+    14,
+    12,
+    6,
+    6
+   ],
+   "p_uniform": 0.23680981521773165,
+   "recovery_r": 0.783950226954759,
+   "contraction": 0.47323049893026836
+  }
+ ]
+}

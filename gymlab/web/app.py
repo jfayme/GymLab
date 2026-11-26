@@ -1,0 +1,289 @@
+"""The GymLab website (public): project overview, reports, results, world viewer, play console and
+the agent API.
+
+    flask --app "gymlab.web.app:create_app()" run          # local
+    gunicorn "gymlab.web.app:create_app()" ...             # Railway (scripts/web_start.sh)
+
+Nothing here fits a model; it serves files from the repository, evaluates worlds drawn from the
+priors, and runs episodes. Truth is read only by the evaluator (scores at the end of an episode)
+and the viewer (showcase worlds, which episodes never use). Episode worlds have random seeds
+kept server-side.
+"""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from collections import defaultdict, deque
+from pathlib import Path
+from typing import Any
+
+from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
+from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.wrappers import Response
+
+from gymlab.episode import runner
+from gymlab.web import content
+
+ROOT = Path(__file__).resolve().parents[2]
+SHOWCASE = {1: "Prior world 1", 2: "Prior world 2", 3: "Prior world 3"}
+LIMITS = {"episode": (30, 3600), "round": (900, 3600), "viewer": (60, 3600)}  # (count, seconds)
+
+
+class Limiter:
+    """Per-address request counts in memory (one worker process)."""
+
+    def __init__(self) -> None:
+        self.hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
+        self.lock = threading.Lock()
+
+    def allow(self, kind: str, who: str) -> bool:
+        limit, window = LIMITS[kind]
+        now = time.time()
+        with self.lock:
+            q = self.hits[(kind, who)]
+            while q and q[0] < now - window:
+                q.popleft()
+            if len(q) >= limit:
+                return False
+            q.append(now)
+            return True
+
+
+def create_app(data_dir: str | Path | None = None) -> Flask:
+    app = Flask(__name__)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)  # type: ignore[method-assign]
+    app.config["MAX_CONTENT_LENGTH"] = 64 * 1024
+    data = Path(data_dir or os.environ.get("GYMLAB_DATA") or ROOT / "data" / "web")
+    store = runner.Store(data / "episodes.db")
+    viewer_cache = data / "viewer_cache"
+    limiter = Limiter()
+
+    def client() -> str:
+        return request.remote_addr or "unknown"
+
+    @app.after_request
+    def headers(resp: Response) -> Response:
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        resp.headers["Referrer-Policy"] = "same-origin"
+        resp.headers["X-Frame-Options"] = "SAMEORIGIN"
+        if "Content-Security-Policy" not in resp.headers:
+            resp.headers["Content-Security-Policy"] = (
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self'; frame-ancestors 'self'"
+            )
+        return resp
+
+    @app.get("/health")
+    def health() -> tuple[str, int]:
+        return "ok", 200
+
+    @app.get("/")
+    def home() -> str:
+        return render_template(
+            "home.html",
+            tasks=content.task_status(),
+            head=content.headline(),
+            nums=content.summary_numbers(),
+        )
+
+    @app.get("/reports")
+    def reports() -> str:
+        return render_template("reports.html", reports=content.list_reports())
+
+    @app.get("/reports/<name>")
+    def report(name: str) -> str:
+        try:
+            title, body = content.report(name)
+        except (FileNotFoundError, OSError):
+            abort(404)
+        return render_template("doc.html", title=title, body=body, source=f"reports/{name}.md")
+
+    @app.get("/decisions")
+    def decisions() -> str:
+        title, body = content.doc("decisions")
+        return render_template("doc.html", title=title, body=body, source="docs/decisions.md")
+
+    @app.get("/validation-log")
+    def validation_log() -> str:
+        title, body = content.doc("validation_log")
+        return render_template("doc.html", title=title, body=body, source="docs/validation_log.md")
+
+    @app.get("/guide")
+    def guide() -> Response:
+        page = ROOT / "docs" / "guide.html"
+        if not page.exists():
+            abort(404)
+        resp = Response(page.read_text(encoding="utf-8"), mimetype="text/html")
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+            "font-src https://fonts.gstatic.com; img-src 'self' data:"
+        )
+        return resp
+
+    @app.get("/results")
+    def results() -> str:
+        charts = {
+            "m1": content.strip_chart("M1_spearman", "Spearman rank agreement (M1)", 0.6),
+            "m2": content.strip_chart("M2_top5_recall", "Top-5% recall (M2)", 0.4),
+            "m5": content.strip_chart("M5_coverage90", "90% interval coverage (M5)", None, 0.4),
+            "m6": content.strip_chart("M6_deadzone_auc", "Dead-zone AUC (M6)", 0.7, 0.4),
+        }
+        return render_template(
+            "results.html",
+            charts=charts,
+            curve=content.learning_curve(),
+            sbc=content.sbc_grid(),
+            nums=content.summary_numbers(),
+        )
+
+    @app.get("/worlds")
+    def worlds() -> str:
+        return render_template("worlds.html", showcase=SHOWCASE)
+
+    @app.get("/worlds/<int:seed>")
+    def world_view(seed: int) -> Response:
+        if seed not in SHOWCASE:
+            abort(404)
+        path = viewer_cache / f"shields_prior_{seed}.html"
+        if not path.exists():
+            if not limiter.allow("viewer", client()):
+                abort(429)
+            from gymlab.viz.build import render
+            from gymlab.viz.export import export_world
+
+            cfg, _ = runner.config_and_pool("shields_direct_arylation")
+            from gymlab.worlds.sampler import prior_world
+
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(render(export_world(prior_world(cfg, seed))), encoding="utf-8")
+        resp = Response(path.read_text(encoding="utf-8"), mimetype="text/html")
+        resp.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' "
+            "'unsafe-inline'; img-src 'self' data:"
+        )
+        return resp
+
+    # ---- play: browser console ----------------------------------------------------------
+
+    @app.get("/play")
+    def play() -> str:
+        return render_template("play.html", playable=runner.PLAYABLE)
+
+    @app.post("/play/start")
+    def play_start() -> Response:
+        if not limiter.allow("episode", client()):
+            abort(429)
+        ep = store.create(request.form.get("config", runner.PLAYABLE[0]))
+        return redirect(url_for("episode_page", episode_id=ep.id))
+
+    def load(episode_id: str) -> runner.Episode:
+        try:
+            return store.load(episode_id)
+        except KeyError:
+            abort(404)
+
+    @app.get("/play/<episode_id>")
+    def episode_page(episode_id: str) -> str:
+        ep = load(episode_id)
+        _, pool = runner.config_and_pool(ep.config_name)
+        levels = {c: [str(v) for v in pool[c].unique()] for c in pool.columns}
+        return render_template(
+            "episode.html",
+            ep=ep,
+            card=runner.public_card(ep),
+            levels=levels,
+            error=request.args.get("error"),
+        )
+
+    @app.post("/play/<episode_id>/round")
+    def episode_round(episode_id: str) -> Response:
+        if not limiter.allow("round", client()):
+            abort(429)
+        ep = load(episode_id)
+        _, pool = runner.config_and_pool(ep.config_name)
+        designs = []
+        for i in range(32):
+            if request.form.get(f"use_{i}") != "on":
+                continue
+            designs.append({c: request.form.get(f"{c}_{i}", "") for c in pool.columns})
+        try:
+            runner.play_round(ep, designs)
+            store.save(ep)
+        except runner.EpisodeError as e:
+            return redirect(url_for("episode_page", episode_id=ep.id, error=str(e)))
+        return redirect(url_for("episode_page", episode_id=ep.id))
+
+    @app.post("/play/<episode_id>/finish")
+    def episode_finish(episode_id: str) -> Response:
+        ep = load(episode_id)
+        runner.finish(ep)
+        store.save(ep)
+        return redirect(url_for("episode_page", episode_id=ep.id))
+
+    # ---- agent API -----------------------------------------------------------------------
+
+    @app.get("/api")
+    def api_doc() -> str:
+        return render_template("api.html", playable=runner.PLAYABLE)
+
+    def api_error(msg: str, code: int = 400) -> tuple[Response, int]:
+        return jsonify({"error": msg}), code
+
+    @app.post("/api/v1/episodes")
+    def api_create() -> tuple[Response, int]:
+        if not limiter.allow("episode", client()):
+            return api_error("too many episodes from this address; try later", 429)
+        body: dict[str, Any] = request.get_json(silent=True) or {}
+        try:
+            ep = store.create(str(body.get("config", runner.PLAYABLE[0])))
+        except runner.EpisodeError as e:
+            return api_error(str(e))
+        return jsonify({"episode_id": ep.id, "card": runner.public_card(ep)}), 201
+
+    @app.get("/api/v1/episodes/<episode_id>")
+    def api_get(episode_id: str) -> tuple[Response, int]:
+        try:
+            ep = store.load(episode_id)
+        except KeyError:
+            return api_error("no such episode", 404)
+        return jsonify({**runner.public_record(ep), "card": runner.public_card(ep)}), 200
+
+    @app.post("/api/v1/episodes/<episode_id>/rounds")
+    def api_round(episode_id: str) -> tuple[Response, int]:
+        if not limiter.allow("round", client()):
+            return api_error("too many requests from this address; try later", 429)
+        try:
+            ep = store.load(episode_id)
+        except KeyError:
+            return api_error("no such episode", 404)
+        body: dict[str, Any] = request.get_json(silent=True) or {}
+        try:
+            rec = runner.play_round(ep, body.get("designs", []), body.get("claims"))
+        except runner.EpisodeError as e:
+            return api_error(str(e))
+        store.save(ep)
+        return jsonify({**rec, "budget_left": runner.public_card(ep)["budget_left"]}), 200
+
+    @app.post("/api/v1/episodes/<episode_id>/finish")
+    def api_finish(episode_id: str) -> tuple[Response, int]:
+        try:
+            ep = store.load(episode_id)
+        except KeyError:
+            return api_error("no such episode", 404)
+        score = runner.finish(ep)
+        store.save(ep)
+        return jsonify({"episode_id": ep.id, "score": score}), 200
+
+    @app.errorhandler(404)
+    def not_found(_: Exception) -> tuple[str, int]:
+        return render_template("error.html", code=404, message="That page does not exist."), 404
+
+    @app.errorhandler(429)
+    def too_many(_: Exception) -> tuple[str, int]:
+        return render_template(
+            "error.html", code=429, message="Too many requests from your address. Try again later."
+        ), 429
+
+    return app

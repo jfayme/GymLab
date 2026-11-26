@@ -1,0 +1,15 @@
+# The website image (Dockerfile): only what serves pages, evaluates worlds and runs episodes.
+# Pinned to the versions in uv.lock (the web dependency group plus the numerical core); no
+# PyMC, PyTorch, MACE or RDKit, which only the fitting and descriptor pipelines need.
+jax==0.10.2
+jaxlib==0.10.2
+numpy==2.4.6
+pandas==3.1.1
+scipy==1.17.1
+pydantic==2.14.4
+pyyaml==6.0.4
+flask==3.1.3
+werkzeug==3.1.9
+jinja2==3.1.6
+gunicorn==27.0.1
+markdown==3.11.4

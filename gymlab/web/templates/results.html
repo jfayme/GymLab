@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Results{% endblock %}
+{% block content %}
+<h1>Results explorer</h1>
+<p class="lead">Catalysis world, validation version 1. Each dot is one calibration subsample of 50 points
+(accepted fits only: {{ nums.n50_accepted }} of {{ nums.n50 }}), scored on the other 1,678 points of the grid.
+The thick tick is the median and the dashed line is the pass level.</p>
+<div class="legend"><span class="key grey"></span>Grey box (GymLab) <span class="key gpd"></span>GP on descriptors <span class="key gpo"></span>GP on one-hot levels</div>
+<div class="charts">
+  <figure class="card"><figcaption>Spearman rank agreement (M1)</figcaption>{{ charts.m1 | safe }}</figure>
+  <figure class="card"><figcaption>Top-5% recall (M2)</figcaption>{{ charts.m2 | safe }}</figure>
+  <figure class="card"><figcaption>90% interval coverage (M5; pass 0.80–0.95)</figcaption>{{ charts.m5 | safe }}</figure>
+  <figure class="card"><figcaption>Dead-zone AUC (M6)</figcaption>{{ charts.m6 | safe }}</figure>
+</div>
+<h2>Learning curve</h2>
+<p class="small">Median Spearman ρ by calibration size. The n_cal = 100 subsamples and most of the n_cal = 25 ones have not run yet.</p>
+<figure class="card narrow">{{ curve | safe }}</figure>
+<h2>Simulation-based calibration</h2>
+<p class="small">{{ nums.sbc_n }} simulations, {{ nums.sbc_accepted }} accepted fits. If inference is honest, each parameter's
+rank histogram is flat; the line marks the expected count. {{ nums.sbc_flagged }} of {{ nums.sbc_params }} parameters depart from uniform at p &lt; 0.01.</p>
+<figure class="card">{{ sbc | safe }}</figure>
+<p><a href="{{ url_for('report', name='phase1_validation') }}">Full validation report</a> · <a href="{{ url_for('report', name='phase1_sbc') }}">SBC report</a></p>
+{% endblock %}

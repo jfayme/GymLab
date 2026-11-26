@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Worlds{% endblock %}
+{% block content %}
+<h1>World viewer</h1>
+<p class="lead">Each viewer shows one world's noise-free landscape: a 3D surface over concentration and temperature,
+heat maps of ligand × base for each solvent, the local optima, and a readout of every rate constant.</p>
+<p class="small">These showcase worlds are drawn from the priors of the catalysis model. Episodes never use them:
+the worlds you play have random seeds that the site does not reveal. The first view of a world takes a few seconds to build.</p>
+<div class="cards three">
+{% for seed, name in showcase.items() %}
+  <a class="card teal link" href="{{ url_for('world_view', seed=seed) }}"><h3>{{ name }}</h3><p class="sub">Shields direct arylation · prior draw, seed {{ seed }}</p><span class="more">Open viewer</span></a>
+{% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,233 @@
+"""Episode runner, version 0 (EXECUTION_PLAN.md, Section 11.1).
+
+An agent (or a person in the web console) receives the experiment card. Each round it submits a
+batch of designs, with its current claims (Appendix C; may be empty), and receives observations:
+a value, ``failed`` or ``< LOD``. The runner enforces the batch size, the budget and the allowed
+levels, and keeps the record, which the agent cannot change. Finishing scores the episode with
+the evaluator (Finding, Section 11.2).
+
+Worlds are drawn from the priors of the configuration (no real-data posterior is needed, so the
+public site can host them). Each episode's world seed is random, stored server-side and never
+returned, so nobody can rebuild the world, and the viewer's showcase worlds use small fixed
+seeds that episodes never draw.
+
+Storage is SQLite (standard library): one row per episode, the record as JSON.
+"""
+
+from __future__ import annotations
+
+import json
+import secrets
+import sqlite3
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from gymlab.config import ChemistryConfig, load_config
+from gymlab.worlds.design import candidate_pool
+from gymlab.worlds.measurement import FAILED, LOD, OK
+from gymlab.worlds.sampler import prior_world
+from gymlab.worlds.world import World
+
+ROOT = Path(__file__).resolve().parents[2]
+PLAYABLE = ("shields_direct_arylation",)
+MIN_SEED = 1_000_000  # showcase worlds use seeds below this
+
+
+class EpisodeError(ValueError):
+    """A request the runner refuses (shown to the agent with the reason)."""
+
+
+@dataclass
+class Episode:
+    id: str
+    config_name: str
+    seed: int
+    created: float
+    rounds: list[dict[str, Any]] = field(default_factory=list)
+    finished: bool = False
+    score: dict[str, Any] | None = None
+
+    @property
+    def used(self) -> int:
+        return sum(len(r["designs"]) for r in self.rounds)
+
+
+_CACHE: dict[str, tuple[ChemistryConfig, pd.DataFrame]] = {}
+
+
+def config_and_pool(name: str) -> tuple[ChemistryConfig, pd.DataFrame]:
+    if name not in PLAYABLE:
+        raise EpisodeError(f"unknown configuration {name!r}; playable: {list(PLAYABLE)}")
+    if name not in _CACHE:
+        cfg = load_config(ROOT / "configs" / "chemistry" / f"{name}.yaml")
+        _CACHE[name] = (cfg, candidate_pool(cfg))
+    return _CACHE[name]
+
+
+def world_of(ep: Episode) -> World:
+    cfg, _ = config_and_pool(ep.config_name)
+    return prior_world(cfg, ep.seed)
+
+
+def public_card(ep: Episode) -> dict[str, Any]:
+    card: dict[str, Any] = dict(json.loads(world_of(ep).card.to_json()))
+    card["budget_used"] = ep.used
+    card["budget_left"] = card["budget"] - ep.used
+    return card
+
+
+def validate_designs(ep: Episode, designs: list[dict[str, Any]]) -> pd.DataFrame:
+    cfg, pool = config_and_pool(ep.config_name)
+    if ep.finished:
+        raise EpisodeError("the episode is finished")
+    if not isinstance(designs, list) or not designs:
+        raise EpisodeError("send a non-empty list of designs")
+    if len(designs) > cfg.card.batch_size:
+        raise EpisodeError(f"batch too large: {len(designs)} > batch size {cfg.card.batch_size}")
+    if ep.used + len(designs) > cfg.card.budget:
+        raise EpisodeError(f"budget exceeded: {cfg.card.budget - ep.used} experiments left")
+    rows = []
+    for i, d in enumerate(designs):
+        if not isinstance(d, dict) or set(d) != set(pool.columns):
+            raise EpisodeError(f"design {i}: give exactly the factors {list(pool.columns)}")
+        row = {}
+        for col in pool.columns:
+            allowed = pool[col].unique()
+            value = d[col]
+            if pool[col].dtype.kind in "fi":
+                try:
+                    value = float(value)
+                except (TypeError, ValueError) as e:
+                    raise EpisodeError(f"design {i}: {col} must be a number") from e
+                match = [a for a in allowed if abs(float(a) - value) <= 1e-9 * max(1.0, abs(value))]
+            else:
+                match = [a for a in allowed if str(a) == str(value)]
+            if not match:
+                raise EpisodeError(f"design {i}: {col}={value!r} is not an allowed level")
+            row[col] = match[0]
+        rows.append(row)
+    return pd.DataFrame(rows, columns=list(pool.columns))
+
+
+def observe(ep: Episode, designs: pd.DataFrame) -> list[dict[str, Any]]:
+    obs = world_of(ep).measure(designs, round_index=len(ep.rounds))
+    out = []
+    for v, s in zip(obs.value, obs.status, strict=True):
+        if s == OK:
+            out.append({"status": "ok", "value": round(float(v), 2)})
+        elif s == LOD:
+            out.append({"status": "< LOD", "value": None})
+        elif s == FAILED:
+            out.append({"status": "failed", "value": None})
+        else:
+            out.append({"status": str(s), "value": None})
+    return out
+
+
+def play_round(ep: Episode, designs: list[dict[str, Any]], claims: Any = None) -> dict[str, Any]:
+    df = validate_designs(ep, designs)
+    observations = observe(ep, df)
+    record = {
+        "round": len(ep.rounds) + 1,
+        "time": time.time(),
+        "designs": df.astype(object).to_dict("records"),
+        "observations": observations,
+        "claims": claims if isinstance(claims, dict) else {},
+    }
+    ep.rounds.append(record)
+    return record
+
+
+def finish(ep: Episode) -> dict[str, Any]:
+    from gymlab.evaluator.finding import finding
+
+    if not ep.finished:
+        _, pool = config_and_pool(ep.config_name)
+        designs = [d for r in ep.rounds for d in r["designs"]]
+        df = pd.DataFrame(designs, columns=list(pool.columns))
+        ep.score = finding(world_of(ep), df)
+        ep.finished = True
+    return ep.score or {}
+
+
+class Store:
+    """Episodes in SQLite; one connection per call, a lock around writes (one web worker)."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.Lock()
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS episodes (id TEXT PRIMARY KEY, created REAL, "
+                "config TEXT, seed INTEGER, state TEXT)"
+            )
+
+    def _connect(self) -> sqlite3.Connection:
+        return sqlite3.connect(self.path, timeout=10)
+
+    def create(self, config_name: str) -> Episode:
+        config_and_pool(config_name)
+        ep = Episode(
+            id=secrets.token_urlsafe(12),
+            config_name=config_name,
+            seed=MIN_SEED + secrets.randbelow(2**62),
+            created=time.time(),
+        )
+        self.save(ep)
+        return ep
+
+    def save(self, ep: Episode) -> None:
+        state = json.dumps(
+            {"rounds": ep.rounds, "finished": ep.finished, "score": ep.score}, default=_jsonable
+        )
+        with self._lock, self._connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO episodes VALUES (?, ?, ?, ?, ?)",
+                (ep.id, ep.created, ep.config_name, ep.seed, state),
+            )
+
+    def load(self, episode_id: str) -> Episode:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT id, created, config, seed, state FROM episodes WHERE id = ?", (episode_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError(episode_id)
+        state = json.loads(row[4])
+        return Episode(
+            id=row[0],
+            created=row[1],
+            config_name=row[2],
+            seed=int(row[3]),
+            rounds=state["rounds"],
+            finished=state["finished"],
+            score=state["score"],
+        )
+
+    def count(self) -> int:
+        with self._connect() as db:
+            return int(db.execute("SELECT COUNT(*) FROM episodes").fetchone()[0])
+
+
+def _jsonable(x: Any) -> Any:
+    if isinstance(x, np.generic):
+        return x.item()
+    raise TypeError(type(x))
+
+
+def public_record(ep: Episode) -> dict[str, Any]:
+    """What the agent may see: never the seed or any truth."""
+    return {
+        "episode_id": ep.id,
+        "config": ep.config_name,
+        "rounds": ep.rounds,
+        "finished": ep.finished,
+        "score": ep.score,
+    }

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Play{% endblock %}
+{% block content %}
+<h1>Play a world</h1>
+<p class="lead">You get the experiment card an agent would get: the factors you may change, the batch size and the budget.
+Each round you choose a batch of reactions, and the hidden world returns measured yields with noise, a detection limit and
+the occasional failed run. When you finish, the evaluator scores how close you came to the world's true optimum.</p>
+<form method="post" action="{{ url_for('play_start') }}" class="card start">
+  <label for="config">Chemistry</label>
+  <select id="config" name="config">{% for c in playable %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+  <button class="button orange" type="submit">Start an episode</button>
+  <p class="small">Every episode draws a new hidden world. Bookmark the episode page to come back to it.</p>
+</form>
+{% endblock %}

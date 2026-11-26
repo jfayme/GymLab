@@ -1,0 +1,19 @@
+# Keep the website image small and free of data, secrets and local state.
+.git
+.venv
+.mypy_cache
+.ruff_cache
+.pytest_cache
+.hypothesis
+**/__pycache__
+**/*.pyc
+data
+external
+notebooks
+reports/worlds
+*.pkl
+*.h5
+*.zip
+.env
+.env.*
+.claude

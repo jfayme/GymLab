@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<h1>Reports</h1>
+<p class="lead">Every report is written by a script in the repository, never by hand. Each one says which command made it.</p>
+<ul class="doclist">
+{% for r in reports %}
+  <li><a href="{{ url_for('report', name=r.name) }}">{{ r.title }}</a><span class="mono">reports/{{ r.name }}.md</span></li>
+{% endfor %}
+</ul>
+<p><a href="{{ url_for('decisions') }}">Design decisions</a> · <a href="{{ url_for('validation_log') }}">Validation log</a> · <a href="{{ url_for('guide') }}">Build guide</a></p>
+{% endblock %}

@@ -80,7 +80,7 @@ warn_unused_ignores = true
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["scipy.*", "rdkit.*", "morfeus.*", "ase.*", "mace.*", "pymc.*", "arviz.*", "nutpie.*", "numpyro.*", "botorch.*", "gpytorch.*", "sklearn.*", "diffrax.*"]
+module = ["scipy.*", "rdkit.*", "morfeus.*", "ase.*", "mace.*", "pymc.*", "arviz.*", "nutpie.*", "numpyro.*", "botorch.*", "gpytorch.*", "sklearn.*", "diffrax.*", "markdown.*"]
 ignore_missing_imports = true
 
 # ASE and parts of pytensor ship without type hints; the modules that drive them may call
@@ -106,4 +106,9 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261122",
+]
+web = [
+    "flask>=3.0",
+    "gunicorn>=23.0",
+    "markdown>=3.6",
 ]
