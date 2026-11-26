@@ -1,5 +1,7 @@
 # Universality audit: what is hard-coded from Shields or the HER data set
 
+> **Status, 27 November 2026: fixed (D-056)**, except the catalogue's missing component classes (G), which need sourced values. The findings below are kept as found.
+
 26 November 2026 (D-055). The question: which parts of the pipeline encode facts of the two
 anchor data sets (Shields et al. direct arylation; Burger et al. photocatalytic hydrogen evolution,
 HER) instead of logic that carries over to a similar, but not identical, catalysis problem.

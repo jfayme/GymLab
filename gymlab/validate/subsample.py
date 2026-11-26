@@ -67,7 +67,13 @@ def subsample(n_pool: int, x: np.ndarray, n_cal: int, kind: str, index: int,
     return Subsample(n_cal, kind, index, tuple(rows))
 
 
+MAX_CAL_SHARE = 0.5  # a calibration set may use at most half the data (D-056)
+
+
 def plan(n_pool: int, x: np.ndarray, seed: int = SEED) -> list[Subsample]:
-    """All 100 subsamples, n_cal = 50 first (the main result), then the learning curve."""
+    """All 100 subsamples, n_cal = 50 first (the main result), then the learning curve. Sizes
+    above half the data are left out, so a small data set keeps a validation tier at least as
+    large as its calibration set (Shields, 1,728 points, keeps all three)."""
     return [subsample(n_pool, x, n_cal, kind, i, seed)
-            for n_cal, count in PLAN for kind in KINDS for i in range(count)]  # fmt: skip
+            for n_cal, count in PLAN if n_cal <= MAX_CAL_SHARE * n_pool
+            for kind in KINDS for i in range(count)]  # fmt: skip

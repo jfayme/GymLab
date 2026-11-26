@@ -29,7 +29,7 @@ def component_levels(config: ChemistryConfig) -> dict[str, list[str]]:
     return out
 
 
-GEOMETRIC = ("time", "res_time", "catalyst_loading")  # range factors spaced geometrically
+GEOMETRIC = ("time", "loading")  # quantities whose ranges are spaced geometrically
 TIME_UNITS = {"h": 1.0, "min": 1.0 / 60.0, "s": 1.0 / 3600.0}
 N_RANGE_LEVELS = 5
 
@@ -45,7 +45,7 @@ def numeric_levels(config: ChemistryConfig) -> dict[str, list[float]]:
             out[name] = [float(x) for x in f.levels]
         elif f.range is not None:
             lo, hi = f.range
-            if name in GEOMETRIC:
+            if config.quantity_of(name) in GEOMETRIC:
                 grid = np.geomspace(lo, hi, N_RANGE_LEVELS)
             else:
                 grid = np.linspace(lo, hi, N_RANGE_LEVELS)
@@ -81,11 +81,9 @@ class DesignEncoder:
 
     config: ChemistryConfig
     z_tables: dict[str, pd.DataFrame]
-    concentration_factor: str = "concentration"
-    temperature_factor: str = "temperature"
-    time_factor: str = "time"
-    loading_factor: str = "catalyst_loading"
-    c_ref: float = 0.1
+    # Without a concentration factor every design sits at the reference concentration, so
+    # ln(c / c_ref) = 0 and c / c_ref = 1, as in the model (D-056; was 0.1, Shields' centre).
+    c_ref: float = 1.0
     t_ref: float = 25.0  # °C, used when the configuration has no temperature factor
 
     @property
@@ -114,28 +112,32 @@ class DesignEncoder:
             descriptor_names=self.descriptor_names,
             level_index=np.column_stack(idx).astype(np.int64),
             component_names=tuple(comp),
-            concentration=self._column(designs, self.concentration_factor, self.c_ref),
-            temperature=self._column(designs, self.temperature_factor, self.t_ref),
+            concentration=self._column(
+                designs, self.config.factor_for("concentration"), self.c_ref
+            ),
+            temperature=self._column(designs, self.config.factor_for("temperature"), self.t_ref),
             time_h=self._time(designs),
-            loading_pct=self._optional(designs, self.loading_factor),
+            loading_pct=self._optional(designs, self.config.factor_for("loading")),
         )
 
-    def _column(self, designs: pd.DataFrame, name: str, default: float) -> np.ndarray:
-        if name in self.config.factors:
+    def _column(self, designs: pd.DataFrame, name: str | None, default: float) -> np.ndarray:
+        if name is not None:
             return designs[name].to_numpy(dtype=float)
         return np.full(len(designs), default)
 
     def _time(self, designs: pd.DataFrame) -> np.ndarray | None:
-        """Reaction time in hours: the ``time`` factor, or a flow ``res_time`` (Reizman cases),
-        converted from the factor's unit."""
-        for name in (self.time_factor, "res_time"):
-            if name in self.config.factors:
-                unit = self.config.factors[name].unit or "h"
-                return designs[name].to_numpy(dtype=float) * TIME_UNITS[unit]
-        return None
+        """Reaction time in hours from the factor that is the time (a batch time, or a flow
+        residence time), converted from its unit."""
+        name = self.config.factor_for("time")
+        if name is None:
+            return None
+        unit = self.config.factors[name].unit or "h"
+        if unit not in TIME_UNITS:
+            raise ValueError(f"{name}: time unit {unit!r} is not h, min or s")
+        return designs[name].to_numpy(dtype=float) * TIME_UNITS[unit]
 
-    def _optional(self, designs: pd.DataFrame, name: str) -> np.ndarray | None:
-        return designs[name].to_numpy(dtype=float) if name in self.config.factors else None
+    def _optional(self, designs: pd.DataFrame, name: str | None) -> np.ndarray | None:
+        return designs[name].to_numpy(dtype=float) if name is not None else None
 
 
 def synthetic_z_tables(config: ChemistryConfig, seed: int) -> dict[str, pd.DataFrame]:

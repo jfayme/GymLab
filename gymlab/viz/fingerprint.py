@@ -27,6 +27,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+CLIFF = 30.0  # yield points between neighbouring designs (D-047); m10 passes 30% of the range
 WALKS = 200
 WALK_LENGTH = 100
 WALK_SEED = 20261125
@@ -130,7 +131,8 @@ def graph_distance(g: Graph, source: int) -> np.ndarray:
 
 
 def fingerprint(designs: pd.DataFrame, y: np.ndarray, categorical: list[str],
-                ordered: list[str], g: Graph | None = None) -> dict[str, float]:  # fmt: skip
+                ordered: list[str], g: Graph | None = None,
+                jump: float = CLIFF) -> dict[str, float]:  # fmt: skip
     g = g or candidate_graph(designs, categorical, ordered)
     y = np.asarray(y, float)
     opt = local_optima(y, g)
@@ -143,11 +145,8 @@ def fingerprint(designs: pd.DataFrame, y: np.ndarray, categorical: list[str],
         "interaction_share": interaction_share(designs, y, categorical + ordered),
         "correlation_length": correlation_length(y, g),
         "fitness_distance_corr": float(stats.spearmanr(y, dist).statistic),
-        "cliff_share": cliff_share(y, g),
+        "cliff_share": cliff_share(y, g, jump),
     }
-
-
-CLIFF = 30.0  # yield points between neighbouring designs (D-047)
 
 
 def cliff_share(y: np.ndarray, g: Graph, jump: float = CLIFF) -> float:
@@ -164,9 +163,6 @@ def mechanistic_share(y_full: np.ndarray, y_mech: np.ndarray) -> float:
 
 # ---- M10: dial-0 worlds against the real grid (Phase 1 validation) -------------------------
 
-CATEGORICAL = ["ligand", "base", "solvent"]
-ORDERED = ["concentration", "temperature"]
-
 
 def m10(version: int) -> str:
     """Fingerprints of the real grid (measured) and of the 20 sampled dial-0 worlds (measured
@@ -175,11 +171,14 @@ def m10(version: int) -> str:
     from dataclasses import replace
 
     from gymlab.validate.m9 import landscapes, sampled_worlds
-    from gymlab.validate.protocol import DESIGN, OUT, _context
+    from gymlab.validate.protocol import COMPONENTS, CONDITIONS, DESIGN, OUT, _context
     from gymlab.worlds.truth import truth
 
-    grid = _context()["grid"]
+    c = _context()
+    grid = c["grid"]
     designs = grid[DESIGN]
+    CATEGORICAL, ORDERED = COMPONENTS, CONDITIONS  # from the configuration (D-056)
+    jump = c["cfg"].measurement.fraction(0.30) - c["cfg"].measurement.fraction(0.0)
     g = candidate_graph(designs, CATEGORICAL, ORDERED)
     lands = landscapes(version)
     worlds = sampled_worlds(version)
@@ -191,7 +190,7 @@ def m10(version: int) -> str:
             effort.setdefault(r["landscape"], []).append(r["gp_ei"])
     rows = []
     for name, y in lands.items():
-        fp = fingerprint(designs, y, CATEGORICAL, ORDERED, g)
+        fp = fingerprint(designs, y, CATEGORICAL, ORDERED, g, jump)
         fp["gp_ei_effort"] = float(np.median(effort[name])) if name in effort else float("nan")
         if name in worlds:
             w = worlds[name]
@@ -199,7 +198,7 @@ def m10(version: int) -> str:
             mech = truth(replace(w, params=replace(w.params, level_effects={}, pair_effects={})),
                          designs)  # fmt: skip
             fp["mechanistic_share"] = mechanistic_share(clean, mech)
-            nf = fingerprint(designs, clean, CATEGORICAL, ORDERED, g)
+            nf = fingerprint(designs, clean, CATEGORICAL, ORDERED, g, jump)
             fp.update({f"{k}_noise_free": v for k, v in nf.items()})
         rows.append((name, fp))
     keys = ["local_optima", "global_basin_share", "interaction_share", "correlation_length",

@@ -53,3 +53,18 @@ noise:
   sigma_abs_lognormal: {log_mu: -2.303, log_sd: 0.7, reason: "floor about 0.1 umol"}
   sigma_rel_lognormal: {log_mu: -2.408, log_sd: 0.5, reason: "about 9%, the published baseline CV"}
   lod: 0.1   # umol; GC detection limit not stated; flagged
+
+# Roles of the components in the T6 rate law (kinetics/formulation.py; D-056). Concentrations
+# are vial concentrations from data.hypbo.vial_concentrations; parameters are the PyMC names.
+t6:
+  absorber: {concentration: p10_gL, parameter: a_p10, prior: [light, p10_absorbance_per_gL]}
+  donor: {system: cysteine, concentration: l_cysteine_M, active_from: 2}  # thiolate and beyond (D-042)
+  acid_systems:
+    cysteine: {concentration: l_cysteine_M, multiplicity: 1, charge_protonated: 1, parameter: pka_cys}
+    silicate: {concentration: sodium_silicate_M, multiplicity: 2, charge_protonated: 0, parameter: pka_si}  # Na2Si2O5 gives two silicic acids
+  strong_cations:  # Na+ per formula unit
+    - {concentration: naoh_M, charge: 1}
+    - {concentration: sodium_silicate_M, charge: 2}
+  # The baseline controls: 5 mg P10 in 5 mL with L-cysteine only (median control input, 0.0805 M;
+  # inputs only); every other concentration is zero.
+  baseline: {p10_gL: 1.0, l_cysteine_M: 0.0805}

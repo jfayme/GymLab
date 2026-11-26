@@ -76,20 +76,47 @@ def solve_ph(cations: Any, systems: list[tuple[Any, list[Any], int]], xp: Any,
     return ph0 - balance(ph0, cations, systems, xp, pkw) / slope
 
 
-def donor_activity(c_cys: Any, ph: Any, pkas: list[Any], omega: Any, xp: Any) -> Any:
+def donor_activity(c_donor: Any, ph: Any, pkas: list[Any], omega: Any, xp: Any,
+                   active_from: int) -> Any:  # fmt: skip
+    """Active donor: the forms past ``active_from`` deprotonations at full activity, the
+    others at relative activity ω (D-042)."""
     al = fractions(-ph * LN10, pkas, xp)
-    past2 = al[2] + al[3] if len(al) > 3 else al[2]
-    return c_cys * (omega * (1.0 - past2) + past2)
+    active = al[active_from]
+    for a in al[active_from + 1 :]:
+        active = active + a
+    return c_donor * (omega * (1.0 - active) + active)
 
 
-def relative_rate(c: dict[str, Any], p: dict[str, Any], xp: Any, stop_gradient: Any) -> Any:
-    """share · q for vial concentrations ``c`` (keys as data.hypbo.vial_concentrations) and
-    parameters ``p``: pka_cys (3), pka_si (2), omega, K_Q (M), a_p10 (per g/L)."""
-    na = c["naoh_M"] + 2.0 * c["sodium_silicate_M"]
-    systems = [(c["l_cysteine_M"], list(p["pka_cys"]), 1),
-               (2.0 * c["sodium_silicate_M"], list(p["pka_si"]), 0)]  # fmt: skip
-    ph = solve_ph(na, systems, xp, stop_gradient)
-    q_eff = donor_activity(c["l_cysteine_M"], ph, list(p["pka_cys"]), p["omega"], xp)
+def parameter_names(roles: dict[str, Any]) -> list[str]:
+    """The rate law's parameters for these roles (the pKa vectors, ω, K_Q, the absorbance)."""
+    return ([s["parameter"] for s in roles["acid_systems"].values()]
+            + ["omega", "K_Q", roles["absorber"]["parameter"]])  # fmt: skip
+
+
+def concentration_keys(roles: dict[str, Any]) -> list[str]:
+    keys = [roles["absorber"]["concentration"], roles["donor"]["concentration"]]
+    keys += [s["concentration"] for s in roles["acid_systems"].values()]
+    keys += [ion["concentration"] for ion in roles["strong_cations"]]
+    return list(dict.fromkeys(keys))
+
+
+def relative_rate(c: dict[str, Any], p: dict[str, Any], xp: Any, stop_gradient: Any,
+                  roles: dict[str, Any]) -> Any:  # fmt: skip
+    """share · q for vial concentrations ``c`` and parameters ``p``, with the components' roles
+    from the priors file's ``t6`` block (D-056): the strong cations and acid–base systems of the
+    charge balance, the donor and which of its forms are active, and the light absorber."""
+    ions = roles["strong_cations"]
+    cations = float(ions[0]["charge"]) * c[ions[0]["concentration"]]
+    for ion in ions[1:]:
+        cations = cations + float(ion["charge"]) * c[ion["concentration"]]
+    systems = [(float(s["multiplicity"]) * c[s["concentration"]], list(p[s["parameter"]]),
+                int(s["charge_protonated"])) for s in roles["acid_systems"].values()]  # fmt: skip
+    ph = solve_ph(cations, systems, xp, stop_gradient)
+    d = roles["donor"]
+    d_sys = roles["acid_systems"][d["system"]]
+    q_eff = donor_activity(c[d["concentration"]], ph, list(p[d_sys["parameter"]]), p["omega"],
+                           xp, int(d["active_from"]))  # fmt: skip
     q = q_eff / (q_eff + p["K_Q"])
-    share = -xp.expm1(-LN10 * p["a_p10"] * c["p10_gL"])
+    ab = roles["absorber"]
+    share = -xp.expm1(-LN10 * p[ab["parameter"]] * c[ab["concentration"]])
     return share * q, ph

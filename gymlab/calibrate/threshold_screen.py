@@ -46,6 +46,7 @@ import numpy as np
 
 MIN_LEVELS = 8
 Y_CUT = 10.0  # yield (%) defining an active run (Sci. Adv. 2025, p. 3: 10% in the Ni example)
+Y_CUT_FRACTION = 0.10  # the same cut as a share of the reported range (D-056)
 CLASS_WEIGHT = 20.0  # active : inactive, the threshold tool's setting (nearly no false negatives)
 ALPHA = 0.05
 MAX_GATES = 2

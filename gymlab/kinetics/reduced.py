@@ -102,7 +102,7 @@ def structured_yield(
     kappa0: Any = None,
     phi: Any = None,
     template: str = "T1",
-    b_equiv: float = 2.0,
+    b_equiv: float | None = None,
 ) -> Any:
     """Fraction converted to product (0–1) for gated pseudo-first-order k′ (h⁻¹) and Λ (h).
 
@@ -117,6 +117,8 @@ def structured_yield(
     if template == "T2":
         if kappa0 is not None:
             raise ValueError("template T2 with product inhibition is not supported")
+        if b_equiv is None:
+            raise ValueError("template T2 needs the B equivalents as a fixed condition (D-056)")
         return f * converted_fraction_t2(tau, b_equiv, xp)
     if template != "T1":
         raise ValueError(f"unknown template {template!r}")

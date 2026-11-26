@@ -24,6 +24,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CFG = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml")
 PRIORS = load_priors(CFG.chemistry)
 ENC = DesignEncoder(CFG, synthetic_z_tables(CFG, seed=4))
+# Shields' reporting convention, passed explicitly since D-056 (no silent default)
+SHIELDS_CENSOR = {"y_low": 0.0, "y_high": 100.0, "censor_high": 99.5}
 POOL = ENC.encode(candidate_pool(CFG))
 
 
@@ -41,14 +43,16 @@ def test_censored_likelihood_matches_scipy() -> None:
     y = np.array([0.0, 0.0, 5.0, 50.0, 100.0])
     mu = np.array([0.5, 3.0, 4.0, 48.0, 98.0])
     sa, sr, lod = 1.0, 0.05, 1.0
-    got = float(log_likelihood(y, pt.as_tensor(mu), sa, sr, lod).eval())
+    got = float(log_likelihood(y, pt.as_tensor(mu), sa, sr, lod, **SHIELDS_CENSOR).eval())
     sig = sa + sr * mu
     expected = (stats.norm.logcdf(lod, mu[0], sig[0]) + stats.norm.logcdf(lod, mu[1], sig[1])
                 + stats.norm.logpdf(5.0, mu[2], sig[2]) + stats.norm.logpdf(50.0, mu[3], sig[3])
                 + stats.norm.logsf(99.5, mu[4], sig[4]))  # fmt: skip
     # PyMC and scipy approximate the normal log-CDF differently (about 1e-8 apart)
     assert np.isclose(got, expected, rtol=1e-7)
-    robust = float(log_likelihood(y, pt.as_tensor(mu), sa, sr, lod, robust=True).eval())
+    robust = float(
+        log_likelihood(y, pt.as_tensor(mu), sa, sr, lod, robust=True, **SHIELDS_CENSOR).eval()
+    )
     t_minus_n = sum(stats.t.logpdf(v, 4, m, s) - stats.norm.logpdf(v, m, s)
                     for v, m, s in ((5.0, mu[2], sig[2]), (50.0, mu[3], sig[3])))  # fmt: skip
     assert np.isclose(robust - got, t_minus_n, rtol=1e-8)
@@ -143,9 +147,11 @@ def test_pointwise_likelihood_sums_to_the_total() -> None:
 
     y = np.array([0.0, 3.0, 50.0, 100.0, 0.0])
     mu = pt.as_tensor(np.array([0.5, 4.0, 48.0, 98.0, 2.0]))
-    each = pointwise_log_likelihood(y, mu, 1.0, 0.05, 1.0).eval()
+    each = pointwise_log_likelihood(y, mu, 1.0, 0.05, 1.0, **SHIELDS_CENSOR).eval()
     assert each.shape == (5,)
-    assert np.isclose(each.sum(), float(log_likelihood(y, mu, 1.0, 0.05, 1.0).eval()))
+    assert np.isclose(
+        each.sum(), float(log_likelihood(y, mu, 1.0, 0.05, 1.0, **SHIELDS_CENSOR).eval())
+    )
 
 
 def test_a_configuration_without_temperature_runs() -> None:

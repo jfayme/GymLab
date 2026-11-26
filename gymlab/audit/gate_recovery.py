@@ -86,7 +86,8 @@ def _observed(world: Any, designs: Any, round_index: int) -> np.ndarray:
 def run(chemistry: str, worlds: int, seed: int, permutations: int = 500,
         encoder: Any = None) -> list[Trial]:  # fmt: skip
     from gymlab.calibrate.priors import load_priors
-    from gymlab.calibrate.threshold_screen import Y_CUT, screen
+    from gymlab.calibrate.select import active_cut
+    from gymlab.calibrate.threshold_screen import screen
     from gymlab.config import load_config
     from gymlab.worlds.design import candidate_pool
     from gymlab.worlds.params import GateParams
@@ -101,8 +102,10 @@ def run(chemistry: str, worlds: int, seed: int, permutations: int = 500,
     cols = screenable(enc, pool)
     if not cols:
         raise ValueError(f"{chemistry}: no component has enough levels for the screen")
-    lod = float(priors.noise["lod"])
-    y_cut = float(priors.raw.get("structure", {}).get("gate_screen", {}).get("y_cut", Y_CUT))
+    from gymlab.calibrate.priors import detection_limit
+
+    lod = detection_limit(cfg, priors.raw)
+    y_cut = active_cut(cfg, priors)
     offset, w_sd = priors.gate_width
     names = pool.descriptor_names
     out = []

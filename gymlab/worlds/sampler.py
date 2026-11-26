@@ -16,7 +16,15 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from gymlab.calibrate.priors import PriorSpec, load_priors, process_descriptors, truncated_normal
+from gymlab.calibrate.priors import (
+    PriorSpec,
+    detection_limit,
+    load_priors,
+    process_descriptors,
+    reaction_time_h,
+    t2_amounts,
+    truncated_normal,
+)
 from gymlab.config import ChemistryConfig
 from gymlab.descriptors.lookup import level_descriptors
 from gymlab.kinetics.rates import LFER
@@ -101,13 +109,16 @@ def sample_prior_params(
             return float(np.exp(rng.normal(n[f"{name}_log_mu"], n[f"{name}_log_sd"])))
         return float(abs(rng.normal(0.0, n[f"{name}_halfnormal_sd"])))
 
-    noise = NoiseParams(sigma_abs=scale("sigma_abs"), sigma_rel=scale("sigma_rel"), lod=n["lod"])
+    noise = NoiseParams(sigma_abs=scale("sigma_abs"), sigma_rel=scale("sigma_rel"),
+                        lod=detection_limit(config, pr.raw),
+                        y_max=config.measurement.scale()[1])  # fmt: skip
     binding = {
         name: float(np.exp(rng.normal(lmu, lsd))) for name, (lmu, lsd) in pr.binding().items()
     }
     num_levels = numeric_levels(config)
-    conc = num_levels.get("concentration")
-    fixed = {k: v.value for k, v in config.fixed.items()}
+    conc_f, temp_f = config.factor_for("concentration"), config.factor_for("temperature")
+    conc = num_levels.get(conc_f) if conc_f else None
+    a0, b_eq = t2_amounts(config, pr.raw)  # the same source as the model (D-056)
     return WorldParams(
         processes=processes,
         lfer=LFER(
@@ -122,15 +133,15 @@ def sample_prior_params(
         level_effects=level_effects,
         pair_effects=pair_effects,
         noise=noise,
-        t_ref_c=float(np.median(num_levels["temperature"]))
-        if "temperature" in num_levels
-        else 25.0,
+        t_ref_c=float(np.median(num_levels[temp_f])) if temp_f else 25.0,
         c_ref=float(np.median(conc)) if conc else 1.0,
-        time_h=pr.t_rxn_h,
+        time_h=reaction_time_h(config, pr.raw)
+        if config.factor_for("time") is None
+        else float("nan"),
         family="t2_ode" if config.template == "T2" else "t1_reduced",
         binding=binding,
-        a0_m=float(fixed.get("substrate_a_M") or 0.2),
-        b_equiv=float(fixed.get("substrate_b_equiv") or 1.5),
+        a0_m=a0,
+        b_equiv=b_eq,
     )
 
 
@@ -149,7 +160,8 @@ def make_world(
         from gymlab.worlds.design import candidate_pool
         from gymlab.worlds.dials import apply_dials
 
-        params = apply_dials(params, encoder.encode(candidate_pool(config)), dials)
+        params = apply_dials(params, encoder.encode(candidate_pool(config)), dials,
+                             config.measurement.fraction(0.10))  # fmt: skip
     return World(config=config, params=params, encoder=encoder, draw_index=draw_index,
                  seed=seed, dials=dials, layers=layers)  # fmt: skip
 

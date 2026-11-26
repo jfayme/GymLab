@@ -120,6 +120,8 @@ def _t2_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
     p = np.column_stack([kc, k[:, idx("side")], np.full(d, b["K_iA"]), np.full(d, b["K_A"]),
                          np.full(d, b["K_B"]), k[:, idx("dec")], k[:, idx("dec2")],
                          k[:, idx("act")]])  # fmt: skip
+    if params.a0_m is None or params.b_equiv is None:
+        raise ValueError("the T2 ODE needs substrate_a_M and the B equivalents (D-056)")
     c0 = params.a0_m * enc.loading_pct / 100.0
     y = t2_yield_checked(jnp.asarray(p), params.a0_m, params.a0_m * params.b_equiv,
                          jnp.asarray(c0), jnp.asarray(enc.time_h))  # fmt: skip

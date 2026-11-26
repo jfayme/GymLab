@@ -32,6 +32,7 @@ class NoiseParams:
     sigma_rel: float  # fraction of the true yield
     lod: float = 1.0  # detection limit, yield %
     p_fail: float = 0.02  # failed runs at dial 0 (Section 9.1)
+    y_max: float = 100.0  # upper end of the reported range (measurement.range, D-056)
 
 
 @dataclass(frozen=True)
@@ -50,8 +51,8 @@ class WorldParams:
     # activation and deactivation modules, solved as an ODE; the toy configuration).
     family: str = "t1_reduced"
     binding: dict[str, float] = field(default_factory=dict)  # T2: K_iA, K_A, K_B (M)
-    a0_m: float = 0.2  # T2: initial limiting substrate (M)
-    b_equiv: float = 1.5  # T2: equivalents of the second substrate
+    a0_m: float | None = None  # T2: initial limiting substrate (M), from the fixed conditions
+    b_equiv: float | None = None  # T2: equivalents of the second substrate (D-056)
     # Structural options of the reduced form (P1.6; kinetics.reduced.structured_yield)
     kappa0: float | None = None  # S0/K_P at c_ref (product inhibition), None = off
     off_cycle: tuple[str, float, tuple[float, ...]] | None = None  # (component, α_off, β_off)

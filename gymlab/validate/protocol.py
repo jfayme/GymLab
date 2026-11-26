@@ -43,11 +43,21 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data" / "processed" / "validation"
 CONFIG = "shields_direct_arylation"
 POSTERIOR_DRAWS = 400
-# Shields names, kept for the Shields-only steps (M9, M10, P1.8-P1.10); the protocol itself
-# takes its factor names from the configuration (P1.11).
-DESIGN = ["ligand", "base", "solvent", "concentration", "temperature"]
-COMPONENTS = ["ligand", "base", "solvent"]
-CONDITIONS = ["concentration", "temperature"]
+
+
+def factor_lists(config: str = CONFIG) -> tuple[list[str], list[str], list[str]]:
+    """Design columns, components and conditions, in the configuration's order (D-056)."""
+    from gymlab.config import load_config
+
+    cfg = load_config(ROOT / "configs" / "chemistry" / f"{config}.yaml")
+    comps = [n for n, f in cfg.factors.items() if f.role == "component"]
+    conds = [n for n, f in cfg.factors.items() if f.role in ("amount", "condition")]
+    return comps + conds, comps, conds
+
+
+# Shields' lists for the Shields-only steps (M9, M10, P1.8-P1.10), read from its configuration;
+# the protocol itself takes its factor names from each configuration (P1.11).
+DESIGN, COMPONENTS, CONDITIONS = factor_lists()
 
 
 def results_folder(config: str, version: int) -> Path:
@@ -294,6 +304,8 @@ def main(argv: list[str] | None = None) -> int:
 
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
         name = "phase1_validation" if args.config == CONFIG else f"phase1_validation_{args.config}"
+        if args.version > 1:  # each version keeps its own report (D-057)
+            name = f"{name}_v{args.version}"
         print(write_report(results_folder(args.config, args.version), args.version, name))
     return 0
 

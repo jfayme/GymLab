@@ -82,8 +82,10 @@ def predict(idata: Any, d_all: Any, pairwise: bool, lod: float, val: np.ndarray,
     import jax
     import jax.numpy as jnp
 
-    from gymlab.calibrate.formulation_model import mean_h2
+    from gymlab.calibrate.formulation_model import T6Spec, mean_h2
     from gymlab.validate.metrics import Predictions, reported_quantiles
+
+    spec = T6Spec.load()
 
     post = idata.posterior
     total = post.sizes["chain"] * post.sizes["draw"]
@@ -94,9 +96,9 @@ def predict(idata: Any, d_all: Any, pairwise: bool, lod: float, val: np.ndarray,
 
     mus = []
     for i in range(DRAWS):
-        v = {k: flat(k)[i] for k in ("H_base", "omega", "K_Q", "a_p10")}
-        v["pka_cys"] = list(flat("pka_cys")[i])
-        v["pka_si"] = list(flat("pka_si")[i])
+        v = {k: flat(k)[i] for k in ("H_base", "omega", "K_Q", spec.roles["absorber"]["parameter"])}
+        for role in spec.roles["acid_systems"].values():  # pKa vectors (D-056)
+            v[role["parameter"]] = list(flat(role["parameter"])[i])
         if pairwise:
             v["theta"] = jnp.asarray(flat("theta")[i])
         mus.append(np.asarray(mean_h2(d_all, v, jnp, jax.lax.stop_gradient, pairwise)))

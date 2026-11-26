@@ -92,14 +92,15 @@ def variant_context(name: str) -> dict[str, Any]:
     if name == "literature":  # the descriptor note's signs and gate, imposed before any fit
         cfg = cfg.with_literature()  # (version 2 leaves them out, D-052)
     if name == "alt_descriptors":
+        if not cfg.alternative_descriptors:
+            raise ValueError("alt_descriptors: the configuration lists no alternative_descriptors")
         factors = dict(cfg.factors)
-        factors["ligand"] = factors["ligand"].model_copy(
-            update={"descriptors": ["vbur_min", "homo"]}
-        )
-        factors["solvent"] = factors["solvent"].model_copy(update={"descriptors": ["dielectric"]})
-        signs = {k: v for k, v in cfg.signs.items() if "solvent.kt_beta" not in k}
+        for comp, descs in cfg.alternative_descriptors.items():  # from the configuration (D-056)
+            factors[comp] = factors[comp].model_copy(update={"descriptors": list(descs)})
+        kept = {f"{c}.{d}" for c, f in factors.items() for d in f.descriptors}
+        signs = {k: v for k, v in cfg.signs.items() if k.split(":")[1] in kept}
         cfg = cfg.model_copy(update={"factors": factors, "signs": signs})
-        raw["beta"]["process_descriptors"] = {"dec": ["ligand.vbur_min", "ligand.homo"]}
+        # lifecycle slopes follow the catalyst components' new descriptors (D-051)
         c["enc"] = shields_encoder(cfg)
         c["e_all"] = c["enc"].encode(c["grid"][DESIGN])
         c["levels"] = level_descriptors(cfg)

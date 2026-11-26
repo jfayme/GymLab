@@ -14,9 +14,9 @@ factors:
     role: component
     levels: [L0, L1, L2, L3, L4, L5, L6, L7]
     note: anonymised precatalyst ligands; no structures, so no descriptors
-  res_time: {role: condition, unit: s, range: [60, 600], note: flow residence time}
-  temperature: {role: condition, unit: degC, range: [30, 110]}
-  catalyst_loading: {role: amount, unit: mol%, range: [0.498, 2.515]}
+  res_time: {role: condition, unit: s, quantity: time, range: [60, 600], note: flow residence time}
+  temperature: {role: condition, unit: degC, quantity: temperature, range: [30, 110]}
+  catalyst_loading: {role: amount, unit: mol%, quantity: loading, range: [0.498, 2.515]}
 processes: [cat, side, dec]
 modules:
   activation: infer

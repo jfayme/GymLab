@@ -43,7 +43,7 @@ from gymlab.worlds.design import Encoded
 from gymlab.worlds.params import WorldParams
 from gymlab.worlds.truth import log_rate_constants, true_yield
 
-Y_CUT = 10.0
+Y_CUT = 10.0  # percent-yield default; make_world passes 10% of the configuration's range
 MAX_SHARE = 0.9
 S_MAX = 4.0
 BISECTIONS = 30
@@ -83,41 +83,42 @@ def design_part(params: WorldParams, pool: Encoded) -> np.ndarray:
     return np.asarray(full - log_rate_constants(bare, pool)[:, cat])
 
 
-def inactive_share(params: WorldParams, pool: Encoded) -> float:
-    return float(np.mean(true_yield(params, pool) < Y_CUT))
+def inactive_share(params: WorldParams, pool: Encoded, y_cut: float = Y_CUT) -> float:
+    return float(np.mean(true_yield(params, pool) < y_cut))
 
 
 def apply_sparsity(
-    params: WorldParams, pool: Encoded, dial: float
+    params: WorldParams, pool: Encoded, dial: float, y_cut: float = Y_CUT
 ) -> tuple[WorldParams, dict[str, float]]:
     if not 0.0 <= dial <= 1.0:
         raise ValueError(f"sparsity dial must be in [0, 1], got {dial}")
-    base = inactive_share(params, pool)
+    base = inactive_share(params, pool, y_cut)
     if dial == 0.0:
         return params, {"s": 1.0, "inactive_share": base, "target": base}
     target = base + dial * (MAX_SHARE - base)
     u_max = float(np.max(design_part(params, pool)))
     lo, hi = 1.0, S_MAX
-    if inactive_share(_scaled(params, hi, u_max), pool) <= target:
+    if inactive_share(_scaled(params, hi, u_max), pool, y_cut) <= target:
         s = hi
     else:
         for _ in range(BISECTIONS):
             mid = 0.5 * (lo + hi)
-            if inactive_share(_scaled(params, mid, u_max), pool) < target:
+            if inactive_share(_scaled(params, mid, u_max), pool, y_cut) < target:
                 lo = mid
             else:
                 hi = mid
         s = hi
     out = _scaled(params, s, u_max)
-    return out, {"s": s, "inactive_share": inactive_share(out, pool), "target": target}
+    return out, {"s": s, "inactive_share": inactive_share(out, pool, y_cut), "target": target}
 
 
-def apply_dials(params: WorldParams, pool: Encoded, dials: dict[str, float]) -> WorldParams:
+def apply_dials(params: WorldParams, pool: Encoded, dials: dict[str, float],
+                y_cut: float = Y_CUT) -> WorldParams:  # fmt: skip
     unknown = set(dials) - set(KNOWN)
     if unknown:
         raise ValueError(f"unknown dials {sorted(unknown)}; implemented: {list(KNOWN)}")
     if dials.get("sparsity", 0.0):
-        params, _ = apply_sparsity(params, pool, float(dials["sparsity"]))
+        params, _ = apply_sparsity(params, pool, float(dials["sparsity"]), y_cut)
     return params
 
 

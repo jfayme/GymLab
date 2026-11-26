@@ -100,7 +100,7 @@ def one_simulation(
         prior = pm.sample_prior_predictive(draws=1, random_seed=s_prior).prior
     truth_draw = {k: prior[k].values[0, 0] for k in prior.data_vars}
     noise = NoiseParams(float(truth_draw["sigma_abs"]), float(truth_draw["sigma_rel"]),
-                        spec.lod, p_fail=0.0)  # fmt: skip
+                        spec.lod, p_fail=0.0, y_max=spec.y_high)  # fmt: skip
     obs = measure(np.asarray(truth_draw["mu_pool"]), noise, np.random.default_rng(s_noise))
     y = np.where(obs.status == OK, obs.value, 0.0)  # "< LOD" enters the fit as a censored zero
     guard = DataGuard.build(f"sbc_{config}_{i}", calibration=rows)

@@ -143,11 +143,20 @@ def candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec) -> l
 GATE_THETA_SD = 0.5  # z units: the cut is known to about half a level spacing
 
 
+def active_cut(config: ChemistryConfig, priors: PriorSpec) -> float:
+    """The value at which a run counts as active: the priors file's ``gate_screen.y_cut`` if
+    set, else 10% of the reported range (10% yield for percent yields; D-047, D-056)."""
+    from gymlab.calibrate.threshold_screen import Y_CUT_FRACTION
+
+    own = priors.raw.get("structure", {}).get("gate_screen", {}).get("y_cut")
+    return float(own) if own is not None else config.measurement.fraction(Y_CUT_FRACTION)
+
+
 def gate_candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, enc: Encoded,
                     y: np.ndarray, seed: int) -> list[Candidate]:  # fmt: skip
     """Gates proposed by the activity-cliff screen when the threshold operator is ``infer``
     (D-047): one candidate per nomination rank, each re-screened inside every training fold."""
-    from gymlab.calibrate.threshold_screen import Y_CUT, screen
+    from gymlab.calibrate.threshold_screen import screen
 
     thr = config.operators.get("threshold")
     if thr is None or thr.mode != "infer":
@@ -156,7 +165,7 @@ def gate_candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec,
         None if thr.on in (None, "auto") else ([thr.on] if isinstance(thr.on, str) else thr.on)
     )
     target = thr.target or "cat"
-    y_cut = float(priors.raw.get("structure", {}).get("gate_screen", {}).get("y_cut", Y_CUT))
+    y_cut = active_cut(config, priors)
     names = spec.descriptor_names
     keep = [m for m, ref in enumerate(names) if allowed is None or ref in allowed]
 
@@ -193,17 +202,18 @@ GH_NODES = 24
 
 
 def censored_loglik(y: np.ndarray, mu: np.ndarray, sigma_abs: np.ndarray, sigma_rel: np.ndarray,
-                    lod: float, robust: bool = False) -> np.ndarray:  # fmt: skip
-    """NumPy twin of model.pointwise_log_likelihood; y broadcasts against mu."""
+                    spec: ModelSpec) -> np.ndarray:  # fmt: skip
+    """NumPy twin of model.pointwise_log_likelihood, with the spec's reporting convention
+    (D-056); y broadcasts against mu."""
     from scipy import stats
-
-    from gymlab.calibrate.model import CENSOR_HIGH
 
     sigma = sigma_abs + sigma_rel * mu
     y = np.broadcast_to(y, mu.shape)
-    dens = stats.t(4) if robust else stats.norm
-    return np.asarray(np.where(y <= 0.0, stats.norm.logcdf((lod - mu) / sigma),
-                    np.where(y >= 100.0, stats.norm.logcdf((mu - CENSOR_HIGH) / sigma),
+    dens = stats.t(4) if spec.robust else stats.norm
+    top = (y >= spec.y_high) if spec.censor_high is not None else np.zeros(y.shape, bool)
+    high = spec.censor_high if spec.censor_high is not None else 0.0
+    return np.asarray(np.where(y <= spec.y_low, stats.norm.logcdf((spec.lod - mu) / sigma),
+                    np.where(top, stats.norm.logcdf((mu - high) / sigma),
                              dens.logpdf((y - mu) / sigma) - np.log(sigma))))  # fmt: skip
 
 
@@ -249,7 +259,7 @@ def integrated_loglik(spec: ModelSpec, idata: Any, enc: Encoded, y: np.ndarray) 
         if phi is not None:
             kw["phi"] = phi[:, rows, None]
         mu = 100.0 * np.asarray(structured_yield_jax(kc_q, ks_q, lam[:, rows, None], **kw))
-        llq = censored_loglik(y[rows][None, :, None], mu, sa, sr, spec.lod, spec.robust)
+        llq = censored_loglik(y[rows][None, :, None], mu, sa, sr, spec)
         ll[:, rows] = logsumexp(llq + logw[None, None, :], axis=-1)
         done[rows] = True
     return ll

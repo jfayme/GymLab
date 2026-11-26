@@ -11,9 +11,20 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
+import numpy as np
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 TemplateId = Literal["T1", "T2", "T3", "T4", "T5", "T6"]
+# What a condition or amount is, so the kinetics never guesses from a factor's name (D-056).
+Quantity = Literal["temperature", "concentration", "time", "loading"]
+# Names recognised when a factor declares no quantity (the configurations written before D-056).
+QUANTITY_NAMES: dict[str, tuple[str, ...]] = {
+    "temperature": ("temperature",),
+    "concentration": ("concentration",),
+    "time": ("time", "res_time"),
+    "loading": ("catalyst_loading",),
+}
+KINETIC_TEMPLATES = ("T1", "T2")
 Role = Literal["component", "amount", "condition", "fixed"]
 ModuleMode = Literal["off", "on", "infer"]
 OperatorMode = Literal["off", "on", "infer", "dial"]
@@ -61,12 +72,15 @@ class Factor(_Strict):
     # Part of the catalyst complex (metal precursor, ligand, catalyst, photocatalyst): by default
     # the catalyst-lifecycle slopes (activation, deactivation) use only these descriptors (D-051).
     catalyst: bool = False
+    quantity: Quantity | None = None  # what an amount or condition is (D-056)
     note: str | None = None
 
     @model_validator(mode="after")
     def _role_rules(self) -> Factor:
         if self.catalyst and self.role != "component":
             raise ValueError("only a component can be marked as part of the catalyst")
+        if self.quantity is not None and self.role not in ("amount", "condition"):
+            raise ValueError("only an amount or a condition declares a quantity")
         if self.role == "component":
             if self.levels is None:
                 raise ValueError("a component factor needs levels (a count or level names)")
@@ -103,6 +117,7 @@ class FixedValue(_Strict):
 
     value: float | str | None
     unit: str | None = None
+    quantity: Quantity | None = None  # e.g. the reaction time when time is not a factor (D-056)
     source: str | None = None
     note: str | None = None
 
@@ -181,10 +196,15 @@ class Latent(_Strict):
 
 
 class Measurement(_Strict):
+    """How the observable is reported. ``range`` is the reported scale: a value at its lower end
+    means "below the detection limit" (left-censored at ``censor_low``), and a value at its upper
+    end means "saturated" (right-censored at ``censor_high``) (D-056)."""
+
     kind: Literal["yield_percent", "amount"]
     unit: str | None = None
     censor_low: float | None = None
     censor_high: float | None = None
+    range: tuple[float, float] | None = None
     noise: Literal["hetero"]
     note: str | None = None
 
@@ -193,7 +213,27 @@ class Measurement(_Strict):
         if self.censor_low is not None and self.censor_high is not None:
             if not self.censor_low < self.censor_high:
                 raise ValueError("censor_low must be below censor_high")
+        lo, hi = self.scale()
+        if not lo < hi:
+            raise ValueError("measurement range must be (low, high) with low < high")
+        for v in (self.censor_low, self.censor_high):
+            if v is not None and not lo <= v <= hi:
+                raise ValueError("censoring limits must lie inside the measurement range")
         return self
+
+    def scale(self) -> tuple[float, float]:
+        """The reported range: as declared, or 0-100 for percent yields; amounts have no upper
+        end unless declared."""
+        if self.range is not None:
+            return float(self.range[0]), float(self.range[1])
+        return (0.0, 100.0) if self.kind == "yield_percent" else (0.0, float("inf"))
+
+    def fraction(self, f: float) -> float:
+        """A point a fraction f along the reported range (a percent-yield cut of 10 is 0.10)."""
+        lo, hi = self.scale()
+        if not np.isfinite(hi):
+            raise ValueError("this observable has no upper end: declare measurement.range")
+        return lo + f * (hi - lo)
 
 
 class Batches(_Strict):
@@ -261,6 +301,8 @@ class ChemistryConfig(_Strict):
     # (D-052): slope signs and a gate a configuration could impose before any fit.
     literature_signs: dict[str, SignPrior] = Field(default_factory=dict)
     literature_gate: OperatorSetting | None = None
+    # Alternative descriptor sets per component for the "alt_descriptors" sensitivity variant
+    alternative_descriptors: dict[str, list[str]] = Field(default_factory=dict)
     observables: list[str] = Field(min_length=1)
     measurement: Measurement
     batches: Batches | None = None
@@ -320,6 +362,29 @@ class ChemistryConfig(_Strict):
                 raise ValueError(f"signs key {key!r} must be '<process>:<factor>.<descriptor>'")
             self._check_attachment(ref, f"signs[{key!r}]")
 
+        seen: dict[str, str] = {}
+        for name in self.factors:
+            q = self.quantity_of(name)
+            if q is None:
+                if self.template in KINETIC_TEMPLATES and self.factors[name].role in (
+                    "amount",
+                    "condition",
+                ):
+                    raise ValueError(
+                        f"factor {name!r}: the kinetic template must know what it is; declare "
+                        "quantity: temperature, concentration, time or loading (D-056)"
+                    )
+                continue
+            if q in seen:
+                raise ValueError(f"factors {seen[q]!r} and {name!r} are both the {q}")
+            seen[q] = name
+        for comp, descs in self.alternative_descriptors.items():
+            f = self.factors.get(comp)
+            if f is None or f.role != "component":
+                raise ValueError(f"alternative_descriptors: {comp!r} is not a component")
+            if len(descs) > 3:
+                raise ValueError("at most three descriptors per component (Section 4.2)")
+
         if self.card.objective_observable not in self.observables:
             raise ValueError(
                 f"card objective refers to {self.card.objective_observable!r}, "
@@ -333,6 +398,22 @@ class ChemistryConfig(_Strict):
     def _require_factor(self, name: str, where: str) -> None:
         if name not in self.factors:
             raise ValueError(f"{where}: unknown factor {name!r}")
+
+    def quantity_of(self, name: str) -> str | None:
+        """What an amount or condition factor is: declared, or recognised by its name."""
+        f = self.factors[name]
+        if f.role not in ("amount", "condition"):
+            return None
+        if f.quantity is not None:
+            return f.quantity
+        return next((q for q, names in QUANTITY_NAMES.items() if name in names), None)
+
+    def factor_for(self, quantity: str) -> str | None:
+        """The factor that is this quantity, if any (unique by validation)."""
+        return next((n for n in self.factors if self.quantity_of(n) == quantity), None)
+
+    def fixed_for(self, quantity: str) -> FixedValue | None:
+        return next((v for v in self.fixed.values() if v.quantity == quantity), None)
 
     def with_literature(self) -> ChemistryConfig:
         """This configuration with its literature signs and gate imposed before any fit (the

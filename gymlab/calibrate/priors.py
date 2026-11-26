@@ -138,3 +138,58 @@ def process_descriptors(config: Any, beta_raw: dict[str, Any],
             if proc in LIFECYCLE and proc not in out:
                 out[proc] = cat
     return out
+
+
+TIME_UNITS_H = {"h": 1.0, "min": 1.0 / 60.0, "s": 1.0 / 3600.0}
+
+
+def reaction_time_h(config: Any, priors_raw: dict[str, Any]) -> float:
+    """The fixed reaction time (h): the configuration's fixed condition with ``quantity: time``,
+    which carries its source (D-056). A priors file may still state ``t_rxn_h``; then the two
+    must agree. Chemistries with time as a factor never use it."""
+    fixed = config.fixed_for("time")
+    from_cfg = None
+    if fixed is not None:
+        unit = fixed.unit or "h"
+        if unit not in TIME_UNITS_H or not isinstance(fixed.value, int | float):
+            raise ValueError(f"reaction time {fixed.value!r} {unit!r}: a number in h, min or s")
+        from_cfg = float(fixed.value) * TIME_UNITS_H[unit]
+    from_priors = priors_raw.get("t_rxn_h")
+    if (
+        from_cfg is not None
+        and from_priors is not None
+        and abs(from_cfg - float(from_priors)) > 1e-9
+    ):
+        raise ValueError(f"reaction time: configuration {from_cfg} h, priors {from_priors} h")
+    if from_cfg is not None:
+        return from_cfg
+    if from_priors is not None:
+        return float(from_priors)
+    raise ValueError("no reaction time: add a fixed condition with quantity: time")
+
+
+def detection_limit(config: Any, priors_raw: dict[str, Any]) -> float:
+    """One detection limit (D-056): ``measurement.censor_low``; a priors file's ``noise.lod``
+    must agree with it, and is used only when the configuration states none."""
+    c = config.measurement.censor_low
+    p = priors_raw.get("noise", {}).get("lod")
+    if c is not None and p is not None and abs(float(c) - float(p)) > 1e-12:
+        raise ValueError(f"detection limit: configuration {c}, priors {p}")
+    if c is None and p is None:
+        raise ValueError("no detection limit: set measurement.censor_low")
+    return float(c if c is not None else p)
+
+
+def t2_amounts(config: Any, priors_raw: dict[str, Any]) -> tuple[float | None, float | None]:
+    """Initial substrate A (M) and B/A equivalents for the T2 templates, from the fixed
+    conditions the priors file names (``structure.template_T2``: ``a0_from``, ``b_equiv_from``;
+    defaults ``substrate_a_M`` and ``substrate_b_equiv``). Missing values are None, and the T2
+    code refuses them, instead of falling back on another chemistry's numbers (D-056)."""
+    t2 = priors_raw.get("structure", {}).get("template_T2", {})
+
+    def value(key: str) -> float | None:
+        v = config.fixed.get(key)
+        return float(v.value) if v is not None and isinstance(v.value, int | float) else None
+
+    return (value(str(t2.get("a0_from", "substrate_a_M"))),
+            value(str(t2.get("b_equiv_from", "substrate_b_equiv"))))  # fmt: skip

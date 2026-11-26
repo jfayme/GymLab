@@ -39,7 +39,8 @@ os.environ.setdefault("PYTENSOR_FLAGS", "cxx=")
 ROOT = Path(__file__).resolve().parents[2]
 SEED = 20261125
 DEFAULT = "shields_direct_arylation"
-Y_CUT = 10.0  # inactive below 10% yield (D-047)
+Y_CUT_FRACTION = 0.10  # inactive below 10% of the reported range (10% yield; D-047, D-056)
+SATURATION_FRACTION = 0.99  # saturated above 99% of it
 RULES = {
     "dead_share": 0.95,  # a draw is dead if at least this share of designs is inactive
     "dead_draws_max": 0.10,
@@ -104,20 +105,22 @@ class PriorPredictive:
 
 
 def simulate(mu: np.ndarray, sigma_abs: np.ndarray, sigma_rel: np.ndarray, lod: float,
-             rng: np.random.Generator,
-             rules: dict[str, float] | None = None) -> PriorPredictive:  # fmt: skip
+             rng: np.random.Generator, rules: dict[str, float] | None = None,
+             scale: tuple[float, float] = (0.0, 100.0)) -> PriorPredictive:  # fmt: skip
     """mu: (S, D) true yields per draw; noise per draw; measured y clipped to [0, 100]."""
     if not np.isfinite(mu).all():
         raise ValueError(
             f"{int((~np.isfinite(mu)).sum())} prior yields are not finite (failed solves)"
         )
     sigma = sigma_abs[:, None] + sigma_rel[:, None] * mu
-    y = np.clip(mu + rng.normal(size=mu.shape) * sigma, 0.0, 100.0)
+    lo, hi = scale
+    y = np.clip(mu + rng.normal(size=mu.shape) * sigma, lo, hi)
     zero = y < lod
-    top = y > 99.0
+    top = y > lo + SATURATION_FRACTION * (hi - lo)
+    y_cut = lo + Y_CUT_FRACTION * (hi - lo)
     return PriorPredictive(
         zero_share=zero.mean(axis=1), above_99_share=top.mean(axis=1),
-        inactive_share=(mu < Y_CUT).mean(axis=1),
+        inactive_share=(mu < y_cut).mean(axis=1),
         pooled_zero_share=float(zero.mean()), pooled_above_99_share=float(top.mean()),
         q01=float(np.quantile(y, 0.01)), q99=float(np.quantile(y, 0.99)),
         n_draws=mu.shape[0], n_designs=mu.shape[1], rules={**RULES, **(rules or {})},
@@ -144,7 +147,7 @@ def run(draws: int, seed: int, chemistry: str = DEFAULT) -> PriorPredictive:
     mu = pri["mu_pool"].values[0]
     own = {k: float(v) for k, v in priors.raw.get("prior_predictive", {}).items() if k in RULES}
     return simulate(mu, pri["sigma_abs"].values[0], pri["sigma_rel"].values[0], spec.lod,
-                    np.random.default_rng(seed), own)  # fmt: skip
+                    np.random.default_rng(seed), own, cfg.measurement.scale())  # fmt: skip
 
 
 def report(pp: PriorPredictive, seed: int, chemistry: str = DEFAULT) -> str:
@@ -170,7 +173,7 @@ def report(pp: PriorPredictive, seed: int, chemistry: str = DEFAULT) -> str:
         "change to the priors).",
         "",
         "Universal requirements (D-051). A draw is one possible world; inactive means true "
-        f"yield below {Y_CUT:g}%.",
+        f"value below {100 * Y_CUT_FRACTION:g}% of the reported range (10% yield).",
         "",
         "| Requirement | Limit | Result | Pass |",
         "| --- | --- | --- | --- |",

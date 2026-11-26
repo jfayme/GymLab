@@ -106,7 +106,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#validation">Validation against real data</a></li>
     <li><a href="#dials">Making worlds harder</a></li>
     <li><a href="#rules">Every selection rule</a></li>
-    <li><a href="#specific">What is still specific</a></li>
+    <li><a href="#specific">What was specific, and the fixes</a></li>
     <li><a href="#phase2">Phase 2: the formulation world</a></li>
     <li><a href="#website">The website</a></li>
     <li><a href="#decisions">Design decisions</a></li>
@@ -176,7 +176,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <p><b>Validation version 1 passes M1–M8 at 50 calibration points.</b> The run was stopped at 66 of 100 subsamples to free the laptop. All 60 subsamples with 50 points, the ones the pass levels use, were complete, and with your agreement they were read. Over 48 accepted fits: rank agreement ρ = 0.73, top-5% recall 0.41 (only just above 0.40), predicted best in the measured top 5% in 81% of subsamples, interval coverage 0.91, dead-zone AUC 0.90. The model beats both black-box GPs on 4 of 5 metrics. Full report: <code>reports/phase1_validation.md</code>.</p>
   <p>Caveats (D-044): 12 of 60 fits failed their diagnostics and are excluded. Those subsamples are easier for the GPs, so the exclusion does not flatter the model. Structure selection fell back to the base model in 27 of 52 subsamples, because the base model's cross-validation fits failed their checks. Where the comparison did run, no candidate came close to the threshold.</p>
 </div>
-<p>226 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
+<p>245 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
 </section>
 
 <section id="pipeline">
@@ -657,7 +657,17 @@ u_max  its value for the fastest system, which keeps its rate</div>
 </section>
 
 <section id="specific">
-<h2>What is still specific to Shields or HER (D-055)</h2>
+<h2>What was specific to Shields or HER, and the fixes (D-055, D-056)</h2>
+<div class="callout"><p><b>Status: fixed (D-056)</b>, except the descriptor catalogue's missing classes, which need sourced values. The work was done on a separate branch, so the main folder stayed frozen. Every fix is tested. Shields' model is unchanged: its prior predictive report came out identical to the last digit.</p>
+<ul>
+  <li><b>Quantities, not names.</b> Each condition declares what it is (<code>quantity: temperature</code>). A kinetic chemistry with an unrecognised condition is now an error, not a silent loss of physics.</li>
+  <li><b>Censoring, detection limit, reaction time, T2 amounts:</b> one source each, in the configuration. The likelihood refuses to run without them, so there are no silent Shields defaults.</li>
+  <li><b>No concentration factor:</b> the ratio c/c_ref is now 1, not 0.1 (it was a factor of 10 in two terms for the toy and Reizman).</li>
+  <li><b>Cuts</b> (active, inactive, saturated, cliff) are shares of the observable's declared range; for percent yields they are the old numbers.</li>
+  <li><b>Factor lists and the alternative-descriptor variant</b> come from the configuration. <b>Subsample sizes</b> are capped at half the data.</li>
+  <li><b>The hydrogen-evolution model</b> now takes its components' roles (acids, donor, absorber, sodium sources) and its components, bounds and baseline from the configuration. A test reproduces the old hard-coded rate law to 10⁻¹², and a fully renamed chemistry gives the same numbers.</li>
+</ul></div>
+<p>The audit as it was found:</p>
 <p>You asked for the whole pipeline to be checked for facts taken from the two anchor data sets, Shields' direct arylation and Burger's hydrogen evolution, where it should instead use logic that transfers to a similar but different catalysis problem. I searched the code for data-set names, factor names, process names, descriptor names and numeric constants, and read every hit. The full list, with file and line references, is in <code>docs/universality_audit.md</code>.</p>
 <div class="callout"><p><b>Verdict.</b> The calibration and validation logic is largely general. Six things are not yet general:</p>
 <ol>
@@ -672,14 +682,14 @@ u_max  its value for the fastest system, which keeps its rate</div>
 
 <h3>Facts that should move to the configuration</h3>
 <div class="table-scroll"><table>
-<thead><tr><th>What</th><th>Why it matters</th><th>Fix</th><th>Changes Shields v2?</th></tr></thead>
+<thead><tr><th>What</th><th>Why it matters</th><th>Fix</th><th>Status</th></tr></thead>
 <tbody>
-<tr><td class="wrap-ok">Temperature, concentration, loading and time are recognised by the factor's <i>name</i></td><td class="wrap-ok">A chemistry that calls its factor <code>temp_C</code> silently loses its Arrhenius term, with no error. The same holds for reaction order, loading and time.</td><td class="wrap-ok">Each condition declares what it is (<code>quantity: temperature</code>), checked by the schema.</td><td><span class="tag ok">no</span></td></tr>
-<tr><td class="wrap-ok">Saturation is fixed at 99.5%, and a value of 100 is read as saturated</td><td class="wrap-ok">The configuration declares its own limit, but the model ignores it. A data set that reports saturation differently would be mis-censored.</td><td class="wrap-ok">Read the limits and the convention from the configuration's measurement block.</td><td><span class="tag ok">no</span></td></tr>
-<tr><td class="wrap-ok">The detection limit is stored twice</td><td class="wrap-ok">The two copies can disagree without warning.</td><td class="wrap-ok">One source, checked.</td><td><span class="tag ok">no</span></td></tr>
-<tr><td class="wrap-ok">T2 substrate amounts have silent defaults, different in model and world</td><td class="wrap-ok">For Shields the model uses 2.0 equivalents and prior worlds 1.5. It is dormant, because Shields runs T1.</td><td class="wrap-ok">One shared function, and an error instead of a default.</td><td><span class="tag ok">no</span></td></tr>
-<tr><td class="wrap-ok">Concentration defaults disagree when a chemistry has no concentration factor (0.1 M against 1.0 M)</td><td class="wrap-ok">Harmless only because Reizman's priors switch the order term off; a new priors file could forget.</td><td class="wrap-ok">Infer the order term from the factors.</td><td><span class="tag ok">no</span></td></tr>
-<tr><td class="wrap-ok">The 24 h reaction time sits in the priors file</td><td class="wrap-ok">It is an experimental fact, not a belief.</td><td class="wrap-ok">Move it to the fixed conditions, with its source.</td><td><span class="tag ok">no</span></td></tr>
+<tr><td class="wrap-ok">Temperature, concentration, loading and time are recognised by the factor's <i>name</i></td><td class="wrap-ok">A chemistry that calls its factor <code>temp_C</code> silently loses its Arrhenius term, with no error. The same holds for reaction order, loading and time.</td><td class="wrap-ok">Each condition declares what it is (<code>quantity: temperature</code>), checked by the schema.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td class="wrap-ok">Saturation is fixed at 99.5%, and a value of 100 is read as saturated</td><td class="wrap-ok">The configuration declares its own limit, but the model ignores it. A data set that reports saturation differently would be mis-censored.</td><td class="wrap-ok">Read the limits and the convention from the configuration's measurement block.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td class="wrap-ok">The detection limit is stored twice</td><td class="wrap-ok">The two copies can disagree without warning.</td><td class="wrap-ok">One source, checked.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td class="wrap-ok">T2 substrate amounts have silent defaults, different in model and world</td><td class="wrap-ok">For Shields the model uses 2.0 equivalents and prior worlds 1.5. It is dormant, because Shields runs T1.</td><td class="wrap-ok">One shared function, and an error instead of a default.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td class="wrap-ok">Concentration defaults disagree when a chemistry has no concentration factor (0.1 M against 1.0 M)</td><td class="wrap-ok">Harmless only because Reizman's priors switch the order term off; a new priors file could forget.</td><td class="wrap-ok">Infer the order term from the factors.</td><td><span class="tag ok">fixed</span></td></tr>
+<tr><td class="wrap-ok">The 24 h reaction time sits in the priors file</td><td class="wrap-ok">It is an experimental fact, not a belief.</td><td class="wrap-ok">Move it to the fixed conditions, with its source.</td><td><span class="tag ok">fixed</span></td></tr>
 </tbody></table></div>
 
 <h3>Assumptions that hold for yield data only</h3>
@@ -700,15 +710,6 @@ u_max  its value for the fastest system, which keeps its rate</div>
   <li>The validation subsample sizes are absolute (25, 50, 100). A data set of about 90 points, such as Reizman's, cannot take 100. They should be capped at a share of the data.</li>
 </ul>
 
-<h3>Why nothing was fixed tonight</h3>
-<p>The runners start a fresh process for every task and re-import the code from disk. Editing the code during tonight's SBC and validation would change what later tasks run, in the middle of a frozen version. The fixes are queued for after the runs, in this order:</p>
-<ol>
-  <li>the six configuration items above;</li>
-  <li>cuts relative to the observable's range;</li>
-  <li>the fingerprint and sensitivity variants built from the configuration;</li>
-  <li>subsample sizes capped by the data's size;</li>
-  <li>compiling the formulation world from the configuration.</li>
-</ol>
 </section>
 
 <section id="phase2">
@@ -777,6 +778,8 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>D-053</td><td class="wrap-ok">Gate-discovery study; the screen's split chosen by MCC, with recall breaking ties</td><td class="wrap-ok">The weighted split could chase one borderline run.</td><td><span class="tag warn">PI to review</span></td></tr>
 <tr><td>D-054</td><td class="wrap-ok">The long-run queue: SBC and validation of version 2 first; version 1's unfinished runs dropped or replaced</td><td class="wrap-ok">Every Shields run must now use version 2.</td><td><span class="tag warn">PI to approve</span></td></tr>
 <tr><td>D-055</td><td class="wrap-ok">Universality audit: six fragile conventions, the yield-scale assumptions, template choices, Shields-scoped steps and the bespoke formulation model</td><td class="wrap-ok">Your request. Nothing fixed until tonight's runs finish.</td><td><span class="tag warn">PI to approve the queue</span></td></tr>
+<tr><td>D-056</td><td class="wrap-ok">The universality fixes: declared quantities, censoring and facts from the configuration, relative cuts, configuration-driven lists, capped subsamples, a configuration-driven formulation model</td><td class="wrap-ok">Your request ("fix all"). Shields unchanged.</td><td><span class="tag warn">PI to review</span></td></tr>
+<tr><td>D-057</td><td class="wrap-ok">Tonight's tests redesigned: a selection-recovery study before validation, one queue command with an SBC gate, version-specific reports</td><td class="wrap-ok">Your request, after D-056.</td><td><span class="tag ok">PI to run</span></td></tr>
 </tbody></table></div>
 </section>
 
@@ -837,7 +840,18 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 </section>
 
 <section id="runs">
-<h2>Long runs: what to run, drop or replace (D-054)</h2>
+<h2>Long runs: tonight's queue (D-054, redesigned in D-057)</h2>
+<div class="callout">
+<p><b>One command runs tonight's tests in order, with the checks built in:</b></p>
+<p><code>uv run python -m gymlab.validate.queue_v2</code></p>
+<ol>
+  <li><b>SBC of version 2</b>: 100 simulations, about 1–1.5 h, written to <code>reports/phase1_sbc_v2.md</code>.</li>
+  <li><b>SBC gate.</b> The queue stops unless at least 85 of 100 fits are accepted and no parameter's ranks fail among them (version 1's second SBC: 93, none). If it stops, validation is not started, and the failure protocol applies.</li>
+  <li><b>Selection recovery (new):</b> 12 simulated worlds with a planted clear cliff and the same 12 without, through the full selection, about 1.5–2 h. It answers what the gate study could not without fits: does the elpd rule <i>keep</i> a real gate at 50 points, and keep none when there is none? It does not gate the validation, but it tells us how to read version 2's gates.</li>
+  <li><b>Validation version 2 at 50 points</b>, about 14 h. A row is added to the validation log, with the commit, before any score exists. The report goes to <code>reports/phase1_validation_v2.md</code>; it used to overwrite version 1's.</li>
+</ol>
+<p>About 17 hours in all, so started at midnight it should finish in the late afternoon. Every step resumes if stopped. <code>--learning-curve</code> adds 25 and 100 points (about 10–12 h more).</p>
+</div>
 <p>Today's changes make Shields model version 2 the model to validate. Every Shields run must now use version 2's code and configuration, and the runners refuse a version that does not match the configuration. That changes the queue. Times come from version 1's own runs on this laptop.</p>
 <div class="table-scroll"><table>
 <thead><tr><th>Run</th><th>Verdict</th><th>Why</th><th>Time</th></tr></thead>
@@ -854,7 +868,7 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>Formulation validation (P2.3)</td><td><span class="tag todo">smoke first</span></td><td class="wrap-ok">Written and unit-tested, never timed. Run one subsample first, and never in parallel with Shields.</td><td>unknown</td></tr>
 <tr><td>Gate recovery through the elpd rule</td><td><span class="tag todo">missing</span></td><td class="wrap-ok">The second half of D-053: does selection keep a planted gate at 50 points, and reject a false one? Worth having before trusting version 2's gates, but it has no runner yet.</td><td class="wrap-ok">about 2–3 h for 20 worlds</td></tr>
 </tbody></table></div>
-<h3>Tonight, in order</h3>
+<h3>The steps by hand (as the queue runs them)</h3>
 <ol>
   <li><b>SBC:</b> <code>uv run python -m gymlab.calibrate.sbc run --n 100 --workers 5</code>, then <code>uv run python -m gymlab.calibrate.sbc report</code>, which writes <code>reports/phase1_sbc_v2.md</code>.</li>
   <li><b>Read the SBC report.</b> It passes if the ranks are uniform for every parameter and acceptance is close to version 1's 93 of 100. If it fails, do not start validation: the failure protocol applies, as D-036 did for version 1.</li>

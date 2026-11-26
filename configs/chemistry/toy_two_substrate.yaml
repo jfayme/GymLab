@@ -16,9 +16,9 @@ factors:
     role: component
     levels: 5
     descriptors: [pka_water]
-  catalyst_loading: {role: amount, unit: mol%, range: [0.5, 5.0]}
-  time: {role: condition, unit: h, range: [0.5, 24.0]}
-  temperature: {role: condition, unit: degC, range: [25, 80]}
+  catalyst_loading: {role: amount, unit: mol%, quantity: loading, range: [0.5, 5.0]}
+  time: {role: condition, unit: h, quantity: time, range: [0.5, 24.0]}
+  temperature: {role: condition, unit: degC, quantity: temperature, range: [25, 80]}
 fixed:
   substrate_a_M: {value: 0.2, unit: M, source: synthetic design choice (toy configuration)}
   substrate_b_equiv: {value: 1.5, unit: equiv, source: synthetic design choice (toy configuration)}

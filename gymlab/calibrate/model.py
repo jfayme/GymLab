@@ -14,7 +14,8 @@ Two model families:
   wrapped for PyMC with ``pytensor.wrap_jax``.
 
 The likelihood (Section 6.2) has σ = σ_abs + σ_rel · μ. Exact zeros are left-censored at the
-detection limit ℓ: log Φ((ℓ − μ)/σ). Yields of 100 are right-censored at 99.5. Every other
+detection limit ℓ: log Φ((ℓ − μ)/σ). Saturated values are right-censored at the
+configuration's limit (Shields: 100 reported, censored at 99.5; D-056). Every other
 point uses a Normal density, or Student-t (ν = 4) in the robust variant.
 
 Structural options compared by ``calibrate.select`` (P1.6; D-038), all in closed form for the
@@ -41,7 +42,13 @@ import pytensor.tensor as pt
 from pytensor.gradient import disconnected_grad
 from pytensor.link.jax.ops import wrap_jax
 
-from gymlab.calibrate.priors import PriorSpec, process_descriptors
+from gymlab.calibrate.priors import (
+    PriorSpec,
+    detection_limit,
+    process_descriptors,
+    reaction_time_h,
+    t2_amounts,
+)
 from gymlab.config import ChemistryConfig
 from gymlab.kinetics.rates import KELVIN, LFER, R_KJ
 from gymlab.kinetics.reduced import (
@@ -53,7 +60,6 @@ from gymlab.kinetics.reduced import (
 from gymlab.worlds.design import DesignEncoder, Encoded, component_levels, numeric_levels
 from gymlab.worlds.params import GateParams, NoiseParams, WorldParams
 
-CENSOR_HIGH = 99.5
 BINDING = ("K_iA", "K_A", "K_B")
 
 
@@ -79,8 +85,11 @@ class ModelSpec:
     side_delta_sd: float | None = None  # β_side ~ Normal(β_cat, δ) when set
     beta_mask: tuple[tuple[int, int], ...] = ()  # (process, descriptor) slopes fixed at 0
     residual_on_side: bool = False  # random effects shared by turnover and side reaction
-    a0_m: float = 0.2  # T2 only
-    b_equiv: float = 1.5  # T2 (ODE family, or the closed-form T2 template) only
+    a0_m: float | None = None  # T2 ODE only; from the fixed conditions (D-056)
+    b_equiv: float | None = None  # T2 (ODE family, or the closed-form T2 template) only
+    y_low: float = 0.0  # reported range: at or below y_low = below the detection limit
+    y_high: float = 100.0  # at or above y_high = saturated
+    censor_high: float | None = None  # right-censoring limit for saturated rows
     # structural options (P1.6)
     matching: tuple[tuple[str, str], ...] = ()  # component pairs with γ terms on ln k_cat
     product_inhibition: bool = False
@@ -122,11 +131,6 @@ class ModelSpec:
         return " + ".join(parts) or "base"
 
 
-def _fixed(config: ChemistryConfig, key: str, default: float) -> float:
-    v = config.fixed.get(key)
-    return float(v.value) if v is not None and isinstance(v.value, int | float) else default
-
-
 def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpec,
                robust: bool = False) -> ModelSpec:  # fmt: skip
     processes = tuple(config.processes)
@@ -142,7 +146,16 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
     sr = config.operators.get("structured_residual")
     on = sr is not None and sr.mode == "on"
     levels = numeric_levels(config)
-    conc = levels.get("concentration")
+    conc_f, temp_f, load_f = (config.factor_for(q) for q in ("concentration", "temperature",
+                                                             "loading"))  # fmt: skip
+    conc = levels.get(conc_f) if conc_f else None
+    if bool(conc_f) != priors.has_order:  # the order term exists exactly when c varies (D-056)
+        raise ValueError(
+            f"{config.chemistry}: concentration factor {conc_f!r} but priors order "
+            f"{'given' if priors.has_order else 'none'}; they must agree"
+        )
+    lo, hi = config.measurement.scale()
+    a0, b_eq = t2_amounts(config, priors.raw)
     return ModelSpec(
         processes=processes,
         family="t2_ode" if config.template == "T2" else "t1_reduced",
@@ -152,14 +165,17 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
         residual_levels=tuple(sr.levels or []) if on and sr else (),
         residual_pairs=tuple((a, b) for a, b in (sr.pairs or [])) if on and sr else (),
         n_levels={f: len(v) for f, v in component_levels(config).items()},
-        t_ref_c=float(np.median(levels["temperature"])) if "temperature" in levels else 25.0,
-        has_temperature="temperature" in levels,
-        loading_ref=float(np.median(levels["catalyst_loading"]))
-        if "catalyst_loading" in levels
-        else 1.0,
+        t_ref_c=float(np.median(levels[temp_f])) if temp_f else 25.0,
+        has_temperature=temp_f is not None,
+        loading_ref=float(np.median(levels[load_f])) if load_f else 1.0,
         c_ref=float(np.median(conc)) if conc else 1.0,
-        t_rxn_h=priors.t_rxn_h,
-        lod=priors.noise["lod"],
+        t_rxn_h=reaction_time_h(config, priors.raw)
+        if config.factor_for("time") is None
+        else float("nan"),
+        lod=detection_limit(config, priors.raw),
+        y_low=lo,
+        y_high=hi,
+        censor_high=config.measurement.censor_high,
         has_order=priors.has_order,
         robust=robust,
         side_delta_sd=priors.raw["beta"].get("side_delta_sd"),
@@ -167,16 +183,9 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
             processes, names, process_descriptors(config, priors.raw["beta"], names)
         ),
         residual_on_side="side" in priors.raw["random_effects"].get("targets", ["cat"]),
-        a0_m=_fixed(config, "substrate_a_M", 0.2),
-        b_equiv=_fixed(config, _b_equiv_key(priors), 1.5),
+        a0_m=a0,
+        b_equiv=b_eq,
     )
-
-
-def _b_equiv_key(priors: PriorSpec) -> str:
-    """Fixed condition that gives B0/S0: ``substrate_b_equiv`` (toy), or the one the priors file
-    names for the closed-form T2 template (Shields: ``imidazole_equiv``)."""
-    t2 = priors.raw.get("structure", {}).get("template_T2", {})
-    return str(t2.get("b_equiv_from", "substrate_b_equiv"))
 
 
 def _beta_mask(processes: tuple[str, ...], names: tuple[str, ...],
@@ -307,6 +316,8 @@ def _t2_mean(spec: ModelSpec, enc: Encoded, v: dict[str, Any], lnk: Any, kc: Any
 
     if enc.time_h is None or enc.loading_pct is None:
         raise ValueError("the T2 model needs time and catalyst loading as factors")
+    if spec.a0_m is None or spec.b_equiv is None:
+        raise ValueError("the T2 ODE needs substrate_a_M and the B equivalents as fixed conditions")
     a0, b0 = spec.a0_m, spec.a0_m * spec.b_equiv
     d = enc.z.shape[0]
     ones = pt.ones(d)
@@ -395,7 +406,9 @@ def build_model(
                 if value is not None:
                     pm.Deterministic(f"part_{name}", value)
             ll = pointwise_log_likelihood(np.asarray(y, float), mu, sigma_abs, sigma_rel,
-                                          spec.lod, spec.robust)  # fmt: skip
+                                          spec.lod, spec.robust, y_low=spec.y_low,
+                                          y_high=spec.y_high,
+                                          censor_high=spec.censor_high)  # fmt: skip
             if pointwise or train is not None:
                 pm.Deterministic("loglik", ll)
             kept = ll if train is None else ll[np.flatnonzero(train)]
@@ -451,17 +464,21 @@ def log_ndtr(x: Any) -> Any:
 
 
 def pointwise_log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: Any,
-                             lod: float, robust: bool = False) -> Any:  # fmt: skip
-    """Censored likelihood of Section 6.2, one term per row."""
+                             lod: float, robust: bool = False, *, y_low: float, y_high: float,
+                             censor_high: float | None) -> Any:  # fmt: skip
+    """Censored likelihood of Section 6.2, one term per row. The reporting convention comes
+    from the configuration's measurement (D-056): a value at or below ``y_low`` is below the
+    detection limit ``lod``; a value at or above ``y_high`` is saturated, right-censored at
+    ``censor_high`` (no right-censoring when that is None)."""
     sigma = sigma_abs + sigma_rel * mu
-    zero = np.flatnonzero(y <= 0.0)
-    top = np.flatnonzero(y >= 100.0)
-    mid = np.flatnonzero((y > 0.0) & (y < 100.0))
+    zero = np.flatnonzero(y <= y_low)
+    top = np.flatnonzero(y >= y_high) if censor_high is not None else np.zeros(0, dtype=int)
+    mid = np.flatnonzero((y > y_low) & ((y < y_high) if censor_high is not None else True))
     out = pt.zeros(len(y))
     if zero.size:
         out = pt.set_subtensor(out[zero], log_ndtr((lod - mu[zero]) / sigma[zero]))
     if top.size:
-        out = pt.set_subtensor(out[top], log_ndtr((mu[top] - CENSOR_HIGH) / sigma[top]))
+        out = pt.set_subtensor(out[top], log_ndtr((mu[top] - censor_high) / sigma[top]))
     if mid.size:
         dist = (pm.StudentT.dist(nu=4, mu=mu[mid], sigma=sigma[mid]) if robust
                 else pm.Normal.dist(mu[mid], sigma[mid]))  # fmt: skip
@@ -470,9 +487,12 @@ def pointwise_log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: 
 
 
 def log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: Any, lod: float,
-                   robust: bool = False) -> Any:  # fmt: skip
+                   robust: bool = False, *, y_low: float, y_high: float,
+                   censor_high: float | None) -> Any:  # fmt: skip
     """Censored likelihood of Section 6.2, summed over the rows."""
-    return pt.sum(pointwise_log_likelihood(y, mu, sigma_abs, sigma_rel, lod, robust))
+    return pt.sum(pointwise_log_likelihood(y, mu, sigma_abs, sigma_rel, lod, robust,
+                                           y_low=y_low, y_high=y_high,
+                                           censor_high=censor_high))  # fmt: skip
 
 
 def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
@@ -523,7 +543,9 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
         gate=gate,
         level_effects=level_effects,
         pair_effects=pair_effects,
-        noise=NoiseParams(float(draw["sigma_abs"]), float(draw["sigma_rel"]), lod=spec.lod),
+        noise=NoiseParams(
+            float(draw["sigma_abs"]), float(draw["sigma_rel"]), lod=spec.lod, y_max=spec.y_high
+        ),
         t_ref_c=spec.t_ref_c,
         c_ref=spec.c_ref,
         time_h=spec.t_rxn_h,

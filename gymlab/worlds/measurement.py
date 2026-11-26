@@ -32,7 +32,7 @@ class Observations:
 def measure(mu: np.ndarray, noise: NoiseParams, rng: np.random.Generator) -> Observations:
     mu = np.asarray(mu, dtype=float)
     sigma = noise.sigma_abs + noise.sigma_rel * mu
-    y = np.clip(mu + rng.normal(size=mu.shape) * sigma, 0.0, 100.0)
+    y = np.clip(mu + rng.normal(size=mu.shape) * sigma, 0.0, noise.y_max)
     failed = rng.random(mu.shape) < noise.p_fail
     below = (y < noise.lod) & ~failed
     status = np.where(failed, FAILED, np.where(below, LOD, OK))
