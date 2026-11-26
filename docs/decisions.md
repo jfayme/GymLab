@@ -188,3 +188,11 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   These criteria were written after the first run exposed the scaling flaw, and they are anchored in the paper's statements, not in BB outcomes.
 
 *Claude Code; PI to review.*
+
+**D-044 (26 Nov 2026). Reading validation version 1 at 66 of 100 subsamples; a report fix; a selection finding.**
+- **Reading the partial run.** The PI allowed it. All 60 n_cal = 50 subsamples, to which the pass levels apply, were complete. They were the first 60 in the planned order, so stopping did not choose which ones finished. The code and priors were frozen and logged before the run. The result counts as validation version 1. Any later change is version 2 and must be justified by the failure protocol or by calibration-side evidence, never by these scores.
+- **Report fix.** M8 compared the grey box on its 48 accepted fits with the GPs on all 60 subsamples. It now compares every model on the same 48. This is a reporting bug, not a model change: the GPs score lower on the paired set, and the verdict is unchanged.
+- **Finding: structure selection was degenerate in 27 of 52 subsamples.** In those, the base model's 10-fold fits failed the fold check (divergences or R̂ > 1.05), so every candidate was rejected and the base model stayed by default. Where the rule did run (15–21 subsamples per candidate), no candidate came close: the largest Δelpd was +3.05 against the threshold of 4, and the medians were −0.5 to +0.5. Base is therefore supported, but not established in every subsample. A version 2 would make fold fits that fail be refitted, not counted as failures. This finding comes from fit diagnostics on calibration rows, not from validation scores.
+- **Rejected fits.** 12 of 60 at n_cal = 50 (20%), mostly ESS 150–370 at R̂ ≈ 1.02, against 7% in the SBC. On the GP baselines, scored on every subsample, the rejected subsamples are easier, not harder (M1 0.72 against 0.50). Excluding them does not flatter the grey box.
+
+*Claude Code; PI to review.*

@@ -83,7 +83,10 @@ def write_report(folder: Path, version: int) -> str:
     recs = load(folder)
     main = [r for r in recs if r["n_cal"] == MAIN_N]
     rejected = [r["key"] for r in recs if not r["accepted"]]
-    ev = {m: evaluate(main, m) for m in MODELS}
+    # every model on the same subsamples: those with an accepted grey-box fit (M8 compares like
+    # with like; the GPs were also scored on rejected subsamples, which are not used)
+    paired = [r for r in main if "grey" in r]
+    ev = {m: evaluate(paired, m) for m in MODELS}
     ok = passes(ev["grey"])
     lines = [
         f"# Phase 1 validation: catalysis world, model version {version} (P1.7)",
