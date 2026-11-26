@@ -170,3 +170,21 @@ Every other solve still raises on failure. *Claude Code.*
 - **Pass levels** apply to the 60 n_cal = 50 fits, random and space-filling pooled. n_cal = 25 and 100 form the learning curve.
 
 *Claude Code; PI to review.*
+
+## Phase 2
+
+**D-041. The formulation scale prior is centred on the published baseline, not on the BB median.** Appendix A gives "scale A: LogNormal(ln(median BB target), 1)". The BB targets are the calibration and validation tiers of this world, so a prior centred on their median would put validation outcomes into a prior, which CLAUDE.md forbids. The scale is instead centred on the H₂ evolved by the baseline formulation in the literature: 3.36 ± 0.30 µmol for 5 mg P10 with L-cysteine (Burger et al. 2020, PDF p. 3), with log sd 1. The baseline's CV (9%) centres σ_rel. Every other centre in `configs/priors/her_photocatalysis.yaml` comes from the literature or from the design's inputs. The donor saturation constant uses the median cysteine amount over BB **inputs** (0.29 M), as Appendix A says. *Claude Code; PI to review.*
+
+**D-042. The active donor is the macroscopic fraction of cysteine past its second deprotonation.** The thiol and ammonium deprotonations of cysteine are microscopically coupled (Coates, Marsden and Rigg 1969), so no macroscopic species is pure thiolate. The base world takes the fraction that has lost two or more protons as the thiolate-bearing donor. A micro-constant treatment is a refinement for later. Its effect lies within the pKa prior widths (docs/notes_phase2_acid_base.md).
+
+The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (ω · (1 − α_≥2) + α_≥2), with ω ~ LogNormal(ln 0.2, 1). With the thiolate alone, going from the baseline's pH (about 5, thiolate fraction about 6 × 10⁻⁴) to pH > 10 would raise H₂ by about 2,000 times. Burger et al. report about six times the baseline activity at best (PDF p. 1, abstract: "six times more active"; PDF p. 4: "21.05 µmol h−1, which was six times higher than the starting conditions"). This plausibility argument uses the paper's statement, not the data. *Claude Code; PI to review.*
+
+**D-043. Formulation model: pairwise terms on range-scaled amounts, and an adapted prior predictive check.**
+- **Scaling.** Pairwise interactions act on x = amount / upper bound ∈ [0, 1] (P10 5 mg, liquids 5 mL: HypBO's search bounds), not on z-scores. Most amounts are zero in most rows, so z-scores of a present component reach about 4, and z_i·z_j about 16 multiplied every θ. The first prior predictive run put the median best design at 35 times the baseline. With range scaling, an interaction acts only where both components are present, and each pair's effect is bounded near e^θ.
+- **Adapted criteria (Section 6.4 is written for yields in %).** Over BB **inputs** only, from the literature:
+  1. the median over draws of (best design ÷ baseline) lies in [2, 20]. Burger et al. found six times the baseline after a 688-experiment search (PDF p. 4), and the best design in the space may exceed what the search found;
+  2. at most 5% of designs exceed 30 times the baseline;
+  3. at most 60% of designs fall below the detection limit ℓ.
+  These criteria were written after the first run exposed the scaling flaw, and they are anchored in the paper's statements, not in BB outcomes.
+
+*Claude Code; PI to review.*

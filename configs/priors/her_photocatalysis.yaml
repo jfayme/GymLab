@@ -1,0 +1,55 @@
+# Starting priors for the formulation world (EXECUTION_PLAN.md, Section 8.3 and Appendix A;
+# template T6). Each prior has a one-line reason. No H2 outcome of BB or SC informs any prior:
+# centres come from the literature or from the design's inputs (amounts dispensed) only.
+# Checked by the prior predictive before any fit (P2.3).
+chemistry: her_photocatalysis
+time_h: 1.0   # 60 min photolysis (Burger et al. 2020, Extended Data Fig. 6 legend, PDF p. 13)
+
+scale:
+  # H2 (umol in 60 min) of the baseline formulation, 5 mg P10 with L-cysteine only:
+  # 3.36 +/- 0.30 umol (Burger et al. 2020, PDF p. 3), a literature value (data card, "Notes for
+  # Phase 2"). Appendix A centres the scale on the median BB target instead; that would put
+  # validation outcomes into a prior (CLAUDE.md), so the published baseline is used (D-041).
+  baseline_umol: {log_mu: 1.212, log_sd: 1.0, reason: "ln 3.36; wide, a factor e either way"}
+  sc_offset: {mu: 0.0, sd: 1.0, reason: "SC batch: own log offset on the scale (Section 8.3)"}
+
+acid_base:   # pKa at 25 C; Normal(table value, sd); docs/notes_phase2_acid_base.md
+  cysteine:
+    charge_protonated: 1
+    pka:
+      - {mu: 1.96, sd: 0.3, reason: "carboxyl; 25 C amino-acid table (PMC9523718, Table 1); 1.71 elsewhere"}
+      - {mu: 8.18, sd: 0.4, reason: "thiol; 8.33 elsewhere; micro-constants coupled with the ammonium"}
+      - {mu: 10.28, sd: 0.4, reason: "ammonium; 10.78 elsewhere"}
+  silicate:
+    charge_protonated: 0
+    per_formula_unit: 2   # Na2Si2O5: 2 Si and 2 Na per formula unit
+    pka:
+      - {mu: 9.84, sd: 0.3, reason: "orthosilicic acid, 25 C; 9.8-9.93 across sources"}
+      - {mu: 12.5, sd: 0.7, reason: "13.2 (calculated) and 11.83 disagree; centred between, wide"}
+  pkw: 14.0
+
+donor:
+  # Active donor: the thiolate fraction of cysteine at the solved pH (speciation operator),
+  # taken as the macroscopic fraction past the second deprotonation (D-042).
+  saturation_M: {log_mu: -1.243, log_sd: 1.0, reason: "Appendix A: ln(median cysteine amount) = ln 0.2885 M over BB inputs"}
+  # log sd was 1.0; the first prior predictive (D-043) had 6.2% of designs above 30x the baseline,
+  # driven by draws with omega < 0.04 (a 25-fold NaOH gain against the paper's 6-fold best)
+  protonated_activity: {log_mu: -1.609, log_sd: 0.7, reason: "omega: the neutral thiol donates too, less well (ln 0.2); thiolate alone would give ~2,000x the baseline at high pH, against the paper's ~6x (D-042)"}
+
+light:
+  # Absorbance of P10 per g/L over the vial's path; unknown, so wide and flagged (Section 8.3).
+  # The dyes' inner filter is a dial (R11) and off in the base world.
+  p10_absorbance_per_gL: {log_mu: 0.693, log_sd: 1.0, reason: "A about 2 at 1 g/L: mostly absorbed at the baseline; flagged, no measured value"}
+
+pairwise:
+  # Sparse interactions on ln(rate) over standardised amounts: regularised horseshoe,
+  # p0 = 2 expected active pairs of 45 (Appendix A).
+  p0: 2
+  slab_scale: 1.0
+  slab_df: 4
+
+noise:
+  # Proportional noise plus a floor. Baseline replicates: CV 0.30/3.36 = 9% (literature).
+  sigma_abs_lognormal: {log_mu: -2.303, log_sd: 0.7, reason: "floor about 0.1 umol"}
+  sigma_rel_lognormal: {log_mu: -2.408, log_sd: 0.5, reason: "about 9%, the published baseline CV"}
+  lod: 0.1   # umol; GC detection limit not stated; flagged
