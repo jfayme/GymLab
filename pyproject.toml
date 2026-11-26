@@ -86,7 +86,7 @@ ignore_missing_imports = true
 # ASE and parts of pytensor ship without type hints; the modules that drive them may call
 # their untyped API.
 [[tool.mypy.overrides]]
-module = ["gymlab.descriptors.mlip", "gymlab.descriptors.conformer", "gymlab.calibrate.model"]
+module = ["gymlab.descriptors.mlip", "gymlab.descriptors.conformer", "gymlab.calibrate.model", "gymlab.calibrate.formulation_model"]
 disallow_untyped_calls = false
 
 [tool.pytest.ini_options]
