@@ -176,7 +176,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <p><b>Validation version 1 passes M1–M8 at 50 calibration points.</b> The run was stopped at 66 of 100 subsamples to free the laptop. All 60 subsamples with 50 points, the ones the pass levels use, were complete, and with your agreement they were read. Over 48 accepted fits: rank agreement ρ = 0.73, top-5% recall 0.41 (only just above 0.40), predicted best in the measured top 5% in 81% of subsamples, interval coverage 0.91, dead-zone AUC 0.90. The model beats both black-box GPs on 4 of 5 metrics. Full report: <code>reports/phase1_validation.md</code>.</p>
   <p>Caveats (D-044): 12 of 60 fits failed their diagnostics and are excluded. Those subsamples are easier for the GPs, so the exclusion does not flatter the model. Structure selection fell back to the base model in 27 of 52 subsamples, because the base model's cross-validation fits failed their checks. Where the comparison did run, no candidate came close to the threshold.</p>
 </div>
-<p>245 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
+<p>246 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
 </section>
 
 <section id="pipeline">
@@ -846,12 +846,25 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <p><code>uv run python -m gymlab.validate.queue_v2</code></p>
 <ol>
   <li><b>SBC of version 2</b>: 100 simulations, about 1–1.5 h, written to <code>reports/phase1_sbc_v2.md</code>.</li>
-  <li><b>SBC gate.</b> The queue stops unless at least 85 of 100 fits are accepted and no parameter's ranks fail among them (version 1's second SBC: 93, none). If it stops, validation is not started, and the failure protocol applies.</li>
+  <li><b>SBC gate.</b> The queue stops unless at least 85 of 100 fits are accepted and no parameter's ranks fail among them, at a family-wise 1% (version 1's second SBC: 93, none). If it stops, validation is not started, and the failure protocol applies.</li>
   <li><b>Selection recovery (new):</b> 12 simulated worlds with a planted clear cliff and the same 12 without, through the full selection, about 1.5–2 h. It answers what the gate study could not without fits: does the elpd rule <i>keep</i> a real gate at 50 points, and keep none when there is none? It does not gate the validation, but it tells us how to read version 2's gates.</li>
   <li><b>Validation version 2 at 50 points</b>, about 14 h. A row is added to the validation log, with the commit, before any score exists. The report goes to <code>reports/phase1_validation_v2.md</code>; it used to overwrite version 1's.</li>
 </ol>
 <p>About 17 hours in all, so started at midnight it should finish in the late afternoon. Every step resumes if stopped. <code>--learning-curve</code> adds 25 and 100 points (about 10–12 h more).</p>
 </div>
+<h3>Design review before the run</h3>
+<p>You asked for the queue to be assessed before it started. Six findings, all handled:</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Finding</th><th>Why it matters</th><th>What was done</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">The SBC gate tested each of about 30 parameters at 1%</td><td class="wrap-ok">A well-calibrated model would fail at least one test about one night in four (1 − 0.99³⁰ ≈ 26%) and stop the queue for nothing.</td><td class="wrap-ok">The gate is now family-wise: 1% divided by the number of parameters (Bonferroni). The report still lists the per-parameter flags.</td></tr>
+<tr><td class="wrap-ok">The gate crashed if no fit was accepted</td><td class="wrap-ok">A crash instead of a clear stop.</td><td class="wrap-ok">It now refuses cleanly, with the count.</td></tr>
+<tr><td class="wrap-ok">A simulated world with no clear cliff on offer raised an error</td><td class="wrap-ok">That would abort the whole queue before the validation.</td><td class="wrap-ok">Such a world is recorded as skipped and counted in the report.</td></tr>
+<tr><td class="wrap-ok">Selection recovery has 12 worlds per arm</td><td class="wrap-ok">A share of 6 of 12 has a 95% interval of about 25–75%: enough to tell "rarely" from "usually", no more. Planting only clear cliffs makes its power an upper bound.</td><td class="wrap-ok">The report prints Wilson intervals.</td></tr>
+<tr><td class="wrap-ok">Recovery delays the validation by about 2 hours</td><td class="wrap-ok">It is the first time the gate path meets real fits. A fault there would also break the 14-hour validation, so it is better found first.</td><td class="wrap-ok">Order kept.</td></tr>
+<tr><td class="wrap-ok">On battery the laptop sleeps after 3 minutes</td><td class="wrap-ok">A sleeping laptop stops the runs.</td><td class="wrap-ok">The queue asks Windows to stay awake while it runs; keep it on mains power.</td></tr>
+</tbody></table></div>
+<p><b>What the run does not test.</b> SBC checks version 2's base model only, not fits that include a screened gate; selection recovery covers those only in part. The validation estimate of about 14 hours could stretch to about 18 if many subsamples nominate gates.</p>
 <p>Today's changes make Shields model version 2 the model to validate. Every Shields run must now use version 2's code and configuration, and the runners refuse a version that does not match the configuration. That changes the queue. Times come from version 1's own runs on this laptop.</p>
 <div class="table-scroll"><table>
 <thead><tr><th>Run</th><th>Verdict</th><th>Why</th><th>Time</th></tr></thead>
