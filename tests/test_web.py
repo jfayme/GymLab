@@ -82,6 +82,21 @@ def test_api_episode_enforces_the_card_and_hides_the_world(client: Any) -> None:
     assert after.status_code == 400 and "finished" in after.get_json()["error"]
 
 
+def test_sparsity_dial_through_the_api_and_the_play_form(client: Any) -> None:
+    r = client.post(
+        "/api/v1/episodes", json={"config": "shields_direct_arylation", "dials": {"sparsity": 0.5}}
+    )
+    assert r.status_code == 201
+    eid = r.get_json()["episode_id"]
+    assert client.get(f"/api/v1/episodes/{eid}").get_json()["dials"] == {"sparsity": 0.5}
+    for bad in ({"sparsity": 3}, {"noise": 0.2}, "high"):
+        r = client.post("/api/v1/episodes", json={"dials": bad})
+        assert r.status_code == 400 and "dial" in r.get_json()["error"]
+    assert client.post("/play/start", data={"sparsity": "1"}).status_code == 302
+    assert client.post("/play/start", data={"sparsity": "9"}).status_code == 400
+    assert 'name="sparsity"' in client.get("/play").get_data(as_text=True)
+
+
 def test_budget_is_enforced(client: Any) -> None:
     eid = client.post("/api/v1/episodes", json={}).get_json()["episode_id"]
     for _ in range(10):

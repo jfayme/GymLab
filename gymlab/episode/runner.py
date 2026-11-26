@@ -22,6 +22,7 @@ import sqlite3
 import threading
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -52,6 +53,7 @@ class Episode:
     rounds: list[dict[str, Any]] = field(default_factory=list)
     finished: bool = False
     score: dict[str, Any] | None = None
+    dials: dict[str, float] = field(default_factory=dict)
 
     @property
     def used(self) -> int:
@@ -70,9 +72,36 @@ def config_and_pool(name: str) -> tuple[ChemistryConfig, pd.DataFrame]:
     return _CACHE[name]
 
 
+@lru_cache(maxsize=64)
+def _world(config_name: str, seed: int, dials: tuple[tuple[str, float], ...]) -> World:
+    cfg, _ = config_and_pool(config_name)
+    return prior_world(cfg, seed, dials=dict(dials))
+
+
 def world_of(ep: Episode) -> World:
-    cfg, _ = config_and_pool(ep.config_name)
-    return prior_world(cfg, ep.seed)
+    """The episode's hidden world (cached: a dialled world costs a bisection to build)."""
+    return _world(ep.config_name, ep.seed, tuple(sorted(ep.dials.items())))
+
+
+def check_dials(dials: Any) -> dict[str, float]:
+    """Dials an episode may set (Section 9.1; implemented: sparsity, D-048)."""
+    from gymlab.worlds.dials import KNOWN
+
+    if dials in (None, {}):
+        return {}
+    if not isinstance(dials, dict) or set(dials) - set(KNOWN):
+        raise EpisodeError(f"dials must be an object with keys from {list(KNOWN)}")
+    out = {}
+    for k, v in dials.items():
+        try:
+            value = float(v)
+        except (TypeError, ValueError) as e:
+            raise EpisodeError(f"dial {k} must be a number in [0, 1]") from e
+        if not 0.0 <= value <= 1.0:
+            raise EpisodeError(f"dial {k} must be in [0, 1]")
+        if value:
+            out[k] = value
+    return out
 
 
 def public_card(ep: Episode) -> dict[str, Any]:
@@ -172,20 +201,23 @@ class Store:
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)
 
-    def create(self, config_name: str) -> Episode:
+    def create(self, config_name: str, dials: Any = None) -> Episode:
         config_and_pool(config_name)
+        checked = check_dials(dials)
         ep = Episode(
             id=secrets.token_urlsafe(12),
             config_name=config_name,
             seed=MIN_SEED + secrets.randbelow(2**62),
             created=time.time(),
+            dials=checked,
         )
         self.save(ep)
         return ep
 
     def save(self, ep: Episode) -> None:
         state = json.dumps(
-            {"rounds": ep.rounds, "finished": ep.finished, "score": ep.score}, default=_jsonable
+            {"rounds": ep.rounds, "finished": ep.finished, "score": ep.score, "dials": ep.dials},
+            default=_jsonable,
         )
         with self._lock, self._connect() as db:
             db.execute(
@@ -209,6 +241,7 @@ class Store:
             rounds=state["rounds"],
             finished=state["finished"],
             score=state["score"],
+            dials=state.get("dials", {}),
         )
 
     def count(self) -> int:
@@ -227,6 +260,7 @@ def public_record(ep: Episode) -> dict[str, Any]:
     return {
         "episode_id": ep.id,
         "config": ep.config_name,
+        "dials": ep.dials,
         "rounds": ep.rounds,
         "finished": ep.finished,
         "score": ep.score,

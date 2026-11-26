@@ -8,6 +8,12 @@ the occasional failed run. When you finish, the evaluator scores how close you c
 <form method="post" action="{{ url_for('play_start') }}" class="card start">
   <label for="config">Chemistry</label>
   <select id="config" name="config">{% for c in playable %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+  <label for="sparsity">Sparsity (share of dead reactions)</label>
+  <select id="sparsity" name="sparsity">
+    <option value="0">Off: the calibrated world</option>
+    <option value="0.5">Moderate: about half way to 90% inactive</option>
+    <option value="1">Strong: about 90% of reactions below 10% yield</option>
+  </select>
   <button class="button orange" type="submit">Start an episode</button>
   <p class="small">Every episode draws a new hidden world. Bookmark the episode page to come back to it.</p>
 </form>

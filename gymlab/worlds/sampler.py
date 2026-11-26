@@ -143,14 +143,23 @@ def make_world(
     dials: dict[str, float] | None = None,
     layers: tuple[dict[str, Any], ...] = (),
 ) -> World:
+    """A world; ``dials`` (Section 9.1) transform the parameters and are part of its identity."""
+    dials = {k: float(v) for k, v in (dials or {}).items() if float(v) != 0.0}
+    if dials:
+        from gymlab.worlds.design import candidate_pool
+        from gymlab.worlds.dials import apply_dials
+
+        params = apply_dials(params, encoder.encode(candidate_pool(config)), dials)
     return World(config=config, params=params, encoder=encoder, draw_index=draw_index,
-                 seed=seed, dials=dict(dials or {}), layers=layers)  # fmt: skip
+                 seed=seed, dials=dials, layers=layers)  # fmt: skip
 
 
-def prior_world(config: ChemistryConfig, seed: int, encoder: DesignEncoder | None = None) -> World:
+def prior_world(config: ChemistryConfig, seed: int, encoder: DesignEncoder | None = None,
+                dials: dict[str, float] | None = None) -> World:  # fmt: skip
     """A world drawn from the prior (draw index -1 marks "no posterior")."""
     enc = encoder or shields_encoder(config)
-    return make_world(config, sample_prior_params(config, enc, seed), enc, draw_index=-1, seed=seed)
+    return make_world(config, sample_prior_params(config, enc, seed), enc, draw_index=-1,
+                      seed=seed, dials=dials)  # fmt: skip
 
 
 SYNTHETIC_Z_SEED = 20261125

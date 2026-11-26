@@ -175,7 +175,11 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
     def play_start() -> Response:
         if not limiter.allow("episode", client()):
             abort(429)
-        ep = store.create(request.form.get("config", runner.PLAYABLE[0]))
+        dials = {"sparsity": request.form.get("sparsity", "0")}
+        try:
+            ep = store.create(request.form.get("config", runner.PLAYABLE[0]), dials)
+        except runner.EpisodeError:
+            abort(400)
         return redirect(url_for("episode_page", episode_id=ep.id))
 
     def load(episode_id: str) -> runner.Episode:
@@ -237,7 +241,7 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             return api_error("too many episodes from this address; try later", 429)
         body: dict[str, Any] = request.get_json(silent=True) or {}
         try:
-            ep = store.create(str(body.get("config", runner.PLAYABLE[0])))
+            ep = store.create(str(body.get("config", runner.PLAYABLE[0])), body.get("dials"))
         except runner.EpisodeError as e:
             return api_error(str(e))
         return jsonify({"episode_id": ep.id, "card": runner.public_card(ep)}), 201

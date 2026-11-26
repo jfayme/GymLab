@@ -44,7 +44,7 @@ def test_seeded_worlds_are_identical() -> None:
 
 def test_different_seeds_or_dials_give_different_worlds() -> None:
     assert _world(11).world_id != _world(12).world_id
-    assert _world(11).world_id != _world(11, dials={"noise": 0.5}).world_id
+    assert _world(11).world_id != _world(11, dials={"sparsity": 0.5}).world_id
     assert not np.array_equal(truth(_world(11), POOL), truth(_world(12), POOL))
 
 
