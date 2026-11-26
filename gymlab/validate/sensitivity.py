@@ -13,9 +13,9 @@ never enters validation claims (R3). Its posterior goes to data/processed/refere
 space-filling 00–09), with the structure each subsample selected in version ``--version``
 held fixed, and scored with the same metrics. The report lists which metric medians move by
 more than 0.05 against version ``--version`` on the same subsamples. Variants: noise priors
-halved and doubled; gate off; detection limit ℓ at 0.5% and 2% (1% is the base); the
-alternative descriptor set of the descriptor note (ligand HOMO for Vmin, solvent dielectric
-only); and template T2, which the configuration fixes to T1 (D-039).
+halved and doubled; gate off; all slopes unsigned (D-047); detection limit ℓ at 0.5% and 2%
+(1% is the base); the alternative descriptor set of the descriptor note (ligand HOMO for
+Vmin, solvent dielectric only); and template T2, which the configuration fixes to T1 (D-039).
 """
 
 from __future__ import annotations
@@ -45,8 +45,8 @@ from gymlab.validate.protocol import (
     predict,
 )
 
-VARIANTS = ("noise_half", "noise_double", "gate_off", "lod_0.5", "lod_2", "alt_descriptors",
-            "template_T2")  # fmt: skip
+VARIANTS = ("noise_half", "noise_double", "gate_off", "unsigned", "lod_0.5", "lod_2",
+            "alt_descriptors", "template_T2")  # fmt: skip
 SUBSAMPLES = [f"n50_{kind}_{i:02d}" for kind in ("random", "spacefill") for i in range(10)]
 MOVE = 0.05
 REF_OUT = ROOT / "data" / "processed" / "reference_fit"
@@ -87,6 +87,8 @@ def variant_context(name: str) -> dict[str, Any]:
             raw["noise"][k]["log_mu"] = float(raw["noise"][k]["log_mu"]) + shift
     if name.startswith("lod_"):
         raw["noise"]["lod"] = float(name.split("_")[1])
+    if name == "unsigned":  # every slope Normal(0, sd): the data alone choose its sign (D-047)
+        cfg = cfg.model_copy(update={"signs": {}})
     if name == "alt_descriptors":
         factors = dict(cfg.factors)
         factors["ligand"] = factors["ligand"].model_copy(

@@ -143,7 +143,18 @@ def fingerprint(designs: pd.DataFrame, y: np.ndarray, categorical: list[str],
         "interaction_share": interaction_share(designs, y, categorical + ordered),
         "correlation_length": correlation_length(y, g),
         "fitness_distance_corr": float(stats.spearmanr(y, dist).statistic),
+        "cliff_share": cliff_share(y, g),
     }
+
+
+CLIFF = 30.0  # yield points between neighbouring designs (D-047)
+
+
+def cliff_share(y: np.ndarray, g: Graph, jump: float = CLIFF) -> float:
+    """Share of neighbouring design pairs (one change apart) whose yields differ by at least
+    ``jump``: how often one step in the design space falls off an activity cliff."""
+    diffs = [abs(y[i] - y[j]) for i, nb in enumerate(g.neighbours) for j in nb if j > i]
+    return float(np.mean(np.asarray(diffs) >= jump)) if diffs else float("nan")
 
 
 def mechanistic_share(y_full: np.ndarray, y_mech: np.ndarray) -> float:
@@ -192,7 +203,7 @@ def m10(version: int) -> str:
             fp.update({f"{k}_noise_free": v for k, v in nf.items()})
         rows.append((name, fp))
     keys = ["local_optima", "global_basin_share", "interaction_share", "correlation_length",
-            "fitness_distance_corr", "gp_ei_effort"]  # fmt: skip
+            "fitness_distance_corr", "cliff_share", "gp_ei_effort"]  # fmt: skip
     real = dict(rows[0][1])
     wl = [fp for name, fp in rows if name != "real"]
     lines = [

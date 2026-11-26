@@ -89,6 +89,9 @@ class ModelSpec:
     activation: bool = False  # precatalyst activation (closed form, P1.12)
     deactivation_2nd: bool = False  # second-order deactivation (closed form, P1.12)
     loading_ref: float = 1.0  # mol%: k' scales with loading / loading_ref when loading varies
+    # Gates proposed by the activity-cliff screen (D-047): (descriptor, sign, targets, θ prior
+    # mean, θ prior sd). They multiply with the configuration's gate (AND logic).
+    extra_gates: tuple[tuple[str, float, tuple[str, ...], float, float], ...] = ()
 
     def pidx(self, name: str) -> int:
         return self.processes.index(name)
@@ -103,8 +106,8 @@ class ModelSpec:
         return np.asarray(out, dtype=int).reshape(-1, 2)
 
     def with_structure(self, **changes: Any) -> ModelSpec:
-        if self.family != "t1_reduced" and set(changes) - {"matching"}:
-            raise ValueError("only matching is available for the T2 ODE family")
+        if self.family != "t1_reduced" and set(changes) - {"matching", "extra_gates"}:
+            raise ValueError("only matching and gates are available for the T2 ODE family")
         return replace(self, **changes)
 
     @property
@@ -115,6 +118,7 @@ class ModelSpec:
         parts += ["template:T2"] if self.template == "T2" else []
         parts += ["activation"] if self.activation else []
         parts += ["deactivation_2nd"] if self.deactivation_2nd else []
+        parts += [f"gate:{g[0]}{'+' if g[1] > 0 else '-'}" for g in self.extra_gates]
         return " + ".join(parts) or "base"
 
 
@@ -235,11 +239,23 @@ def _log_rates(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> tuple[Any, A
     return lnk, u_cat
 
 
-def _gate(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> Any:
-    if spec.gate is None:
-        return None
-    col = spec.descriptor_names.index(spec.gate[0])
-    return pt.sigmoid(spec.gate[1] * (enc.z[:, col] - v["gate_theta"]) / v["gate_width"])
+def gate_list(spec: ModelSpec) -> list[tuple[str, float, tuple[str, ...], str]]:
+    """Every gate: (descriptor, sign, targets, parameter suffix). The configuration's gate keeps
+    the names gate_theta and gate_width; screened gates add gate_theta_1, gate_width_1, ..."""
+    out = [(spec.gate[0], spec.gate[1], spec.gate[2], "")] if spec.gate is not None else []
+    out += [(g[0], g[1], g[2], f"_{i}") for i, g in enumerate(spec.extra_gates, start=1)]
+    return out
+
+
+def _gate_factors(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> dict[str, Any]:
+    """Product of the gate activities acting on each process (AND logic)."""
+    out: dict[str, Any] = {}
+    for desc, sign, targets, sfx in gate_list(spec):
+        col = spec.descriptor_names.index(desc)
+        pi = pt.sigmoid(sign * (enc.z[:, col] - v[f"gate_theta{sfx}"]) / v[f"gate_width{sfx}"])
+        for t in targets:
+            out[t] = pi if t not in out else out[t] * pi
+    return out
 
 
 def mean_yield(spec: ModelSpec, enc: Encoded, v: dict[str, Any],
@@ -251,12 +267,11 @@ def mean_yield(spec: ModelSpec, enc: Encoded, v: dict[str, Any],
     kc = pt.exp(lnk[:, spec.pidx("cat")] + u_cat)
     side = lnk[:, spec.pidx("side")]
     ks = pt.exp(side + u_cat) if spec.residual_on_side else pt.exp(side)
-    pi = _gate(spec, enc, v)
-    if pi is not None:
-        if "cat" in spec.gate[2]:  # type: ignore[index]
-            kc = kc * pi
-        if "side" in spec.gate[2]:  # type: ignore[index]
-            ks = ks * pi
+    factors = _gate_factors(spec, enc, v)
+    if "cat" in factors:
+        kc = kc * factors["cat"]
+    if "side" in factors:
+        ks = ks * factors["side"]
     if spec.family == "t2_ode":
         return _t2_mean(spec, enc, v, lnk, kc, ks)
     t = pt.as_tensor(enc.time_h) if enc.time_h is not None else spec.t_rxn_h
@@ -348,6 +363,12 @@ def build_model(
             offset, sd = priors.gate_width
             v["gate_width"] = pm.Deterministic(
                 "gate_width", offset + pm.HalfNormal("gate_width_raw", sd)
+            )
+        for i, g in enumerate(spec.extra_gates, start=1):  # θ centred on the screen's cut
+            v[f"gate_theta_{i}"] = pm.Normal(f"gate_theta_{i}", g[3], g[4])
+            offset, sd = priors.gate_width
+            v[f"gate_width_{i}"] = pm.Deterministic(
+                f"gate_width_{i}", offset + pm.HalfNormal(f"gate_width_raw_{i}", sd)
             )
         for f in spec.residual_levels:
             v[f"tau_{f}"] = pm.HalfNormal(f"tau_{f}", priors.tau_sd)
@@ -474,6 +495,10 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
     if spec.gate is not None:
         gate = GateParams(spec.gate[0], float(draw["gate_theta"]), float(draw["gate_width"]),
                           spec.gate[1], spec.gate[2])  # fmt: skip
+    extra = tuple(
+        GateParams(g[0], float(draw[f"gate_theta_{i}"]), float(draw[f"gate_width_{i}"]), g[1], g[2])
+        for i, g in enumerate(spec.extra_gates, start=1)
+    )
     order = np.asarray(draw["order"]) if spec.has_order else np.zeros(p)
     pairs = spec.matching_pairs()
     gamma = np.zeros((p, len(pairs)))
@@ -507,6 +532,7 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
         kappa0=float(np.exp(draw["ln_kappa"])) if spec.product_inhibition else None,
         off_cycle=off,
         template=spec.template,
+        extra_gates=extra,
         ln_k_act=float(draw["alpha_act"]) if spec.activation else None,
         ln_k_dec2_c0=float(draw["alpha_dec2"]) if spec.deactivation_2nd else None,
         loading_ref=spec.loading_ref,

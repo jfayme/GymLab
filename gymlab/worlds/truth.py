@@ -50,12 +50,21 @@ def log_rate_constants(params: WorldParams, enc: Encoded) -> np.ndarray:
     return np.asarray(out)
 
 
+def gate_factors(params: WorldParams, enc: Encoded) -> dict[str, np.ndarray]:
+    """Product of the gate activities acting on each process (AND logic, D-047)."""
+    out: dict[str, np.ndarray] = {}
+    gates = ([params.gate] if params.gate is not None else []) + list(params.extra_gates)
+    for g in gates:
+        col = enc.descriptor_names.index(g.descriptor)
+        pi = np.asarray(gate(jnp.asarray(enc.z[:, col]), g.theta, g.width, g.sign))
+        for t in g.targets:
+            out[t] = pi if t not in out else out[t] * pi
+    return out
+
+
 def gate_activity(params: WorldParams, enc: Encoded) -> np.ndarray:
-    if params.gate is None:
-        return np.ones(enc.z.shape[0])
-    g = params.gate
-    col = enc.descriptor_names.index(g.descriptor)
-    return np.asarray(gate(jnp.asarray(enc.z[:, col]), g.theta, g.width, g.sign))
+    """Combined gate activity on turnover (1 where no gate acts)."""
+    return gate_factors(params, enc).get("cat", np.ones(enc.z.shape[0]))
 
 
 def true_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
@@ -64,15 +73,10 @@ def true_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
         return _t2_yield(params, enc)
     lk = log_rate_constants(params, enc)
     k = np.exp(lk)
-    pi = gate_activity(params, enc)
-    kc = k[:, params.process_index("cat")]
-    ks = k[:, params.process_index("side")]
+    factors = gate_factors(params, enc)
+    kc = k[:, params.process_index("cat")] * factors.get("cat", 1.0)
+    ks = k[:, params.process_index("side")] * factors.get("side", 1.0)
     kd = k[:, params.process_index("dec")]
-    if params.gate is not None:
-        if "cat" in params.gate.targets:
-            kc = kc * pi
-        if "side" in params.gate.targets:
-            ks = ks * pi
     t = jnp.asarray(enc.time_h) if enc.time_h is not None else params.time_h
     load: Any = 1.0
     if enc.loading_pct is not None:  # k' carries C(0): it scales with the loading
@@ -109,11 +113,8 @@ def _t2_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
     if enc.time_h is None or enc.loading_pct is None:
         raise ValueError("the T2 world needs time and catalyst loading as factors")
     k = np.exp(log_rate_constants(params, enc))
-    pi = gate_activity(params, enc)
     idx = params.process_index
-    kc = k[:, idx("cat")] * (
-        pi if params.gate is not None and "cat" in params.gate.targets else 1.0
-    )
+    kc = k[:, idx("cat")] * gate_factors(params, enc).get("cat", 1.0)
     b = params.binding
     d = len(kc)
     p = np.column_stack([kc, k[:, idx("side")], np.full(d, b["K_iA"]), np.full(d, b["K_A"]),

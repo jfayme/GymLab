@@ -112,6 +112,7 @@ Real grid: measured yields. Worlds: 16 sampled dial-0 worlds, draw 0 of each acc
 | interaction_share | 0.264 | 0.29 (0.147–0.518) | 0.104 |
 | correlation_length | 0.979 | 1.09 (0.812–1.32) | 1.25 |
 | fitness_distance_corr | -0.19 | -0.163 (-0.259–-0.0385) | -0.32 |
+| cliff_share | 0.228 | 0.243 (0.17–0.263) | 0.218 |
 | gp_ei_effort | nan | nan (nan–nan) | nan |
 
 - Mechanistic share of the worlds (ln yield explained without residual effects): median 0.24 (range 0.00–0.65).
