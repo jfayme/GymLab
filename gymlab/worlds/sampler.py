@@ -122,7 +122,9 @@ def sample_prior_params(
         level_effects=level_effects,
         pair_effects=pair_effects,
         noise=noise,
-        t_ref_c=float(np.median(num_levels["temperature"])),
+        t_ref_c=float(np.median(num_levels["temperature"]))
+        if "temperature" in num_levels
+        else 25.0,
         c_ref=float(np.median(conc)) if conc else 1.0,
         time_h=pr.t_rxn_h,
         family="t2_ode" if config.template == "T2" else "t1_reduced",

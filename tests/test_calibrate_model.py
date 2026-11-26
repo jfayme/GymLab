@@ -119,3 +119,20 @@ def test_pointwise_likelihood_sums_to_the_total() -> None:
     each = pointwise_log_likelihood(y, mu, 1.0, 0.05, 1.0).eval()
     assert each.shape == (5,)
     assert np.isclose(each.sum(), float(log_likelihood(y, mu, 1.0, 0.05, 1.0).eval()))
+
+
+def test_a_configuration_without_temperature_runs() -> None:
+    """P1.11: grids such as Perera's Suzuki or Ahneman's Buchwald-Hartwig vary no temperature.
+    The model then has no Arrhenius terms or activation energies, and model and world agree."""
+    factors = {k: v for k, v in CFG.factors.items() if k != "temperature"}
+    cfg = CFG.model_copy(update={"factors": factors})
+    enc = DesignEncoder(cfg, synthetic_z_tables(cfg, seed=4))
+    pool = enc.encode(candidate_pool(cfg))
+    spec = model_spec(cfg, enc, PRIORS)
+    assert not spec.has_temperature and np.all(pool.temperature == spec.t_ref_c)
+    with build_model(spec, PRIORS, pool, pool=pool) as m:
+        assert "energy" not in [v.name for v in m.free_RVs]
+        prior = pm.sample_prior_predictive(draws=3, random_seed=9).prior
+    for i in range(3):
+        draw = {k: prior[k].values[0, i] for k in prior.data_vars}
+        assert np.max(np.abs(draw["mu_pool"] - true_yield(world_params(spec, draw), pool))) < 1e-9

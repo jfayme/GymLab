@@ -69,7 +69,7 @@ class Encoded:
     level_index: np.ndarray  # (D, F) integer level per component factor
     component_names: tuple[str, ...]
     concentration: np.ndarray  # (D,); c_ref when the configuration has no concentration factor
-    temperature: np.ndarray  # (D,) °C
+    temperature: np.ndarray  # (D,) °C; t_ref when the configuration has no temperature factor
     time_h: np.ndarray | None = None  # (D,) when time is a factor
     loading_pct: np.ndarray | None = None  # (D,) catalyst loading, mol%, when it is a factor
 
@@ -85,6 +85,7 @@ class DesignEncoder:
     time_factor: str = "time"
     loading_factor: str = "catalyst_loading"
     c_ref: float = 0.1
+    t_ref: float = 25.0  # °C, used when the configuration has no temperature factor
 
     @property
     def descriptor_names(self) -> tuple[str, ...]:
@@ -113,7 +114,7 @@ class DesignEncoder:
             level_index=np.column_stack(idx).astype(np.int64),
             component_names=tuple(comp),
             concentration=self._column(designs, self.concentration_factor, self.c_ref),
-            temperature=designs[self.temperature_factor].to_numpy(dtype=float),
+            temperature=self._column(designs, self.temperature_factor, self.t_ref),
             time_h=self._optional(designs, self.time_factor),
             loading_pct=self._optional(designs, self.loading_factor),
         )

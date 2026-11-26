@@ -69,6 +69,7 @@ class ModelSpec:
     t_rxn_h: float
     lod: float
     has_order: bool = True
+    has_temperature: bool = True  # False: no Arrhenius terms and no activation energies
     robust: bool = False
     side_delta_sd: float | None = None  # β_side ~ Normal(β_cat, δ) when set
     beta_mask: tuple[tuple[int, int], ...] = ()  # (process, descriptor) slopes fixed at 0
@@ -137,7 +138,8 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
         residual_levels=tuple(sr.levels or []) if on and sr else (),
         residual_pairs=tuple((a, b) for a, b in (sr.pairs or [])) if on and sr else (),
         n_levels={f: len(v) for f, v in component_levels(config).items()},
-        t_ref_c=float(np.median(levels["temperature"])),
+        t_ref_c=float(np.median(levels["temperature"])) if "temperature" in levels else 25.0,
+        has_temperature="temperature" in levels,
         c_ref=float(np.median(conc)) if conc else 1.0,
         t_rxn_h=priors.t_rxn_h,
         lod=priors.noise["lod"],
@@ -198,11 +200,9 @@ def _log_rates(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> tuple[Any, A
     """ln k (D, P) without the residual, and the residual u_cat (D,)."""
     z = pt.as_tensor(enc.z)
     inv_t = pt.as_tensor(1.0 / (enc.temperature + KELVIN) - 1.0 / (spec.t_ref_c + KELVIN))
-    lnk = (
-        v["alpha"][None, :]
-        + pt.dot(z, v["beta"].T)
-        - (v["energy"][None, :] / R_KJ) * inv_t[:, None]
-    )
+    lnk = v["alpha"][None, :] + pt.dot(z, v["beta"].T)
+    if spec.has_temperature:
+        lnk = lnk - (v["energy"][None, :] / R_KJ) * inv_t[:, None]
     if spec.has_order:
         lnc = pt.as_tensor(np.log(enc.concentration / spec.c_ref))
         lnk = lnk + v["order"][None, :] * lnc[:, None]
@@ -311,10 +311,12 @@ def build_model(
             v["order"] = pm.Normal("order", orders[:, 0], orders[:, 1])
         _structure_priors(spec, priors, v, n_obs=len(y) if y is not None else 50)
         lo, hi = priors.energy_bounds
-        v["energy"] = pm.TruncatedNormal(
-            "energy", mu=np.array([priors.energy(p)[0] for p in spec.processes]),
-            sigma=np.array([priors.energy(p)[1] for p in spec.processes]), lower=lo, upper=hi,
-        )  # fmt: skip
+        v["energy"] = pt.zeros(len(spec.processes))
+        if spec.has_temperature:
+            v["energy"] = pm.TruncatedNormal(
+                "energy", mu=np.array([priors.energy(p)[0] for p in spec.processes]),
+                sigma=np.array([priors.energy(p)[1] for p in spec.processes]), lower=lo, upper=hi,
+            )  # fmt: skip
         if spec.family == "t2_ode":
             for name, (lmu, lsd) in priors.binding().items():
                 v[name] = pm.Deterministic(name, pt.exp(pm.Normal(f"ln_{name}", lmu, lsd)))
@@ -459,7 +461,7 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
             beta=jnp.asarray(draw["beta"]),
             gamma=jnp.asarray(gamma),
             order=jnp.asarray(order),
-            energy=jnp.asarray(draw["energy"]),
+            energy=jnp.asarray(draw["energy"] if spec.has_temperature else np.zeros(p)),
         ),
         pairs=pairs,
         gate=gate,

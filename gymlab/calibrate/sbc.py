@@ -51,7 +51,8 @@ def scalar_parameters(draw: dict[str, Any], spec: Any) -> dict[str, np.ndarray]:
         out[f"alpha_{p}"] = np.asarray(draw["alpha"])[..., j]
         if spec.has_order:
             out[f"order_{p}"] = np.asarray(draw["order"])[..., j]
-        out[f"E_{p}"] = np.asarray(draw["energy"])[..., j]
+        if "energy" in draw:
+            out[f"E_{p}"] = np.asarray(draw["energy"])[..., j]
         for m, ref in enumerate(spec.descriptor_names):
             if (j, m) not in masked:
                 out[f"beta_{p}[{ref}]"] = np.asarray(draw["beta"])[..., j, m]
