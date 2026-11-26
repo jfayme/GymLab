@@ -13,6 +13,17 @@ Retrieved on 25 November 2026 (P0.2). Everything lives in the git-ignored `exter
 | kraken (code) | https://github.com/the-matter-lab/kraken | `4eaad505c1343e6083032b4a3fda47e004e19734` | 2022-01-11 | MIT, © 2022 Aspuru-Guzik group | Workflow reference (xTB conformer search, DFT selection) | No (code only) |
 | Auto-VTNA | https://github.com/ddalland/Auto-VTNA | `4acdbd53bc38f33e2ba2fa8f50a7ba3fad93c88d` | 2026-03-18 | MIT text in `auto_vtna_master/LICENCE.md` (also in each versioned folder), **but the copyright line is the unfilled template "Copyright (c) [year] [copyright holders]"**; no top-level licence file | VTNA port tests (Phase 1/3); kinetic datasets (version 0.2) | No (not needed in Phase 0) |
 
+### Added on 26 November 2026 (D-047, D-049)
+
+Read-only references for the activity-cliff screen and the low-data checks. Nothing is copied to `data/raw/` and no code is imported. Unlike the P0.2 clones, these four were checked out with the default Windows line-ending setting. Their working files may therefore differ in bytes from the upstream blobs, which does not matter because no file is copied from them.
+
+| Source | URL | Commit | Commit date | Licence | Used for |
+| --- | --- | --- | --- | --- | --- |
+| Sigman threshold tool | https://github.com/SigmanGroup/threshold | `5bc6d2b` | 2021-12-06 | MIT | Split rule of the activity-cliff screen (`calibrate/threshold_screen.py`, rewritten with attribution) |
+| CopperMap | https://github.com/SigmanGroup/CopperMap | `3e3cfcb` | 2023-12-18 | MIT | Reading only. Loads pickled models (`imports/`), so it is never run |
+| Ullmann project | https://github.com/SigmanGroup/ullmann_project | `516d821` | 2023-12-16 | **None stated**: read only, nothing ported | Multi-threshold decision tree (why gates multiply, D-047) |
+| ROBERT | https://github.com/jvalegre/robert | `2426405` | 2026-11-12 | MIT | Version 2 proposals: falsification controls, top-fold extrapolation, leverage domain (D-049) |
+
 ## Files supplied by the PI
 
 | File in `external/` | SHA-256 | What it is | Notes |
