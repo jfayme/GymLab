@@ -29,13 +29,28 @@ def component_levels(config: ChemistryConfig) -> dict[str, list[str]]:
     return out
 
 
+GEOMETRIC = ("time", "catalyst_loading")  # range factors spaced geometrically
+N_RANGE_LEVELS = 5
+
+
 def numeric_levels(config: ChemistryConfig) -> dict[str, list[float]]:
+    """Discrete levels of amounts and conditions; a range is split into 5 levels
+    (geometric for time and loading, linear otherwise; docs/decisions.md, D-035)."""
     out = {}
     for name, f in config.factors.items():
-        if f.role in ("amount", "condition"):
-            if not isinstance(f.levels, list):
-                raise ValueError(f"{name}: the candidate pool needs discrete levels")
+        if f.role not in ("amount", "condition"):
+            continue
+        if isinstance(f.levels, list):
             out[name] = [float(x) for x in f.levels]
+        elif f.range is not None:
+            lo, hi = f.range
+            if name in GEOMETRIC:
+                grid = np.geomspace(lo, hi, N_RANGE_LEVELS)
+            else:
+                grid = np.linspace(lo, hi, N_RANGE_LEVELS)
+            out[name] = [float(round(x, 6)) for x in grid]
+        else:
+            raise ValueError(f"{name}: needs levels or a range")
     return out
 
 
@@ -53,8 +68,10 @@ class Encoded:
     descriptor_names: tuple[str, ...]  # "factor.descriptor"
     level_index: np.ndarray  # (D, F) integer level per component factor
     component_names: tuple[str, ...]
-    concentration: np.ndarray  # (D,)
+    concentration: np.ndarray  # (D,); c_ref when the configuration has no concentration factor
     temperature: np.ndarray  # (D,) °C
+    time_h: np.ndarray | None = None  # (D,) when time is a factor
+    loading_pct: np.ndarray | None = None  # (D,) catalyst loading, mol%, when it is a factor
 
 
 @dataclass(frozen=True)
@@ -65,6 +82,9 @@ class DesignEncoder:
     z_tables: dict[str, pd.DataFrame]
     concentration_factor: str = "concentration"
     temperature_factor: str = "temperature"
+    time_factor: str = "time"
+    loading_factor: str = "catalyst_loading"
+    c_ref: float = 0.1
 
     @property
     def descriptor_names(self) -> tuple[str, ...]:
@@ -92,9 +112,19 @@ class DesignEncoder:
             descriptor_names=self.descriptor_names,
             level_index=np.column_stack(idx).astype(np.int64),
             component_names=tuple(comp),
-            concentration=designs[self.concentration_factor].to_numpy(dtype=float),
+            concentration=self._column(designs, self.concentration_factor, self.c_ref),
             temperature=designs[self.temperature_factor].to_numpy(dtype=float),
+            time_h=self._optional(designs, self.time_factor),
+            loading_pct=self._optional(designs, self.loading_factor),
         )
+
+    def _column(self, designs: pd.DataFrame, name: str, default: float) -> np.ndarray:
+        if name in self.config.factors:
+            return designs[name].to_numpy(dtype=float)
+        return np.full(len(designs), default)
+
+    def _optional(self, designs: pd.DataFrame, name: str) -> np.ndarray | None:
+        return designs[name].to_numpy(dtype=float) if name in self.config.factors else None
 
 
 def synthetic_z_tables(config: ChemistryConfig, seed: int) -> dict[str, pd.DataFrame]:

@@ -35,9 +35,19 @@ class PriorSpec:
     def beta_sd(self) -> float:
         return float(self.raw["beta"]["sd"])
 
+    @property
+    def has_order(self) -> bool:
+        """False when the chemistry has no concentration factor (``order: none``)."""
+        return isinstance(self.raw.get("order"), dict)
+
     def order(self, process: str) -> tuple[float, float]:
         p = self.raw["order"][process]
         return float(p["mu"]), float(p["sd"])
+
+    def binding(self) -> dict[str, tuple[float, float]]:
+        """Log-normal priors of binding constants (T2): name -> (log mu, log sd)."""
+        return {k: (float(v["log_mu"]), float(v["log_sd"]))
+                for k, v in self.raw.get("binding", {}).items()}  # fmt: skip
 
     def energy(self, process: str) -> tuple[float, float]:
         p = self.raw["energy"][process]
@@ -58,23 +68,38 @@ class PriorSpec:
         g = self.raw["gate"]["width"]
         return float(g["offset"]), float(g["halfnormal_sd"])
 
+    def structure(self, option: str) -> dict[str, Any]:
+        """Priors of a structural option compared in P1.6 (``structure:`` in the priors file)."""
+        try:
+            return dict(self.raw["structure"][option])
+        except KeyError as e:
+            chem = self.raw.get("chemistry")
+            raise KeyError(f"{chem}: no prior for structure option {option!r}") from e
+
     @property
     def tau_sd(self) -> float:
         return float(self.raw["random_effects"]["tau_halfnormal_sd"])
 
     @property
     def noise(self) -> dict[str, float]:
+        """lod, and for each of sigma_abs and sigma_rel either a HalfNormal sd
+        (``<name>_halfnormal_sd``) or log-normal parameters (``<name>_log_mu``, ``_log_sd``)."""
         n = self.raw["noise"]
-        return {
-            k: float(n[k]) for k in ("sigma_abs_halfnormal_sd", "sigma_rel_halfnormal_sd", "lod")
-        }
+        out = {"lod": float(n["lod"])}
+        for name in ("sigma_abs", "sigma_rel"):
+            if f"{name}_lognormal" in n:
+                out[f"{name}_log_mu"] = float(n[f"{name}_lognormal"]["log_mu"])
+                out[f"{name}_log_sd"] = float(n[f"{name}_lognormal"]["log_sd"])
+            else:
+                out[f"{name}_halfnormal_sd"] = float(n[f"{name}_halfnormal_sd"])
+        return out
 
 
 def load_priors(chemistry: str, directory: Path = PRIORS) -> PriorSpec:
     raw = read_yaml(directory / f"{chemistry}.yaml")
     if raw.get("chemistry") != chemistry:
         raise ValueError(f"priors file is for {raw.get('chemistry')!r}, not {chemistry!r}")
-    for section in ("alpha", "beta", "order", "energy", "gate", "random_effects", "noise"):
+    for section in ("alpha", "beta", "energy", "gate", "random_effects", "noise"):
         if section not in raw:
             raise ValueError(f"priors for {chemistry}: missing section {section!r}")
     return PriorSpec(raw)

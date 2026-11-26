@@ -1,0 +1,58 @@
+# Priors for the toy configuration (EXECUTION_PLAN.md, Section 8.5): synthetic T2 coupling with
+# catalyst activation and second-order deactivation, time and loading as factors. A0 = 0.2 M,
+# B = 1.5 equiv (configs/chemistry/toy_two_substrate.yaml). T_ref = mid design temperature.
+# These are design choices for the generality test, not chemistry claims (D-013).
+chemistry: toy_two_substrate
+t_rxn_h: 24.0   # not used by the T2 model (time is a factor); kept for the shared schema
+
+alpha:   # ln k at the design centre (k_cat: TOF in 1/h; k_dec, k_act in 1/h; k_dec2 in 1/(M h))
+  # alpha_cat was 0.69 (TOF 2 /h); the prior predictive failed the span requirement (99th
+  # percentile 88%, 300 draws), so it was raised (D-036). Synthetic, so no data were involved.
+  cat:  {mu: 2.2, sd: 1.5, reason: "TOF about 9 /h at the design centre: most runs at 2 mol% and 52 C finish within a day"}
+  side: {relative_to: cat, offset: -1.5, sd: 1.5, reason: "side reaction slower than turnover a priori"}
+  dec:  {mu: -3.87, sd: 1.5, reason: "first-order catalyst lifetime comparable to 24 h"}
+  act:  {mu: 0.0, sd: 1.0, reason: "precatalyst activated within about an hour (induction <= 30% of time, Section 9.2)"}
+  dec2: {mu: 1.6, sd: 1.5, reason: "second-order death comparable to first order at ~4 mM active catalyst (k_dec / C)"}
+
+beta:
+  sd: 0.75
+  side_delta_sd: 0.375
+  # Activation and deactivation are properties of the catalyst: their slopes on the additive
+  # descriptor are fixed at zero (as Shields restricts deactivation to ligand descriptors, D-036).
+  process_descriptors:
+    dec: [catalyst.vbur_min, catalyst.vmin]
+    dec2: [catalyst.vbur_min, catalyst.vmin]
+    act: [catalyst.vbur_min, catalyst.vmin]
+  reason: "as Shields: modest effects per IQR; selectivity shifts by about half as much as activity (D-034)"
+
+order: none   # no concentration factor: concentration enters only through the rate law
+
+energy:  # kJ/mol, truncated to [30, 180]
+  cat:  {mu: 80.0, sd: 20.0, reason: "typical turnover barrier"}
+  side: {mu: 90.0, sd: 25.0, reason: "side reactions usually have higher barriers"}
+  dec:  {mu: 100.0, sd: 30.0, reason: "decomposition accelerates strongly with temperature"}
+  act:  {mu: 70.0, sd: 20.0, reason: "activation is usually faster and less temperature-sensitive"}
+  dec2: {mu: 90.0, sd: 25.0, reason: "bimolecular death, between turnover and decomposition"}
+  bounds: [30.0, 180.0]
+
+binding:  # M; log-normal
+  K_iA: {log_mu: -3.0, log_sd: 1.0, reason: "dissociation of A from the catalyst near 50 mM"}
+  K_A:  {log_mu: -2.3, log_sd: 1.0, reason: "Michaelis constant of A near 0.1 M, comparable to A0"}
+  K_B:  {log_mu: -2.3, log_sd: 1.0, reason: "Michaelis constant of B near 0.1 M, comparable to B0"}
+
+gate:
+  theta: {mu: 0.0, sd: 1.0, reason: "threshold on the standardised steric descriptor"}
+  width: {offset: 0.1, halfnormal_sd: 0.3, reason: "switch width from abrupt to gradual; floor 0.1 as Shields (D-036)"}
+
+random_effects:
+  tau_halfnormal_sd: 0.5
+  reason: "per-level effects on ln k_cat"
+
+noise:
+  # Log-normal, not Appendix A's HalfNormal(3) and HalfNormal(0.1): an analytical method with
+  # zero error is impossible, and mass near zero made a funnel that caused NUTS divergences in
+  # 69 of 100 SBC fits (D-036). Centred on 1.5% absolute and 5% relative, a factor 2 either way.
+  sigma_abs_lognormal: {log_mu: 0.405, log_sd: 0.7}
+  sigma_rel_lognormal: {log_mu: -3.0, log_sd: 0.7}
+  lod: 1.0
+  reason: "as Shields"

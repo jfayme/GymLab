@@ -115,3 +115,58 @@ The rule stands for everything else: the HypBO emulator and the Burés–Larrosa
 - **Data:** the change was judged by the prior predictive alone. No calibration or validation data were used, and the real data's share of high yields (seen in the P0.6 audit) was not targeted.
 
 *Claude Code; PI to review.*
+
+**D-035. The toy configuration's T2 model (P1.4–P1.5).**
+- **Range factors become five levels.** The toy configuration gives catalyst loading, time and temperature as ranges, but the candidate pool needs discrete levels. Each range is split into five levels: geometric for time (0.5–24 h) and loading (0.5–5 mol%), whose effects are multiplicative, and linear for temperature. The pool has 6 × 5 × 5³ = 3,750 designs.
+- **Concentration is optional.** A configuration without a concentration factor runs at c_ref, and the priors file says `order: none`, so the model has no order terms.
+- **The T2 cycle uses the explicit Tsit5 solver, not Kvaerno5.** Section 5.5 fixes Kvaerno5 for the engine. Inside NUTS, every leapfrog step needs a gradient of the ODE solve over all calibration rows. The T2 cycle with activation and deactivation is not stiff over the prior range. Tsit5 agrees with Kvaerno5 to about 4e-8 M (`tests/test_kinetics.py`), and its gradient is about 12 times cheaper (13 ms against 545 ms per gradient for 50 rows). The world's truth and the PyMC model call the same JAX function (`kinetics.modules.t2_yield`), so they cannot drift apart. Kvaerno5 stays the engine default, and every compiled network uses it.
+- **The toy's descriptors are seeded synthetic standard-normal values** (seed 20261125), because the toy has no catalogue entries. They are labelled synthetic.
+
+*Claude Code.*
+
+**D-036. NUTS fit acceptance in the SBC (P1.5): four changes to the priors and the sampler.** The first Shields SBC, with Appendix A's priors and target_accept 0.9, accepted only 29 of 100 fits: 69 had divergences, 8 had R̂ > 1.01 and 20 had ESS < 400 (median fit time 134 s). Rejected fits cannot be used, so the SBC was rerun after these changes. The first run's results are archived as `data/processed/sbc/shields_direct_arylation_ncal50_v1_appendixA.jsonl`, not deleted.
+1. **The noise scales are log-normal, not half-normal.** Appendix A has σ_abs ~ HalfNormal(3) and σ_rel ~ HalfNormal(0.1). Their mass near zero makes a funnel with the near-zero yields, and the divergences were concentrated there. An analytical method with zero error is not physical. The new priors are σ_abs ~ LogNormal(ln 1.5, 0.7) and σ_rel ~ LogNormal(ln 0.05, 0.7): centred on 1.5% absolute and 5% relative, within a factor of two either way at one standard deviation.
+2. **The gate width floor is 0.1 IQR, not 0.05.** A switch narrower than 0.1 IQR is implausible under Section 9.2. A very sharp logistic gate also has gradients that vanish everywhere except at the threshold.
+3. **Deactivation slopes are restricted to ligand descriptors** (`process_descriptors: dec: [ligand.vbur_min, ligand.vmin]`). The base and solvent slopes on k_dec mixed badly: with yield only, deactivation is identified mainly through its interplay with turnover. Catalyst decomposition is a property of the Pd–ligand complex, so the restriction is a mechanistic choice, not a fit to data. The toy restricts its activation and deactivation slopes to the catalyst descriptors in the same way.
+4. **target_accept is 0.99**, after the plan's 0.9 and the 0.95 that Section 6.5 allows. A probe on three of the worst simulations (sims 9, 25 and 55) gave 2 and 7 divergences at 0.95 for sims 9 and 25, and none at 0.99. Sim 55 then failed only on tail ESS (266). A fit that fails only on ESS is therefore rerun once with twice the draws ("raise if effective sample size is short", Section 6.5). The record says so (`retried`).
+
+The toy turnover prior was also raised from α_cat = 0.69 to 2.2 (TOF about 9 h⁻¹ at the design centre), because its prior predictive failed the span requirement (99th percentile 88%). The toy priors are synthetic (D-013). None of these changes used calibration, validation or test data. They were judged on simulated data and the prior predictive check only. *Claude Code; PI to review.*
+
+**D-037. A failed T2 solve inside NUTS is a rejected proposal, not a crash.** The first toy SBC fit stopped with "maximum number of solver steps reached". NUTS warm-up proposes rate constants far outside the prior, such as k_dec ≈ 2 × 10⁴ h⁻¹, where the catalyst lifecycle is stiff and the explicit Tsit5 solver (D-035) runs out of its 10,000 steps.
+
+Handling:
+- With `SolverSettings(nan_on_failure=True)`, used only by `kinetics.modules.t2_yield`, such a design returns NaN. The log density is then not finite, and NumPyro treats the step as divergent and rejects it, as for any numerical failure.
+- In warm-up this is harmless. In kept draws it counts as a divergence, so the fit is rejected under Section 6.5 rather than silently accepted.
+- The world's truth uses `t2_yield_checked`, which re-solves failed designs with Kvaerno5 and raises if that also fails. A world never returns NaN.
+- The prior predictive raises on any non-finite yield.
+
+Every other solve still raises on failure. *Claude Code.*
+
+**D-038. Structural candidates in closed form, and the selection procedure (P1.6).** Section 6.5 compares modules set to `infer`, matching pairs and the template choice inside each calibration subsample. For Shields every candidate keeps a closed form, so NUTS never needs the ODE (`kinetics.reduced.structured_yield`, shared by the PyMC model and the worlds):
+- **Product inhibition** (S ≪ K_S): the rate is k′S/(1 + P/K_P), with P = f(S0 − S), because both pathways share the intermediate. With κ = f·S0/K_P, the conversion solves (1 + κ) ln s + κ(1 − s) = −τ. Newton's method from the uninhibited solution rises monotonically to the root (h is concave, h′ ≥ 1). Gradients come from one final Newton step (implicit function theorem). Prior: ln(S0/K_P) at c_ref ~ Normal(0, 1.5).
+- **Off-cycle reservoir** (base): Φ = 1 + exp(α_off + β_off·z_base)·c/c_ref divides every catalytic rate and κ, as the QSS model's Φ does. Priors: α_off ~ Normal(−1, 1.5), β_off ~ Normal(0, 0.75).
+- **Matching**: γ terms z_m·z_n on ln k′_cat for every descriptor pair across the two components (4 terms per pair), under Appendix A's regularised horseshoe. Settings: p₀ = 1, pseudo-σ = 1 on the ln k scale, slab scale 1 (the |γ| ≤ 1 plausibility bound of Section 9.2) and slab df 4.
+- **Template T2** (closed form, partner in excess b = B0/S0 = 2): 1 − s = (1 − b·q)/(1 − q) with q = e^{−(b−1)τ/b}/b. The order priors of cat and side shift by +1, because k′ then carries B0 ∝ c.
+- Tests check each closed form against the ODE (`t1_cycle_rhs`, `t2_cycle_rhs`) in the regime it assumes, and the PyMC graph against the JAX world for every structure (to 1e-8).
+- **Procedure:** every candidate is compared with the base model. If several pass, the model with all of them must also beat the best single addition, or the best single addition is kept. T2 and product inhibition exclude each other, and the larger Δelpd wins.
+
+*Claude Code.*
+
+**D-039. PSIS-LOO is unreliable at n_cal = 50; cross-validation folds are cheaper fits.**
+- **Diagnosis.** In a probe on simulated Shields data (n_cal = 50), 40% of the base model's points had Pareto k > 0.7. The model has about 100 parameters, including 48 ligand × base effects, so many points are highly influential.
+- **Integrated PSIS-LOO.** For each row that is alone in its ligand × base cell, the pair effect is integrated out of that row's likelihood over its prior (Gauss–Hermite, 24 nodes; Vehtari et al. 2016). This is exact for singletons, because the effect touches no other row. It lowered the share of bad points to 30%: still above the 10% limit.
+- **10-fold cross-validation as the plan requires.** The same seeded folds are used for every model. To keep 100 subsamples affordable, fold fits are for scoring only: 4 chains, 500 tuning and 500 kept draws, target_accept 0.99. A fold fit with any divergence or R̂ > 1.05 fails; the effective-sample-size rule is not applied to fold fits. The full-fit R̂ ≤ 1.01, required of every parameter in all 10 folds at 500 draws, would fail by chance often enough to bias selection towards the base model. A model with a failed fold, or whose full fit is rejected, is not kept. If the base model's folds fail, every candidate is rejected and the base model stays.
+- **T2 is not a per-subsample candidate.** The Shields configuration fixes T1, not `infer`. T2 is compared once, in the P1.8 sensitivity analysis (priors file `template_T2: compare: false` by default).
+- **Memory.** Each fit compiles a new JAX program, and the SBC workers grew to about 5 GB. Fits now clear JAX's caches, and pool workers are recycled after each task.
+
+*Claude Code; PI to review.*
+
+**D-040. Validation conventions not fixed by Section 7.**
+- **M2 and M3** use the full grid, as their definitions say. T is the measured top 5% of all 1,728 points with ties; T̂ and the predicted best come from posterior-mean predictions over the full grid, calibration points included.
+- **M5 and M6** use the predictive distribution of the reported value: each posterior draw's noise, then censoring. A draw below ℓ is reported as 0; one above 100 is reported as 100.
+- **M7** level means are marginal means over the full grid, measured and predicted.
+- **M8.** "Better" uses medians over subsamples. M1, M2 and M6 are better when higher. M3 is compared by the share of subsamples with the predicted best in the measured top 5%. M5 is better when the median coverage is closer to the nominal 0.90.
+- **GP baselines** are scikit-learn GPs: Matérn 5/2 ARD times a constant, plus white noise, outcomes normalised, five seeded restarts. The predictive is Normal and censored as the measurements are.
+- **Pass levels** apply to the 60 n_cal = 50 fits, random and space-filling pooled. n_cal = 25 and 100 form the learning curve.
+
+*Claude Code; PI to review.*

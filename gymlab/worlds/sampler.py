@@ -16,11 +16,11 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from gymlab.calibrate.priors import PROCESSES, PriorSpec, load_priors, truncated_normal
+from gymlab.calibrate.priors import PriorSpec, load_priors, truncated_normal
 from gymlab.config import ChemistryConfig
 from gymlab.descriptors.lookup import level_descriptors
 from gymlab.kinetics.rates import LFER
-from gymlab.worlds.design import DesignEncoder, component_levels
+from gymlab.worlds.design import DesignEncoder, component_levels, numeric_levels
 from gymlab.worlds.params import GateParams, NoiseParams, WorldParams
 from gymlab.worlds.world import World
 
@@ -40,23 +40,30 @@ def sample_prior_params(
     pr = priors or load_priors(config.chemistry)
     rng = np.random.default_rng(np.random.SeedSequence([seed, 0xA11CE]))
     refs = encoder.descriptor_names
+    processes = tuple(config.processes)
     alpha: dict[str, float] = {}
-    for p in PROCESSES:
+    for p in processes:
         spec = pr.alpha(p)
         base = alpha[spec["relative_to"]] + spec["offset"] if "relative_to" in spec else spec["mu"]
         alpha[p] = float(rng.normal(base, spec["sd"]))
-    beta = np.zeros((len(PROCESSES), len(refs)))
-    for i, p in enumerate(PROCESSES):
+    beta = np.zeros((len(processes), len(refs)))
+    for i, p in enumerate(processes):
         for j, ref in enumerate(refs):
             sign = _sign_of(config, p, ref)
             draw = rng.normal(0.0, pr.beta_sd)
             beta[i, j] = abs(draw) * sign if sign is not None else draw
     side_delta = pr.raw["beta"].get("side_delta_sd")
     if side_delta is not None:  # β_side ~ Normal(β_cat, δ), as the PyMC model (D-034)
-        beta[1] = beta[0] + rng.normal(0.0, float(side_delta), size=len(refs))
-    order = np.array([rng.normal(*pr.order(p)) for p in PROCESSES])
+        side, cat_i = processes.index("side"), processes.index("cat")
+        beta[side] = beta[cat_i] + rng.normal(0.0, float(side_delta), size=len(refs))
+    for proc, keep in pr.raw["beta"].get("process_descriptors", {}).items():
+        for m, ref in enumerate(refs):
+            if ref not in keep:
+                beta[processes.index(proc), m] = 0.0
+    order = (np.array([rng.normal(*pr.order(p)) for p in processes]) if pr.has_order
+             else np.zeros(len(processes)))  # fmt: skip
     lo, hi = pr.energy_bounds
-    energy = np.array([truncated_normal(rng, *pr.energy(p), lo, hi) for p in PROCESSES])
+    energy = np.array([truncated_normal(rng, *pr.energy(p), lo, hi) for p in processes])
 
     gate = None
     thr = config.operators.get("threshold")
@@ -74,34 +81,39 @@ def sample_prior_params(
     pair_effects: dict[tuple[str, str], np.ndarray] = {}
     sr = config.operators.get("structured_residual")
     levels = component_levels(config)
-    cat = PROCESSES.index("cat")
+    cat = processes.index("cat")
     if sr is not None and sr.mode == "on":
         for f in sr.levels or []:
             tau = abs(rng.normal(0.0, pr.tau_sd))
-            eff = np.zeros((len(levels[f]), len(PROCESSES)))
+            eff = np.zeros((len(levels[f]), len(processes)))
             eff[:, cat] = rng.normal(0.0, tau, size=len(levels[f]))
             level_effects[f] = eff
         for a, b in sr.pairs or []:
             tau = abs(rng.normal(0.0, pr.tau_sd))
-            eff = np.zeros((len(levels[a]), len(levels[b]), len(PROCESSES)))
+            eff = np.zeros((len(levels[a]), len(levels[b]), len(processes)))
             eff[:, :, cat] = rng.normal(0.0, tau, size=(len(levels[a]), len(levels[b])))
             pair_effects[(a, b)] = eff
 
     n = pr.noise
-    noise = NoiseParams(
-        sigma_abs=float(abs(rng.normal(0.0, n["sigma_abs_halfnormal_sd"]))),
-        sigma_rel=float(abs(rng.normal(0.0, n["sigma_rel_halfnormal_sd"]))),
-        lod=n["lod"],
-    )
-    centre = config.factors["temperature"].levels
-    c_levels = config.factors["concentration"].levels
-    assert isinstance(centre, list) and isinstance(c_levels, list)
+
+    def scale(name: str) -> float:
+        if f"{name}_log_mu" in n:
+            return float(np.exp(rng.normal(n[f"{name}_log_mu"], n[f"{name}_log_sd"])))
+        return float(abs(rng.normal(0.0, n[f"{name}_halfnormal_sd"])))
+
+    noise = NoiseParams(sigma_abs=scale("sigma_abs"), sigma_rel=scale("sigma_rel"), lod=n["lod"])
+    binding = {
+        name: float(np.exp(rng.normal(lmu, lsd))) for name, (lmu, lsd) in pr.binding().items()
+    }
+    num_levels = numeric_levels(config)
+    conc = num_levels.get("concentration")
+    fixed = {k: v.value for k, v in config.fixed.items()}
     return WorldParams(
-        processes=PROCESSES,
+        processes=processes,
         lfer=LFER(
-            alpha=jnp.asarray([alpha[p] for p in PROCESSES]),
+            alpha=jnp.asarray([alpha[p] for p in processes]),
             beta=jnp.asarray(beta),
-            gamma=jnp.zeros((len(PROCESSES), 0)),
+            gamma=jnp.zeros((len(processes), 0)),
             order=jnp.asarray(order),
             energy=jnp.asarray(energy),
         ),
@@ -110,9 +122,13 @@ def sample_prior_params(
         level_effects=level_effects,
         pair_effects=pair_effects,
         noise=noise,
-        t_ref_c=float(np.median([float(x) for x in centre])),
-        c_ref=float(np.median([float(x) for x in c_levels])),
+        t_ref_c=float(np.median(num_levels["temperature"])),
+        c_ref=float(np.median(conc)) if conc else 1.0,
         time_h=pr.t_rxn_h,
+        family="t2_ode" if config.template == "T2" else "t1_reduced",
+        binding=binding,
+        a0_m=float(fixed.get("substrate_a_M") or 0.2),
+        b_equiv=float(fixed.get("substrate_b_equiv") or 1.5),
     )
 
 
@@ -133,3 +149,17 @@ def prior_world(config: ChemistryConfig, seed: int, encoder: DesignEncoder | Non
     """A world drawn from the prior (draw index -1 marks "no posterior")."""
     enc = encoder or shields_encoder(config)
     return make_world(config, sample_prior_params(config, enc, seed), enc, draw_index=-1, seed=seed)
+
+
+SYNTHETIC_Z_SEED = 20261125
+
+
+def default_encoder(config: ChemistryConfig) -> DesignEncoder:
+    """Catalogue descriptors when the chemistry has a levels table, else seeded synthetic ones
+    (the toy configuration has no catalogue entries; Section 8.5)."""
+    from gymlab.descriptors.catalogue import TABLES
+    from gymlab.worlds.design import synthetic_z_tables
+
+    if (TABLES / f"{config.chemistry.split('_')[0]}_levels_{config.catalogue}.csv").exists():
+        return shields_encoder(config)
+    return DesignEncoder(config, synthetic_z_tables(config, SYNTHETIC_Z_SEED))

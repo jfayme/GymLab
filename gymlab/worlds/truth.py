@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from gymlab.kinetics.rates import gate, ln_k, residual
-from gymlab.kinetics.reduced import reduced_yield
+from gymlab.kinetics.reduced import catalyst_exposure, structured_yield_jax
 from gymlab.worlds.design import Encoded
 from gymlab.worlds.params import WorldParams
 
@@ -55,6 +55,8 @@ def gate_activity(params: WorldParams, enc: Encoded) -> np.ndarray:
 
 def true_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
     """Noise-free yield (%, 0–100) at every design."""
+    if params.family == "t2_ode":
+        return _t2_yield(params, enc)
     lk = log_rate_constants(params, enc)
     k = np.exp(lk)
     pi = gate_activity(params, enc)
@@ -66,11 +68,42 @@ def true_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
             kc = kc * pi
         if "side" in params.gate.targets:
             ks = ks * pi
-    y = reduced_yield(jnp.asarray(kc), jnp.asarray(ks), jnp.asarray(kd), 1.0, 1.0,
-                      params.time_h)  # fmt: skip
+    c_rel = enc.concentration / params.c_ref
+    kappa0 = None if params.kappa0 is None else jnp.asarray(params.kappa0 * c_rel)
+    phi = None
+    if params.off_cycle is not None:
+        comp, a_off, b_off = params.off_cycle
+        cols = [m for m, ref in enumerate(enc.descriptor_names) if ref.split(".")[0] == comp]
+        phi = jnp.asarray(1.0 + np.exp(a_off + enc.z[:, cols] @ np.asarray(b_off)) * c_rel)
+    lam = catalyst_exposure(jnp.asarray(kd), params.time_h)
+    y = structured_yield_jax(jnp.asarray(kc), jnp.asarray(ks), lam, kappa0=kappa0, phi=phi,
+                             template=params.template, b_equiv=params.b_equiv)  # fmt: skip
     return 100.0 * np.asarray(y)
 
 
 def truth(world: World, designs: pd.DataFrame) -> np.ndarray:
     """The world's noise-free yields at ``designs`` (evaluator, viewer and audit only)."""
     return true_yield(world.params, world.encoder.encode(designs))
+
+
+def _t2_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
+    """T2 cycle with activation and deactivation, solved as an ODE (modules.t2_yield)."""
+    from gymlab.kinetics.modules import t2_yield_checked
+
+    if enc.time_h is None or enc.loading_pct is None:
+        raise ValueError("the T2 world needs time and catalyst loading as factors")
+    k = np.exp(log_rate_constants(params, enc))
+    pi = gate_activity(params, enc)
+    idx = params.process_index
+    kc = k[:, idx("cat")] * (
+        pi if params.gate is not None and "cat" in params.gate.targets else 1.0
+    )
+    b = params.binding
+    d = len(kc)
+    p = np.column_stack([kc, k[:, idx("side")], np.full(d, b["K_iA"]), np.full(d, b["K_A"]),
+                         np.full(d, b["K_B"]), k[:, idx("dec")], k[:, idx("dec2")],
+                         k[:, idx("act")]])  # fmt: skip
+    c0 = params.a0_m * enc.loading_pct / 100.0
+    y = t2_yield_checked(jnp.asarray(p), params.a0_m, params.a0_m * params.b_equiv,
+                         jnp.asarray(c0), jnp.asarray(enc.time_h))  # fmt: skip
+    return 100.0 * np.asarray(y)

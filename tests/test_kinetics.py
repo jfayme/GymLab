@@ -16,7 +16,7 @@ from gymlab.kinetics.network import (
     load_network,
 )
 from gymlab.kinetics.reduced import reduced_yield
-from gymlab.kinetics.solve import make_solver, solve_network
+from gymlab.kinetics.solve import SolverSettings, make_solver, solve_network
 from gymlab.kinetics.templates import (
     dimer_free_catalyst,
     t1_network,
@@ -223,3 +223,82 @@ def test_true_loading_optimum(values: dict[str, float]) -> None:
 def test_dimer_closed_form_satisfies_mass_balance(c_tot: float, k_d: float) -> None:
     c = float(dimer_free_catalyst(c_tot, k_d))
     assert abs(c + 2 * c * c / k_d - c_tot) < 1e-10
+
+
+def test_t2_yield_explicit_solver_matches_stiff_reference() -> None:
+    """D-035: the shared T2 yield (Tsit5) against Kvaerno5, over prior-like parameters."""
+
+    rng = np.random.default_rng(0)
+    d = 40
+    p = np.column_stack([np.exp(rng.normal(mu, sd, d)) for mu, sd in
+                         [(0.7, 1.5), (-0.8, 1.5), (-3, 1), (-2.3, 1), (-2.3, 1), (-3.9, 1.5),
+                          (1.6, 1.5), (0, 1)]])  # fmt: skip
+    c0 = 0.2 * np.exp(rng.uniform(np.log(0.005), np.log(0.05), d))
+    t = np.exp(rng.uniform(np.log(0.5), np.log(24), d))
+    fast = np.asarray(modules.t2_yield(jnp.asarray(p), 0.2, 0.3, jnp.asarray(c0), jnp.asarray(t)))
+    y0 = jnp.stack([jnp.full(d, 0.2), jnp.full(d, 0.3), jnp.zeros(d), jnp.zeros(d),
+                    jnp.asarray(c0), jnp.zeros(d), jnp.zeros(d)], axis=1)  # fmt: skip
+    stiff = make_solver(modules.t2_cycle_rhs, c_ref=0.2, settings=SolverSettings(method="kvaerno5"))
+    ref = np.asarray(stiff(y0, jnp.asarray(p), jnp.asarray(t)))[:, -1, 2] / 0.2
+    assert np.max(np.abs(fast - ref)) < 1e-6
+
+
+def test_t2_failed_solve_is_nan_for_nuts_and_resolved_for_truth() -> None:
+    """D-037: a stiff design far outside the prior exhausts Tsit5's step limit. The NUTS path
+    returns NaN (a rejected proposal); the truth path re-solves it with Kvaerno5."""
+    p = np.array(
+        [
+            [np.exp(2.0), 0.1, 0.05, 0.1, 0.1, 0.02, 0.0, 1.0],  # ordinary
+            [np.exp(2.0), 0.1, 0.05, 0.1, 0.1, np.exp(10.0), 0.0, 1.0],
+        ]
+    )  # k_dec ~ 2e4 /h
+    c0, t = jnp.asarray([0.004, 0.004]), jnp.asarray([24.0, 24.0])
+    fast = np.asarray(modules.t2_yield(jnp.asarray(p), 0.2, 0.3, c0, t))
+    assert np.isfinite(fast[0]) and np.isnan(fast[1])
+    checked = modules.t2_yield_checked(jnp.asarray(p), 0.2, 0.3, c0, t)
+    assert checked[0] == fast[0]
+    assert np.isfinite(checked[1]) and 0.0 <= checked[1] <= 1.0 + 1e-9
+
+
+def test_structured_closed_forms_match_the_ode() -> None:
+    """D-038: product inhibition and the off-cycle reservoir (T1 QSS model) and the T2 template
+    (ordered two-substrate model), in the regime the closed forms assume (S << K)."""
+    from gymlab.kinetics.reduced import catalyst_exposure, structured_yield_jax
+
+    s0, c0, k_s, t = 1e-4, 1e-5, 1.0, 24.0
+    cases = [  # (k_cat, k_side, k_dec, inv_K_P, B_off, inv_K_off)
+        (2e3, 2e2, 0.05, 0.0, 0.0, 0.0),
+        (2e3, 2e2, 0.05, 3e4, 0.0, 0.0),  # S0/K_P = 3
+        (5e3, 1e2, 0.10, 1e4, 0.3, 5.0),  # with an off-cycle reservoir, Phi = 2.5
+        (8e2, 4e2, 0.01, 1e5, 0.1, 2.0),  # strong inhibition, slow turnover
+    ]
+    p = np.stack([modules.param_vector({"k_cat": a, "k_side": b, "K_S": k_s, "k_dec": d,
+                                        "inv_K_P": ip, "B_off": bo, "inv_K_off": io})
+                  for a, b, d, ip, bo, io in cases])  # fmt: skip
+    y0 = np.stack([modules.initial_state(s0, c0) for _ in cases])
+    solver = make_solver(modules.t1_cycle_rhs, c_ref=s0)
+    ode = (
+        np.asarray(solver(jnp.asarray(y0), jnp.asarray(p), jnp.full(len(cases), t)))[:, -1, 1] / s0
+    )
+    kc = jnp.asarray([a * c0 / k_s for a, *_ in cases])
+    ks = jnp.asarray([b * c0 / k_s for _, b, *_ in cases])
+    lam = catalyst_exposure(jnp.asarray([d for *_, d, _, _, _ in cases]), t)
+    kappa0 = jnp.asarray([s0 * ip for *_, ip, _, _ in cases])
+    phi = jnp.asarray([1.0 + bo * io for *_, bo, io in cases])
+    closed = np.asarray(structured_yield_jax(kc, ks, lam, kappa0=kappa0, phi=phi))
+    assert np.max(np.abs(closed - ode)) < 2e-4, (closed, ode)
+    assert closed[1] < closed[0]  # inhibition lowers the yield
+
+    # T2: rate = k_cat C A B / (K_iA K_B) when A, B << K_A, K_B and K_iA K_B >> K_B A
+    a0, b_eq, kia, ka, kb = 1e-4, 2.0, 10.0, 10.0, 10.0
+    p2 = np.stack([modules.t2_param_vector({"k_cat": kc_, "k_side": 0.1 * kc_, "K_iA": kia,
+                                            "K_A": ka, "K_B": kb, "k_dec": 0.05})
+                   for kc_ in (5e4, 2e5, 1e6)])  # fmt: skip
+    y02 = np.stack([modules.t2_initial_state(a0, b_eq * a0, c0, precatalyst=False)] * 3)
+    s2 = make_solver(modules.t2_cycle_rhs, c_ref=a0, settings=SolverSettings(method="kvaerno5"))
+    ode2 = np.asarray(s2(jnp.asarray(y02), jnp.asarray(p2), jnp.full(3, t)))[:, -1, 2] / a0
+    k1 = p2[:, 0] * c0 * b_eq * a0 / (kia * kb)
+    closed2 = np.asarray(structured_yield_jax(jnp.asarray(k1), jnp.asarray(0.1 * k1),
+                                              catalyst_exposure(jnp.full(3, 0.05), t),
+                                              template="T2", b_equiv=b_eq))  # fmt: skip
+    assert np.max(np.abs(closed2 - ode2)) < 2e-3, (closed2, ode2)

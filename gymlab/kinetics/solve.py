@@ -37,6 +37,10 @@ class SolverSettings:
     max_steps: int = MAX_STEPS
     newton_rtol: float = 1e-8
     newton_atol: float = 1e-12
+    method: str = "kvaerno5"  # or "tsit5" (explicit) for non-stiff models inside NUTS (D-035)
+    # A solve that fails (step limit) raises by default. With nan_on_failure it returns NaN
+    # instead, so that NUTS rejects the proposal rather than crashing (D-037).
+    nan_on_failure: bool = False
 
 
 RHS = Callable[[Any, Any], Any]  # (c, params) -> dc/dt
@@ -51,7 +55,10 @@ def _solve_scaled(
         return t_end * rhs(c_ref * y, args) / c_ref
 
     ts = jnp.linspace(0.0, 1.0, n_out) if n_out > 1 else jnp.array([1.0])
-    solver = diffrax.Kvaerno5(root_finder=optx.Newton(rtol=s.newton_rtol, atol=s.newton_atol))
+    if s.method == "tsit5":
+        solver: Any = diffrax.Tsit5()
+    else:
+        solver = diffrax.Kvaerno5(root_finder=optx.Newton(rtol=s.newton_rtol, atol=s.newton_atol))
     sol = diffrax.diffeqsolve(
         diffrax.ODETerm(f),
         solver,
@@ -63,7 +70,10 @@ def _solve_scaled(
         saveat=diffrax.SaveAt(ts=ts),
         stepsize_controller=diffrax.PIDController(rtol=s.rtol, atol=s.atol),
         max_steps=s.max_steps,
+        throw=not s.nan_on_failure,
     )
+    if s.nan_on_failure:
+        return jnp.where(sol.result == diffrax.RESULTS.successful, c_ref * sol.ys, jnp.nan)
     return c_ref * sol.ys
 
 

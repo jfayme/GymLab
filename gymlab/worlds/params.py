@@ -46,6 +46,16 @@ class WorldParams:
     t_ref_c: float = 105.0
     c_ref: float = 0.1
     time_h: float = 24.0
+    # Model family: "t1_reduced" (closed form, Section 5.4) or "t2_ode" (T2 cycle with
+    # activation and deactivation modules, solved as an ODE; the toy configuration).
+    family: str = "t1_reduced"
+    binding: dict[str, float] = field(default_factory=dict)  # T2: K_iA, K_A, K_B (M)
+    a0_m: float = 0.2  # T2: initial limiting substrate (M)
+    b_equiv: float = 1.5  # T2: equivalents of the second substrate
+    # Structural options of the reduced form (P1.6; kinetics.reduced.structured_yield)
+    kappa0: float | None = None  # S0/K_P at c_ref (product inhibition), None = off
+    off_cycle: tuple[str, float, tuple[float, ...]] | None = None  # (component, α_off, β_off)
+    template: str = "T1"  # closed-form template: "T1" or "T2"
 
     def process_index(self, name: str) -> int:
         return self.processes.index(name)

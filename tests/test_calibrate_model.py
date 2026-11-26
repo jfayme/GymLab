@@ -72,8 +72,50 @@ def test_prior_predictive_summary_logic() -> None:
 
 
 def test_prior_predictive_report_is_current_and_passes() -> None:
-    text = (ROOT / "reports" / "phase1_prior_predictive.md").read_text(encoding="utf-8")
+    from gymlab.calibrate.prior_predictive import report_path
+
+    text = report_path("shields_direct_arylation").read_text(encoding="utf-8")
     assert priors_sha256() in text, (
         "priors changed: rerun python -m gymlab.calibrate.prior_predictive"
     )
     assert "**Overall: PASS.**" in text
+
+
+def test_log_ndtr_is_accurate_in_both_tails() -> None:
+    from gymlab.calibrate.model import log_ndtr
+
+    x = np.array([-40.0, -12.0, -5.01, -4.99, -1.0, 0.0, 2.0, 8.0])
+    got = log_ndtr(x).eval()
+    assert np.allclose(got, stats.norm.logcdf(x), rtol=1e-6, atol=1e-12)
+
+
+STRUCTURES = [
+    {"product_inhibition": True},
+    {"off_cycle": "base"},
+    {"matching": (("ligand", "base"), ("base", "solvent"))},
+    {"template": "T2"},
+    {"product_inhibition": True, "off_cycle": "base", "matching": (("ligand", "base"),)},
+]
+
+
+def test_pymc_and_jax_models_agree_for_every_structure() -> None:
+    """P1.6: each structural option gives the same yields in the PyMC graph and the world."""
+    base = model_spec(CFG, ENC, PRIORS)
+    for changes in STRUCTURES:
+        spec = base.with_structure(**changes)
+        with build_model(spec, PRIORS, POOL, pool=POOL):
+            prior = pm.sample_prior_predictive(draws=3, random_seed=5).prior
+        for i in range(3):
+            draw = {k: prior[k].values[0, i] for k in prior.data_vars}
+            jax_mu = true_yield(world_params(spec, draw), POOL)
+            assert np.max(np.abs(draw["mu_pool"] - jax_mu)) < 1e-8, spec.structure_label
+
+
+def test_pointwise_likelihood_sums_to_the_total() -> None:
+    from gymlab.calibrate.model import pointwise_log_likelihood
+
+    y = np.array([0.0, 3.0, 50.0, 100.0, 0.0])
+    mu = pt.as_tensor(np.array([0.5, 4.0, 48.0, 98.0, 2.0]))
+    each = pointwise_log_likelihood(y, mu, 1.0, 0.05, 1.0).eval()
+    assert each.shape == (5,)
+    assert np.isclose(each.sum(), float(log_likelihood(y, mu, 1.0, 0.05, 1.0).eval()))

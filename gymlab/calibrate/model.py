@@ -1,41 +1,63 @@
-"""The PyMC calibration model: reduced-form catalysis world (Sections 5.4, 6.1–6.4).
+"""The PyMC calibration model (Sections 5.2–5.4, 6.1–6.4).
 
-    ln k′_j = α_j + β_j · z + n_j ln(c/c_ref) − (E_j/R)(1/T − 1/T_ref) + u_j  (j: cat, side, dec)
-    u_cat   = Σ_f τ_f · e_f[level_f] + Σ_pairs τ_pq · e_pq[level_p, level_q]  (non-centred)
-    π       = σ(s · (z_g − θ_g) / w_g)                                       (steric gate)
-    μ       = 100 · k′_cat π / (k′_cat π + k′_side) · (1 − exp(−(k′_cat π + k′_side) Λ))
-    Λ       = (1 − exp(−k′_dec t)) / k′_dec
+    ln k_j = α_j + β_j · z + n_j ln(c/c_ref) − (E_j/R)(1/T − 1/T_ref) + u_j
+    u_cat  = Σ_f τ_f · e_f[level_f] + Σ_pairs τ_pq · e_pq[level_p, level_q]  (non-centred)
+    π      = σ(s · (z_g − θ_g) / w_g)                                       (steric gate)
+
+Two model families:
+
+- ``t1_reduced`` (Shields): processes cat, side, dec as pseudo-first-order k′ (h⁻¹), with
+  the closed form μ = 100 · k′_cat π / (k′_cat π + k′_side) · (1 − exp(−(k′_cat π + k′_side) Λ)),
+  Λ = (1 − exp(−k′_dec t)) / k′_dec;
+- ``t2_ode`` (toy): the T2 cycle with activation and first- and second-order deactivation,
+  solved as an ODE by ``kinetics.modules.t2_yield``, the same JAX function the worlds use,
+  wrapped for PyMC with ``pytensor.wrap_jax``.
 
 The likelihood (Section 6.2) has σ = σ_abs + σ_rel · μ. Exact zeros are left-censored at the
 detection limit ℓ: log Φ((ℓ − μ)/σ). Yields of 100 are right-censored at 99.5. Every other
 point uses a Normal density, or Student-t (ν = 4) in the robust variant.
 
-``world_params`` turns one draw into the WorldParams the worlds evaluate with the same
-equations in JAX. A test checks the two implementations agree.
+Structural options compared by ``calibrate.select`` (P1.6; D-038), all in closed form for the
+``t1_reduced`` family (``kinetics.reduced.structured_yield``, shared with the worlds):
+
+- ``matching``: γ terms z_m z_n on ln k_cat for every descriptor pair across two components,
+  under a regularised horseshoe (Appendix A);
+- ``product_inhibition``: κ0 = S0/K_P at c_ref, scaling with c;
+- ``off_cycle``: a component traps the catalyst, Φ = 1 + exp(α_off + β_off · z_comp) · c/c_ref;
+- ``template = "T2"``: second order in the reactant pair, the partner in excess.
+
+``world_params`` turns one draw into the WorldParams a World evaluates with the same
+equations in JAX. Tests check the two agree.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
 import pymc as pm
 import pytensor.tensor as pt
+from pytensor.gradient import disconnected_grad
+from pytensor.link.jax.ops import wrap_jax
 
-from gymlab.calibrate.priors import PROCESSES, PriorSpec
+from gymlab.calibrate.priors import PriorSpec
 from gymlab.config import ChemistryConfig
 from gymlab.kinetics.rates import KELVIN, LFER, R_KJ
-from gymlab.worlds.design import DesignEncoder, Encoded, component_levels
+from gymlab.kinetics.reduced import structured_yield
+from gymlab.worlds.design import DesignEncoder, Encoded, component_levels, numeric_levels
 from gymlab.worlds.params import GateParams, NoiseParams, WorldParams
 
 CENSOR_HIGH = 99.5
+BINDING = ("K_iA", "K_A", "K_B")
 
 
 @dataclass(frozen=True)
 class ModelSpec:
-    """Structure of the model: which descriptors, signs, gate, residual terms."""
+    """Structure of the model: processes, descriptors, signs, gate, residual terms."""
 
+    processes: tuple[str, ...]
+    family: str  # "t1_reduced" or "t2_ode"
     descriptor_names: tuple[str, ...]
     signs: dict[tuple[int, int], float]  # (process, descriptor) -> ±1
     gate: tuple[str, float, tuple[str, ...]] | None  # descriptor, sign, targets
@@ -46,52 +68,117 @@ class ModelSpec:
     c_ref: float
     t_rxn_h: float
     lod: float
+    has_order: bool = True
     robust: bool = False
     side_delta_sd: float | None = None  # β_side ~ Normal(β_cat, δ) when set
+    beta_mask: tuple[tuple[int, int], ...] = ()  # (process, descriptor) slopes fixed at 0
     residual_on_side: bool = False  # random effects shared by turnover and side reaction
+    a0_m: float = 0.2  # T2 only
+    b_equiv: float = 1.5  # T2 (ODE family, or the closed-form T2 template) only
+    # structural options (P1.6)
+    matching: tuple[tuple[str, str], ...] = ()  # component pairs with γ terms on ln k_cat
+    product_inhibition: bool = False
+    off_cycle: str | None = None  # component that traps the catalyst
+    template: str = "T1"  # "T1" or "T2" (closed form; t1_reduced family only)
+
+    def pidx(self, name: str) -> int:
+        return self.processes.index(name)
+
+    def descriptors_of(self, component: str) -> list[int]:
+        return [m for m, ref in enumerate(self.descriptor_names) if ref.split(".")[0] == component]
+
+    def matching_pairs(self) -> np.ndarray:
+        """(Q, 2) descriptor-index pairs of the γ terms, in a fixed order."""
+        out = [(m, n) for a, b in self.matching
+               for m in self.descriptors_of(a) for n in self.descriptors_of(b)]  # fmt: skip
+        return np.asarray(out, dtype=int).reshape(-1, 2)
+
+    def with_structure(self, **changes: Any) -> ModelSpec:
+        if self.family != "t1_reduced" and set(changes) - {"matching"}:
+            raise ValueError("only matching is available for the T2 ODE family")
+        return replace(self, **changes)
+
+    @property
+    def structure_label(self) -> str:
+        parts = [f"matching:{a}-{b}" for a, b in self.matching]
+        parts += ["product_inhibition"] if self.product_inhibition else []
+        parts += [f"off_cycle:{self.off_cycle}"] if self.off_cycle else []
+        parts += ["template:T2"] if self.template == "T2" else []
+        return " + ".join(parts) or "base"
+
+
+def _fixed(config: ChemistryConfig, key: str, default: float) -> float:
+    v = config.fixed.get(key)
+    return float(v.value) if v is not None and isinstance(v.value, int | float) else default
 
 
 def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpec,
                robust: bool = False) -> ModelSpec:  # fmt: skip
+    processes = tuple(config.processes)
     names = encoder.descriptor_names
     signs = {}
     for key, s in config.signs.items():
         proc, ref = key.split(":")
-        signs[(PROCESSES.index(proc), names.index(ref))] = 1.0 if s.sign == "+" else -1.0
+        signs[(processes.index(proc), names.index(ref))] = 1.0 if s.sign == "+" else -1.0
     thr = config.operators.get("threshold")
     gate = None
     if thr is not None and thr.mode == "on" and isinstance(thr.on, str):
         gate = (thr.on, -1.0 if thr.sign == "-" else 1.0, (thr.target or "cat",))
     sr = config.operators.get("structured_residual")
     on = sr is not None and sr.mode == "on"
-    t_levels = config.factors["temperature"].levels
-    c_levels = config.factors["concentration"].levels
-    assert isinstance(t_levels, list) and isinstance(c_levels, list)
+    levels = numeric_levels(config)
+    conc = levels.get("concentration")
     return ModelSpec(
+        processes=processes,
+        family="t2_ode" if config.template == "T2" else "t1_reduced",
         descriptor_names=names,
         signs=signs,
         gate=gate,
         residual_levels=tuple(sr.levels or []) if on and sr else (),
-        residual_pairs=tuple(tuple(p) for p in (sr.pairs or [])) if on and sr else (),  # type: ignore[misc]
+        residual_pairs=tuple((a, b) for a, b in (sr.pairs or [])) if on and sr else (),
         n_levels={f: len(v) for f, v in component_levels(config).items()},
-        t_ref_c=float(np.median([float(x) for x in t_levels])),
-        c_ref=float(np.median([float(x) for x in c_levels])),
+        t_ref_c=float(np.median(levels["temperature"])),
+        c_ref=float(np.median(conc)) if conc else 1.0,
         t_rxn_h=priors.t_rxn_h,
         lod=priors.noise["lod"],
+        has_order=priors.has_order,
         robust=robust,
         side_delta_sd=priors.raw["beta"].get("side_delta_sd"),
+        beta_mask=_beta_mask(processes, names, priors.raw["beta"].get("process_descriptors", {})),
         residual_on_side="side" in priors.raw["random_effects"].get("targets", ["cat"]),
+        a0_m=_fixed(config, "substrate_a_M", 0.2),
+        b_equiv=_fixed(config, _b_equiv_key(priors), 1.5),
     )
 
 
-def _beta(spec: ModelSpec, sd: float, side_delta_sd: float | None) -> Any:
+def _b_equiv_key(priors: PriorSpec) -> str:
+    """Fixed condition that gives B0/S0: ``substrate_b_equiv`` (toy), or the one the priors file
+    names for the closed-form T2 template (Shields: ``imidazole_equiv``)."""
+    t2 = priors.raw.get("structure", {}).get("template_T2", {})
+    return str(t2.get("b_equiv_from", "substrate_b_equiv"))
+
+
+def _beta_mask(processes: tuple[str, ...], names: tuple[str, ...],
+               allowed: dict[str, list[str]]) -> tuple[tuple[int, int], ...]:  # fmt: skip
+    """Slopes fixed at zero: for a process listed in ``process_descriptors``, every descriptor
+    not in its list."""
+    out = []
+    for proc, keep in allowed.items():
+        unknown = set(keep) - set(names)
+        if unknown:
+            raise ValueError(f"process_descriptors[{proc}]: unknown descriptors {sorted(unknown)}")
+        out += [(processes.index(proc), m) for m, ref in enumerate(names) if ref not in keep]
+    return tuple(out)
+
+
+def _beta(spec: ModelSpec, sd: float) -> Any:
     """Slopes (P, M): signed entries ±HalfNormal, the rest Normal (Appendix A).
 
     With ``side_delta_sd`` set, the side process's slopes are the turnover slopes plus a
     small deviation, β_side ~ Normal(β_cat, δ). The side reaction runs through the same
     intermediate (Section 5.1), so descriptors shift selectivity less than activity (D-034).
     """
-    p, m = len(PROCESSES), len(spec.descriptor_names)
+    p, m = len(spec.processes), len(spec.descriptor_names)
     free = pm.Normal("beta_free", 0.0, sd, shape=(p, m))
     beta = free
     if spec.signs:
@@ -99,19 +186,31 @@ def _beta(spec: ModelSpec, sd: float, side_delta_sd: float | None) -> Any:
         mag = pm.HalfNormal("beta_signed", sd, shape=len(keys))
         for i, (pi, mi) in enumerate(keys):
             beta = pt.set_subtensor(beta[pi, mi], spec.signs[(pi, mi)] * mag[i])
-    if side_delta_sd is not None:
-        delta = pm.Normal("beta_side_delta", 0.0, side_delta_sd, shape=m)
-        beta = pt.set_subtensor(beta[1], beta[0] + delta)
+    if spec.side_delta_sd is not None:
+        delta = pm.Normal("beta_side_delta", 0.0, spec.side_delta_sd, shape=m)
+        beta = pt.set_subtensor(beta[spec.pidx("side")], beta[spec.pidx("cat")] + delta)
+    for pi, mi in spec.beta_mask:
+        beta = pt.set_subtensor(beta[pi, mi], 0.0)
     return pm.Deterministic("beta", beta)
 
 
-def mean_yield(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> Any:
-    """μ (%) from model variables; written with pytensor so it runs inside the PyMC graph."""
+def _log_rates(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> tuple[Any, Any]:
+    """ln k (D, P) without the residual, and the residual u_cat (D,)."""
     z = pt.as_tensor(enc.z)
-    lnc = pt.as_tensor(np.log(enc.concentration / spec.c_ref))
     inv_t = pt.as_tensor(1.0 / (enc.temperature + KELVIN) - 1.0 / (spec.t_ref_c + KELVIN))
-    lnk = (v["alpha"][None, :] + pt.dot(z, v["beta"].T) + v["order"][None, :] * lnc[:, None]
-           - (v["energy"][None, :] / R_KJ) * inv_t[:, None])  # fmt: skip
+    lnk = (
+        v["alpha"][None, :]
+        + pt.dot(z, v["beta"].T)
+        - (v["energy"][None, :] / R_KJ) * inv_t[:, None]
+    )
+    if spec.has_order:
+        lnc = pt.as_tensor(np.log(enc.concentration / spec.c_ref))
+        lnk = lnk + v["order"][None, :] * lnc[:, None]
+    if spec.matching:
+        q = spec.matching_pairs()
+        prod = pt.as_tensor(enc.z[:, q[:, 0]] * enc.z[:, q[:, 1]])  # (D, Q)
+        cat = spec.pidx("cat")
+        lnk = pt.set_subtensor(lnk[:, cat], lnk[:, cat] + pt.dot(prod, v["gamma"]))
     u_cat = pt.zeros(enc.z.shape[0])
     for f in spec.residual_levels:
         idx = enc.level_index[:, enc.component_names.index(f)]
@@ -120,20 +219,63 @@ def mean_yield(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> Any:
         ia = enc.level_index[:, enc.component_names.index(a)]
         ib = enc.level_index[:, enc.component_names.index(b)]
         u_cat = u_cat + v[f"tau_{a}_{b}"] * v[f"re_{a}_{b}"][ia, ib]
-    kc = pt.exp(lnk[:, 0] + u_cat)
-    ks = pt.exp(lnk[:, 1] + u_cat) if spec.residual_on_side else pt.exp(lnk[:, 1])
-    kd = pt.exp(lnk[:, 2])
-    if spec.gate is not None:
-        col = spec.descriptor_names.index(spec.gate[0])
-        pi = pt.sigmoid(spec.gate[1] * (enc.z[:, col] - v["gate_theta"]) / v["gate_width"])
-        if "cat" in spec.gate[2]:
+    return lnk, u_cat
+
+
+def _gate(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> Any:
+    if spec.gate is None:
+        return None
+    col = spec.descriptor_names.index(spec.gate[0])
+    return pt.sigmoid(spec.gate[1] * (enc.z[:, col] - v["gate_theta"]) / v["gate_width"])
+
+
+def mean_yield(spec: ModelSpec, enc: Encoded, v: dict[str, Any],
+               parts: dict[str, Any] | None = None) -> Any:  # fmt: skip
+    """μ (%) from model variables, inside the PyMC graph. ``parts``, if given, receives the
+    closed form's inputs per row (k′_cat, k′_side with gate and residual, Λ, κ0, Φ), which
+    integrated LOO needs (calibrate.select)."""
+    lnk, u_cat = _log_rates(spec, enc, v)
+    kc = pt.exp(lnk[:, spec.pidx("cat")] + u_cat)
+    side = lnk[:, spec.pidx("side")]
+    ks = pt.exp(side + u_cat) if spec.residual_on_side else pt.exp(side)
+    pi = _gate(spec, enc, v)
+    if pi is not None:
+        if "cat" in spec.gate[2]:  # type: ignore[index]
             kc = kc * pi
-        if "side" in spec.gate[2]:
+        if "side" in spec.gate[2]:  # type: ignore[index]
             ks = ks * pi
-    t = spec.t_rxn_h
-    lam = -pt.expm1(-kd * t) / kd
-    total = kc + ks
-    return 100.0 * kc / total * -pt.expm1(-total * lam)
+    if spec.family == "t2_ode":
+        return _t2_mean(spec, enc, v, lnk, kc, ks)
+    kd = pt.exp(lnk[:, spec.pidx("dec")])
+    lam = -pt.expm1(-kd * spec.t_rxn_h) / kd
+    c_rel = pt.as_tensor(enc.concentration / spec.c_ref)
+    kappa0 = pt.exp(v["ln_kappa"]) * c_rel if spec.product_inhibition else None
+    phi = None
+    if spec.off_cycle is not None:
+        zc = pt.as_tensor(enc.z[:, spec.descriptors_of(spec.off_cycle)])
+        phi = 1.0 + pt.exp(v["alpha_off"] + pt.dot(zc, v["beta_off"])) * c_rel
+    if parts is not None:
+        parts.update({"kc": kc, "ks": ks, "lam": lam, "kappa0": kappa0, "phi": phi})
+    frac = structured_yield(kc, ks, lam, pt, disconnected_grad, kappa0=kappa0, phi=phi,
+                            template=spec.template, b_equiv=spec.b_equiv)  # fmt: skip
+    return 100.0 * frac
+
+
+def _t2_mean(spec: ModelSpec, enc: Encoded, v: dict[str, Any], lnk: Any, kc: Any, ks: Any) -> Any:
+    """T2 cycle: the jitted JAX ODE solve (kinetics.modules.t2_yield), wrapped for PyTensor."""
+    from gymlab.kinetics.modules import t2_yield
+
+    if enc.time_h is None or enc.loading_pct is None:
+        raise ValueError("the T2 model needs time and catalyst loading as factors")
+    a0, b0 = spec.a0_m, spec.a0_m * spec.b_equiv
+    d = enc.z.shape[0]
+    ones = pt.ones(d)
+    params = pt.stack([kc, ks, v["K_iA"] * ones, v["K_A"] * ones, v["K_B"] * ones,
+                       pt.exp(lnk[:, spec.pidx("dec")]), pt.exp(lnk[:, spec.pidx("dec2")]),
+                       pt.exp(lnk[:, spec.pidx("act")])], axis=1)  # fmt: skip
+    solve = wrap_jax(lambda p, c0, t: t2_yield(p, a0, b0, c0, t))
+    c0 = pt.as_tensor(a0 * enc.loading_pct / 100.0)
+    return 100.0 * solve(params, c0, pt.as_tensor(enc.time_h))
 
 
 def build_model(
@@ -142,25 +284,40 @@ def build_model(
     enc: Encoded,
     y: np.ndarray | None = None,
     pool: Encoded | None = None,
+    pointwise: bool = False,
+    train: np.ndarray | None = None,
 ) -> pm.Model:
     """The PyMC model. With ``y`` it holds the likelihood of the calibration rows ``enc``;
-    with ``pool`` it also records μ over those designs (prior or posterior predictive)."""
+    with ``pool`` it also records μ over those designs (prior or posterior predictive).
+
+    ``pointwise`` records each row's log-likelihood (``loglik``) for PSIS-LOO. With ``train``
+    (a boolean mask) only those rows enter the likelihood, and ``loglik`` still covers every
+    row, so held-out rows are scored by the posterior predictive (k-fold cross-validation)."""
     with pm.Model() as model:
-        a_cat = priors.alpha("cat")
-        alpha_cat = pm.Normal("alpha_cat", a_cat["mu"], a_cat["sd"])
-        a_side = priors.alpha("side")
-        alpha_side = pm.Normal("alpha_side", alpha_cat + a_side["offset"], a_side["sd"])
-        a_dec = priors.alpha("dec")
-        alpha_dec = pm.Normal("alpha_dec", a_dec["mu"], a_dec["sd"])
-        alpha = pm.Deterministic("alpha", pt.stack([alpha_cat, alpha_side, alpha_dec]))
-        beta = _beta(spec, priors.beta_sd, spec.side_delta_sd)
-        order = pm.Normal("order", np.array([priors.order(p)[0] for p in PROCESSES]),
-                          np.array([priors.order(p)[1] for p in PROCESSES]))  # fmt: skip
+        alphas: dict[str, Any] = {}
+        for proc in spec.processes:
+            ap = priors.alpha(proc)
+            mu = alphas[ap["relative_to"]] + ap["offset"] if "relative_to" in ap else ap["mu"]
+            alphas[proc] = pm.Normal(f"alpha_{proc}", mu, ap["sd"])
+        alpha = pm.Deterministic("alpha", pt.stack([alphas[p] for p in spec.processes]))
+        beta = _beta(spec, priors.beta_sd)
+        v: dict[str, Any] = {"alpha": alpha, "beta": beta}
+        if spec.has_order:
+            orders = np.array([priors.order(p) for p in spec.processes])
+            if spec.template == "T2":  # k' carries B0, which scales with c: one more order
+                shift = float(priors.structure("template_T2").get("order_shift", 1.0))
+                for proc in ("cat", "side"):
+                    orders[spec.pidx(proc), 0] += shift
+            v["order"] = pm.Normal("order", orders[:, 0], orders[:, 1])
+        _structure_priors(spec, priors, v, n_obs=len(y) if y is not None else 50)
         lo, hi = priors.energy_bounds
-        energy = pm.TruncatedNormal("energy", mu=np.array([priors.energy(p)[0] for p in PROCESSES]),
-                                    sigma=np.array([priors.energy(p)[1] for p in PROCESSES]),
-                                    lower=lo, upper=hi)  # fmt: skip
-        v: dict[str, Any] = {"alpha": alpha, "beta": beta, "order": order, "energy": energy}
+        v["energy"] = pm.TruncatedNormal(
+            "energy", mu=np.array([priors.energy(p)[0] for p in spec.processes]),
+            sigma=np.array([priors.energy(p)[1] for p in spec.processes]), lower=lo, upper=hi,
+        )  # fmt: skip
+        if spec.family == "t2_ode":
+            for name, (lmu, lsd) in priors.binding().items():
+                v[name] = pm.Deterministic(name, pt.exp(pm.Normal(f"ln_{name}", lmu, lsd)))
         if spec.gate is not None:
             v["gate_theta"] = pm.Normal("gate_theta", *priors.gate_theta)
             offset, sd = priors.gate_width
@@ -175,45 +332,102 @@ def build_model(
             v[f"re_{a}_{b}"] = pm.Normal(f"re_{a}_{b}", 0.0, 1.0,
                                          shape=(spec.n_levels[a], spec.n_levels[b]))  # fmt: skip
         n = priors.noise
-        sigma_abs = pm.HalfNormal("sigma_abs", n["sigma_abs_halfnormal_sd"])
-        sigma_rel = pm.HalfNormal("sigma_rel", n["sigma_rel_halfnormal_sd"])
+        sigma_abs, sigma_rel = (
+            pm.LogNormal(name, n[f"{name}_log_mu"], n[f"{name}_log_sd"]) if f"{name}_log_mu" in n
+            else pm.HalfNormal(name, n[f"{name}_halfnormal_sd"])
+            for name in ("sigma_abs", "sigma_rel")
+        )  # fmt: skip
         if pool is not None:
             pm.Deterministic("mu_pool", mean_yield(spec, pool, v))
         if y is not None:
-            mu = mean_yield(spec, enc, v)
+            parts: dict[str, Any] = {}
+            mu = mean_yield(spec, enc, v, parts if pointwise else None)
             pm.Deterministic("mu", mu)
-            ll = log_likelihood(np.asarray(y, float), mu, sigma_abs, sigma_rel, spec.lod,
-                                spec.robust)  # fmt: skip
-            pm.Potential("likelihood", ll)
+            for name, value in parts.items():
+                if value is not None:
+                    pm.Deterministic(f"part_{name}", value)
+            ll = pointwise_log_likelihood(np.asarray(y, float), mu, sigma_abs, sigma_rel,
+                                          spec.lod, spec.robust)  # fmt: skip
+            if pointwise or train is not None:
+                pm.Deterministic("loglik", ll)
+            kept = ll if train is None else ll[np.flatnonzero(train)]
+            pm.Potential("likelihood", pt.sum(kept))
     return model
+
+
+def _structure_priors(spec: ModelSpec, priors: PriorSpec, v: dict[str, Any], n_obs: int) -> None:
+    """Priors of the structural options that ``spec`` switches on (inside a model context)."""
+    if spec.matching:
+        hs = priors.structure("matching")
+        q = len(spec.matching_pairs())
+        p0 = float(hs.get("p0", 1))
+        # regularised horseshoe (Piironen and Vehtari 2017), non-centred; pseudo-σ = 1 on ln k
+        tau0 = p0 / max(q - p0, 1.0) / np.sqrt(n_obs)
+        tau = pm.HalfCauchy("gamma_tau", tau0)
+        lam = pm.HalfCauchy("gamma_lambda", 1.0, shape=q)
+        df, scale = float(hs.get("slab_df", 4)), float(hs.get("slab_scale", 1.0))
+        c2 = pm.InverseGamma("gamma_c2", df / 2.0, df * scale**2 / 2.0)
+        lam_t = pt.sqrt(c2 * lam**2 / (c2 + tau**2 * lam**2))
+        raw = pm.Normal("gamma_raw", 0.0, 1.0, shape=q)
+        v["gamma"] = pm.Deterministic("gamma", tau * lam_t * raw)
+    if spec.product_inhibition:
+        pi = priors.structure("product_inhibition")["ln_kappa"]
+        v["ln_kappa"] = pm.Normal("ln_kappa", float(pi["mu"]), float(pi["sd"]))
+    if spec.off_cycle is not None:
+        oc = priors.structure("off_cycle")
+        v["alpha_off"] = pm.Normal("alpha_off", float(oc["alpha"]["mu"]), float(oc["alpha"]["sd"]))
+        v["beta_off"] = pm.Normal("beta_off", 0.0, float(oc["beta_sd"]),
+                                  shape=len(spec.descriptors_of(spec.off_cycle)))  # fmt: skip
+
+
+def log_ndtr(x: Any) -> Any:
+    """log Φ(x), stable in both tails, from ops that have JAX translations (PyMC's own Normal
+    log-CDF uses erfcx, which does not without TensorFlow Probability)."""
+    x = pt.as_tensor(x)
+    # far left tail (x < -20): asymptotic series; the next term is below 1e-8 there
+    safe = pt.minimum(x, -20.0)
+    tail = (-0.5 * safe**2 - 0.5 * np.log(2 * np.pi) - pt.log(-safe)
+            + pt.log1p(-1.0 / safe**2 + 3.0 / safe**4 - 15.0 / safe**6))  # fmt: skip
+    # -20 <= x <= 0: erfc is accurate in float64; x > 0: log1p of the small upper tail
+    mid = pt.clip(x, -20.0, 0.0)
+    body = pt.log(0.5 * pt.erfc(-mid / np.sqrt(2.0)))
+    pos = pt.maximum(x, 0.0)
+    upper = pt.log1p(-0.5 * pt.erfc(pos / np.sqrt(2.0)))
+    return pt.switch(x < -20.0, tail, pt.switch(x <= 0.0, body, upper))
+
+
+def pointwise_log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: Any,
+                             lod: float, robust: bool = False) -> Any:  # fmt: skip
+    """Censored likelihood of Section 6.2, one term per row."""
+    sigma = sigma_abs + sigma_rel * mu
+    zero = np.flatnonzero(y <= 0.0)
+    top = np.flatnonzero(y >= 100.0)
+    mid = np.flatnonzero((y > 0.0) & (y < 100.0))
+    out = pt.zeros(len(y))
+    if zero.size:
+        out = pt.set_subtensor(out[zero], log_ndtr((lod - mu[zero]) / sigma[zero]))
+    if top.size:
+        out = pt.set_subtensor(out[top], log_ndtr((mu[top] - CENSOR_HIGH) / sigma[top]))
+    if mid.size:
+        dist = (pm.StudentT.dist(nu=4, mu=mu[mid], sigma=sigma[mid]) if robust
+                else pm.Normal.dist(mu[mid], sigma[mid]))  # fmt: skip
+        out = pt.set_subtensor(out[mid], pm.logp(dist, y[mid]))
+    return out
 
 
 def log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: Any, lod: float,
                    robust: bool = False) -> Any:  # fmt: skip
     """Censored likelihood of Section 6.2, summed over the rows."""
-    sigma = sigma_abs + sigma_rel * mu
-    zero = y <= 0.0
-    top = y >= 100.0
-    mid = ~(zero | top)
-    out = pt.as_tensor(0.0)
-    if zero.any():
-        out = out + pt.sum(pm.logcdf(pm.Normal.dist(mu[zero], sigma[zero]), lod))
-    if top.any():
-        out = out + pt.sum(pm.logccdf(pm.Normal.dist(mu[top], sigma[top]), CENSOR_HIGH))
-    if mid.any():
-        dist = (pm.StudentT.dist(nu=4, mu=mu[mid], sigma=sigma[mid]) if robust
-                else pm.Normal.dist(mu[mid], sigma[mid]))  # fmt: skip
-        out = out + pt.sum(pm.logp(dist, y[mid]))
-    return out
+    return pt.sum(pointwise_log_likelihood(y, mu, sigma_abs, sigma_rel, lod, robust))
 
 
 def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
     """One draw (variable name -> value) as the parameters a World evaluates."""
     import jax.numpy as jnp
 
-    p = len(PROCESSES)
+    p = len(spec.processes)
+    targets = [spec.pidx("cat")] + ([spec.pidx("side")] if spec.residual_on_side else [])
     level_effects = {}
-    targets = [0, 1] if spec.residual_on_side else [0]
     for f in spec.residual_levels:
         eff = np.zeros((spec.n_levels[f], p))
         for j in targets:
@@ -229,16 +443,25 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
     if spec.gate is not None:
         gate = GateParams(spec.gate[0], float(draw["gate_theta"]), float(draw["gate_width"]),
                           spec.gate[1], spec.gate[2])  # fmt: skip
+    order = np.asarray(draw["order"]) if spec.has_order else np.zeros(p)
+    pairs = spec.matching_pairs()
+    gamma = np.zeros((p, len(pairs)))
+    if len(pairs):
+        gamma[spec.pidx("cat")] = np.asarray(draw["gamma"])
+    off = None
+    if spec.off_cycle is not None:
+        beta_off = tuple(float(x) for x in np.atleast_1d(draw["beta_off"]))
+        off = (spec.off_cycle, float(draw["alpha_off"]), beta_off)
     return WorldParams(
-        processes=PROCESSES,
+        processes=spec.processes,
         lfer=LFER(
             alpha=jnp.asarray(draw["alpha"]),
             beta=jnp.asarray(draw["beta"]),
-            gamma=jnp.zeros((p, 0)),
-            order=jnp.asarray(draw["order"]),
+            gamma=jnp.asarray(gamma),
+            order=jnp.asarray(order),
             energy=jnp.asarray(draw["energy"]),
         ),
-        pairs=np.zeros((0, 2), dtype=int),
+        pairs=pairs,
         gate=gate,
         level_effects=level_effects,
         pair_effects=pair_effects,
@@ -246,4 +469,11 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
         t_ref_c=spec.t_ref_c,
         c_ref=spec.c_ref,
         time_h=spec.t_rxn_h,
+        family=spec.family,
+        binding={k: float(draw[k]) for k in BINDING} if spec.family == "t2_ode" else {},
+        a0_m=spec.a0_m,
+        b_equiv=spec.b_equiv,
+        kappa0=float(np.exp(draw["ln_kappa"])) if spec.product_inhibition else None,
+        off_cycle=off,
+        template=spec.template,
     )

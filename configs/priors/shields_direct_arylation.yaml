@@ -17,6 +17,11 @@ beta:
   # turnover (Section 5.1), so a descriptor shifts selectivity by about half as much as activity.
   # Added after the prior predictive check failed with independent slopes (D-034).
   side_delta_sd: 0.375
+  # Deactivation slopes only on the ligand descriptors: Pd decomposition (Pd black, ligand loss)
+  # is controlled mainly by the ligand, and with endpoint data at a fixed time k_dec enters only
+  # through Lambda (Section 5.3), so six free slopes formed ridges that stopped NUTS mixing (D-036).
+  process_descriptors:
+    dec: [ligand.vbur_min, ligand.vmin]
 
 order:   # n_j on ln(c / c_ref); only three concentration levels
   cat:  {mu: 1.0, sd: 0.25, reason: "first order in the limiting substrate's concentration through k'"}
@@ -31,14 +36,36 @@ energy:  # kJ/mol, truncated to [30, 180]; only three temperature levels
 
 gate:
   theta: {mu: 0.0, sd: 1.0, reason: "threshold on the standardised steric descriptor, anywhere in the catalogue's middle"}
-  width: {offset: 0.05, halfnormal_sd: 0.3, reason: "switch width from abrupt to gradual, never zero"}
+  width: {offset: 0.1, halfnormal_sd: 0.3, reason: "switch width from abrupt to gradual; at least 0.1 IQR, the plausibility floor of Section 9.2 (Appendix A had 0.05; D-036)"}
 
 random_effects:
   tau_halfnormal_sd: 0.5
   reason: "per-level and per-pair effects on ln k'_cat of up to about one IQR-equivalent"
 
 noise:
-  sigma_abs_halfnormal_sd: 3.0
-  sigma_rel_halfnormal_sd: 0.1
+  # Log-normal, not Appendix A's HalfNormal(3) and HalfNormal(0.1): an analytical method with
+  # zero error is impossible, and mass near zero made a funnel that caused NUTS divergences in
+  # 69 of 100 SBC fits (D-036). Centred on 1.5% absolute and 5% relative, a factor 2 either way.
+  sigma_abs_lognormal: {log_mu: 0.405, log_sd: 0.7}
+  sigma_rel_lognormal: {log_mu: -3.0, log_sd: 0.7}
   lod: 1.0
   reason: "typical UHPLC yield error; sensitivity at x0.5 and x2 (R6)"
+
+structure:
+  # Priors of the structural candidates compared inside each calibration subsample (P1.6;
+  # Section 6.5; D-038). Unused unless selection keeps the option.
+  product_inhibition:
+    ln_kappa: {mu: 0.0, sd: 1.5, reason: "S0/K_P at c_ref: product binding comparable to the initial substrate concentration, wide either way"}
+  off_cycle:
+    alpha: {mu: -1.0, sd: 1.5, reason: "ln(B_off/K_off) at c_ref for the centre base: a minor reservoir a priori"}
+    beta_sd: 0.75
+    reason: "trapping strength varies with the base descriptors, as any LFER slope"
+  matching:
+    p0: 1
+    slab_scale: 1.0
+    slab_df: 4
+    reason: "regularised horseshoe (Appendix A), one expected active term; slab at the |gamma| <= 1 plausibility bound (Section 9.2)"
+  template_T2:
+    order_shift: 1.0
+    b_equiv_from: imidazole_equiv   # fixed condition giving B0/S0 (configs/chemistry)
+    reason: "two-substrate law with the coupling partner (2 equiv, SI pp. 60-61) far below saturation: k' carries B0, one more order in c"
