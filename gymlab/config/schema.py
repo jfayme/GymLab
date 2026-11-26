@@ -58,10 +58,15 @@ class Factor(_Strict):
     range: tuple[float, float] | None = None
     unit: str | None = None
     descriptors: list[str] = Field(default_factory=list)
+    # Part of the catalyst complex (metal precursor, ligand, catalyst, photocatalyst): by default
+    # the catalyst-lifecycle slopes (activation, deactivation) use only these descriptors (D-051).
+    catalyst: bool = False
     note: str | None = None
 
     @model_validator(mode="after")
     def _role_rules(self) -> Factor:
+        if self.catalyst and self.role != "component":
+            raise ValueError("only a component can be marked as part of the catalyst")
         if self.role == "component":
             if self.levels is None:
                 raise ValueError("a component factor needs levels (a count or level names)")
@@ -155,7 +160,7 @@ class OperatorSetting(_Strict):
     note: str | None = None
 
     def attachments(self) -> list[str]:
-        if self.on is None:
+        if self.on is None or self.on == "auto":  # "auto": the activity-cliff screen chooses
             return []
         return [self.on] if isinstance(self.on, str) else list(self.on)
 
@@ -252,6 +257,10 @@ class ChemistryConfig(_Strict):
     modules: Modules = Modules()
     operators: dict[OperatorName, OperatorSetting] = Field(default_factory=dict)
     signs: dict[str, SignPrior] = Field(default_factory=dict)
+    # Literature knowledge kept for the "literature" sensitivity variant but not used by default
+    # (D-052): slope signs and a gate a configuration could impose before any fit.
+    literature_signs: dict[str, SignPrior] = Field(default_factory=dict)
+    literature_gate: OperatorSetting | None = None
     observables: list[str] = Field(min_length=1)
     measurement: Measurement
     batches: Batches | None = None
@@ -302,7 +311,10 @@ class ChemistryConfig(_Strict):
             if op.component is not None:
                 self._require_factor(op.component, f"{where}.component")
 
-        for key in self.signs:
+        if self.literature_gate is not None:
+            for ref in self.literature_gate.attachments():
+                self._check_attachment(ref, "literature_gate")
+        for key in [*self.signs, *self.literature_signs]:
             process, sep, ref = key.partition(":")
             if not sep or process not in self.processes:
                 raise ValueError(f"signs key {key!r} must be '<process>:<factor>.<descriptor>'")
@@ -321,6 +333,16 @@ class ChemistryConfig(_Strict):
     def _require_factor(self, name: str, where: str) -> None:
         if name not in self.factors:
             raise ValueError(f"{where}: unknown factor {name!r}")
+
+    def with_literature(self) -> ChemistryConfig:
+        """This configuration with its literature signs and gate imposed before any fit (the
+        "literature" sensitivity variant, D-052)."""
+        ops = dict(self.operators)
+        if self.literature_gate is not None:
+            ops["threshold"] = self.literature_gate
+        return self.model_copy(
+            update={"signs": {**self.literature_signs, **self.signs}, "operators": ops}
+        )
 
     def _check_attachment(self, ref: str, where: str) -> None:
         """Check an attachment.

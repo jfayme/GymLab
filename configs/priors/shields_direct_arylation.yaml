@@ -17,11 +17,10 @@ beta:
   # turnover (Section 5.1), so a descriptor shifts selectivity by about half as much as activity.
   # Added after the prior predictive check failed with independent slopes (D-034).
   side_delta_sd: 0.375
-  # Deactivation slopes only on the ligand descriptors: Pd decomposition (Pd black, ligand loss)
-  # is controlled mainly by the ligand, and with endpoint data at a fixed time k_dec enters only
-  # through Lambda (Section 5.3), so six free slopes formed ridges that stopped NUTS mixing (D-036).
-  process_descriptors:
-    dec: [ligand.vbur_min, ligand.vmin]
+  # Deactivation slopes: the general rule of D-051 (calibrate/priors.py, process_descriptors)
+  # puts them on the descriptors of the components marked catalyst, here the ligand. With
+  # endpoint data at a fixed time k_dec enters only through Lambda (Section 5.3), and six free
+  # slopes formed ridges that stopped NUTS mixing (D-036).
 
 order:   # n_j on ln(c / c_ref); only three concentration levels
   cat:  {mu: 1.0, sd: 0.25, reason: "first order in the limiting substrate's concentration through k'"}

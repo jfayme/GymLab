@@ -16,7 +16,7 @@ from typing import Any
 import jax.numpy as jnp
 import numpy as np
 
-from gymlab.calibrate.priors import PriorSpec, load_priors, truncated_normal
+from gymlab.calibrate.priors import PriorSpec, load_priors, process_descriptors, truncated_normal
 from gymlab.config import ChemistryConfig
 from gymlab.descriptors.lookup import level_descriptors
 from gymlab.kinetics.rates import LFER
@@ -56,7 +56,7 @@ def sample_prior_params(
     if side_delta is not None:  # β_side ~ Normal(β_cat, δ), as the PyMC model (D-034)
         side, cat_i = processes.index("side"), processes.index("cat")
         beta[side] = beta[cat_i] + rng.normal(0.0, float(side_delta), size=len(refs))
-    for proc, keep in pr.raw["beta"].get("process_descriptors", {}).items():
+    for proc, keep in process_descriptors(config, pr.raw["beta"], refs).items():
         for m, ref in enumerate(refs):
             if ref not in keep:
                 beta[processes.index(proc), m] = 0.0

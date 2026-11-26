@@ -1,7 +1,7 @@
 # Shields et al., Nature 2021: Pd-catalysed direct arylation (EXECUTION_PLAN.md, Sections 8.2 and Appendix B).
 # Descriptor choices are provisional until docs/descriptor_note_shields.md (P0.5).
 chemistry: shields_direct_arylation
-version: 1
+version: 2  # model version 2 (D-052): sign-free slopes, gates from the activity-cliff screen
 description: Direct arylation, 12 ligands x 4 bases x 4 solvents x 3 concentrations x 3 temperatures
 data: data/processed/shields/experiments.csv
 catalogue: v0                     # descriptor catalogue version (Section 4.3)
@@ -13,6 +13,7 @@ factors:
     levels: [BrettPhos, PPhtBu2, tBPh-CPhos, PCy3 HBF4, PPh3, X-Phos, P(fur)3, PPh2Me,
              GorlosPhos HBF4, JackiePhos, CgMe-PPh, PPhMe2]
     descriptors: [vbur_min, vmin]  # docs/descriptor_note_shields.md
+    catalyst: true  # with Pd(OAc)2 fixed, the ligand defines the catalyst complex (D-051)
   base:
     role: component
     levels: [KOAc, KOPiv, CsOAc, CsOPiv]
@@ -73,11 +74,15 @@ modules:
   side_2nd_order: off
   over_reaction: off
 operators:
-  threshold: {mode: on, on: ligand.vbur_min, target: cat, sign: "+", note: active above the steric threshold (descriptor note)}
+  threshold: {mode: infer, on: auto, target: cat, sign: open, note: "gates proposed by the activity-cliff screen, kept only by the elpd rule (D-047, D-052)"}
   pairwise_matching: {mode: infer, pairs: [[ligand, base], [base, solvent]]}
   structured_residual: {mode: on, levels: [ligand, base, solvent], pairs: [[ligand, base]]}
-# Signed coefficient priors from docs/descriptor_note_shields.md (P0.5); all others unsigned.
-signs:
+# Model version 2 (D-052): every slope sign-free; the data choose each direction.
+signs: {}
+# Version 1's knowledge from docs/descriptor_note_shields.md (P0.5), kept for the "literature"
+# sensitivity variant (ChemistryConfig.with_literature) and not used by default.
+literature_gate: {mode: on, on: ligand.vbur_min, target: cat, sign: "+", note: "active above the steric threshold (Sigman %Vbur(min) argument; descriptor note)"}
+literature_signs:
   "cat:ligand.vbur_min": {sign: "+", reason: "bulkier ligands favour monoligated Pd with the open site needed for oxidative addition and CMD (Shields SI p. 58)"}
   "cat:base.anion_volume": {sign: "+", reason: "pivalate is the bulkier, more basic and more soluble carboxylate, the standard CMD proton shuttle"}
   "cat:base.cation_radius": {sign: "+", reason: "caesium carboxylates are more soluble in organic solvents and form looser ion pairs than potassium ones"}

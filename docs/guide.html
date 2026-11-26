@@ -110,6 +110,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#decisions">Design decisions</a></li>
     <li><a href="#sources">Where the ideas came from</a></li>
     <li><a href="#safeguards">Safeguards</a></li>
+    <li><a href="#runs">Long runs: the queue</a></li>
     <li><a href="#discuss">Decisions to discuss</a></li>
     <li><a href="#open">Open questions</a></li>
   </ol>
@@ -139,6 +140,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 <div class="figures">
   <div class="figure"><b>Phase 0</b><span>Complete and signed off (STOP 0)</span></div>
   <div class="figure"><b>P1.1–P1.6</b><span>Built, tested and committed</span></div>
+  <div class="figure"><b>Shields v2</b><span>Defined and frozen in code (D-052); its SBC and validation runs are pending</span></div>
   <div class="figure"><b>P1.7–P1.10</b><span>Code committed; validation v1 passes M1–M8 (66 of 100 subsamples run)</span></div>
   <div class="figure"><b>P1.11–P1.12</b><span>Back in scope; data, configuration and runners ready, fits pending</span></div>
   <div class="figure"><b>P2.1–P2.5</b><span>Solvers, data, priors, model, protocol and hypotheses written</span></div>
@@ -148,6 +150,9 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 </div>
 <h3>Added today (code only, no long runs)</h3>
 <ul>
+  <li><b>Shields model version 2 (D-052).</b> At your decision: sign-free slopes and gates from the activity-cliff screen. Version 1's knowledge is kept as a sensitivity variant. Three faults that would have silently corrupted version 2 were found and fixed on the way.</li>
+  <li><b>Universal prior predictive criteria and lifecycle slopes (D-051).</b> The check no longer fixes where the yield distribution must lie, and the deactivation rule no longer rests on a palladium-specific argument.</li>
+  <li><b>The gate-discovery test (D-053).</b> A study on 200 simulated worlds measures how often the screen finds a planted cliff and how often it invents one. It led to a change in how the screen chooses its split.</li>
   <li><b>A public website (D-046).</b> Reports and decisions, a world viewer, a page where people and agents play episodes, and the validation results. See <a href="#website">The website</a>.</li>
   <li><b>Signs and activity cliffs made universal (D-047).</b> Sign-free slopes are the default for a new chemistry, and an activity-cliff screen in the style of the Sigman group proposes gates from the calibration points. See <a href="#model">The catalysis model</a>.</li>
   <li><b>A sparsity dial (D-048).</b> It sets how lopsided a world is towards low yields. See <a href="#dials">Making worlds harder</a>.</li>
@@ -169,7 +174,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <p><b>Validation version 1 passes M1–M8 at 50 calibration points.</b> The run was stopped at 66 of 100 subsamples to free the laptop. All 60 subsamples with 50 points, the ones the pass levels use, were complete, and with your agreement they were read. Over 48 accepted fits: rank agreement ρ = 0.73, top-5% recall 0.41 (only just above 0.40), predicted best in the measured top 5% in 81% of subsamples, interval coverage 0.91, dead-zone AUC 0.90. The model beats both black-box GPs on 4 of 5 metrics. Full report: <code>reports/phase1_validation.md</code>.</p>
   <p>Caveats (D-044): 12 of 60 fits failed their diagnostics and are excluded. Those subsamples are easier for the GPs, so the exclusion does not flatter the model. Structure selection fell back to the base model in 27 of 52 subsamples, because the base model's cross-validation fits failed their checks. Where the comparison did run, no candidate came close to the threshold.</p>
 </div>
-<p>215 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
+<p>226 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
 </section>
 
 <section id="pipeline">
@@ -346,7 +351,7 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
       <li><b>Random effects</b> per ligand, base and solvent still let one level sit far off the line its descriptors predict.</li>
       <li><b>A check on version 1.</b> M10 now counts cliffs: the share of neighbouring designs whose yields differ by at least 30 points. Real grid 0.228; sampled worlds 0.243 (10–90% range 0.17–0.26). Version 1 already reproduces the real grid's cliff frequency.</li>
     </ul>
-    Shields still runs with its literature gate and four signs, as validated. Switching it to sign-free slopes and an inferred gate would be a version 2 and needs a new validation; see <a href="#discuss">Decisions to discuss</a>. The screen step by step: <a href="#cliffs">Signs and activity cliffs</a>.</li>
+    <b>Shields has now switched (model version 2, D-052).</b> Its slopes are sign-free and its gates come from the screen. Version 1's four signs and its gate on <code>vbur_min</code> are kept in the configuration as <code>literature_signs</code> and <code>literature_gate</code>, unused by default. The <code>literature</code> sensitivity variant imposes them again, which is version 1's model, so the two can be compared. Version 2 replaces version 1 only after its own SBC and validation runs, which are long and not yet run. The screen step by step: <a href="#cliffs">Signs and activity cliffs</a>.</li>
   <li><b>The likelihood</b> treats zeros as "below 1%" and yields of 100 as "above 99.5%". Noise grows with the yield.</li>
   <li><b>Code.</b> The same equations run in PyMC for fitting (<code>gymlab/calibrate/model.py</code>) and in JAX for the worlds (<code>gymlab/worlds/truth.py</code>). A test checks the two agree to 10⁻⁸.</li>
 </ul>
@@ -355,7 +360,14 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 <section id="checks">
 <h2>Checking the model before real data (P1.4, P1.5)</h2>
 <h3>Prior predictive check</h3>
-<p>Yields simulated from the priors alone must look like real chemistry: 5–60% near zero, a spread across 0–100%, and no more than 5% above 99%. Appendix A's starting priors failed the last criterion (11%). The fix was to centre the side reaction's descriptor slopes on the turnover slopes, because both run through the same intermediate (D-034). The check now passes: 12.0% zero-like and 4.54% above 99% (<code>reports/phase1_prior_predictive_shields_direct_arylation.md</code>).</p>
+<p>Yields simulated from the priors alone, before any data, must be possible chemistry. Each prior draw is one possible world, and the check asks three things of the set of worlds (D-051):</p>
+<ul>
+  <li><b>Few dead worlds:</b> at most 10% of draws in which at least 95% of recipes are inactive (below 10% yield). A screen with nothing to find is not a task.</li>
+  <li><b>Few saturated worlds:</b> at most 10% of draws in which at least half the recipes exceed 99%. A screen with nothing to optimise is not a task either.</li>
+  <li><b>Open about sparsity:</b> real screens range from well distributed to heavily skewed (Sci. Adv. 2025, p. 2, Fig. 1B). Before seeing data, the prior must allow both: across draws, the inactive share's 10th percentile is at most 25% and its 90th at least 50%.</li>
+</ul>
+<p>These replace the plan's original criteria (5–60% near zero, at most 5% above 99%), which you rightly judged too specific. They did not come from the Shields data, but they fixed where the distribution must lie, so a chemistry whose real screen is mostly dead would fail with correct priors. The new limits are conventions about what makes a screening task degenerate, set before any data, and a chemistry may set its own with a reason. Shields version 2 passes: 1.8% dead worlds, none saturated, and an inactive share from 0.7% to 76% across draws (<code>reports/phase1_prior_predictive_shields_direct_arylation.md</code>).</p>
+<p>History: Appendix A's starting priors put 11% of recipes above 99%. The side reaction's slopes are now centred on the turnover slopes, because both run through the same intermediate (D-034). That change stays for its chemical reason.</p>
 <h3>Simulation-based calibration</h3>
 <div class="figures">
   <div class="figure"><b class="num">29 → 93</b><span>fits of 100 accepted, before and after the D-036 changes</span></div>
@@ -366,7 +378,7 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 <ul>
   <li>log-normal noise priors, because a measurement method with zero error is not physical;</li>
   <li>a minimum gate width of 0.1, the plan's own plausibility floor;</li>
-  <li>deactivation slopes on ligand descriptors only, because catalyst death is mainly a property of the palladium–ligand complex;</li>
+  <li>deactivation slopes on the catalyst's own descriptors only. The general reason is identifiability, not palladium chemistry: with yields measured at one reaction time, the deactivation rate shows up only through the catalyst's lifetime, so slopes on every descriptor formed ridges the sampler could not cross. The rule is now universal (D-051): each configuration marks the components that make up the catalyst (metal precursor, ligand, catalyst or photocatalyst), and activation and deactivation slopes use their descriptors. A component known to kill the catalyst, such as a coordinating solvent or a poisoning substrate, is added explicitly, with a reason. For Shields the ligand is marked, which gives the same slopes as before;</li>
   <li>a more careful sampler (target_accept 0.99), with one retry at double length when only the ESS falls short.</li>
 </ul>
 <p>The archived first run is kept, not deleted. The second run's ranks are uniform for every parameter, so the fitting is honest. The four prior-driven slopes are listed in <code>reports/phase1_sbc.md</code>.</p>
@@ -384,7 +396,7 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
   <li><b>matching, ligand × base</b>: the best base depends on the ligand;</li>
   <li><b>matching, base × solvent</b>: the same for base and solvent.</li>
 </ul>
-<p>A chemistry whose threshold operator is set to <code>infer</code> gets one more kind of candidate: the gates proposed by the activity-cliff screen (D-047). Shields keeps its literature gate, so it has none.</p>
+<p>A chemistry whose threshold operator is set to <code>infer</code> gets one more kind of candidate: the gates proposed by the activity-cliff screen (D-047). Shields version 2 now has them, at most two per subsample. How well the screen finds gates was tested on simulated worlds; see <a href="#cliffs">Signs and activity cliffs</a>.</p>
 <p>All four keep an exact formula, so fitting stays fast. Product inhibition solves an equation of the form (1 + κ) ln s + κ(1 − s) = −τ by Newton's method. Matching adds descriptor-product terms under a horseshoe prior. Tests check each formula against the ODE.</p>
 <p><b>The rule</b> (plan, Section 6.5), applied in four steps:</p>
 <ol>
@@ -394,7 +406,14 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
   <li>No separate complexity penalty is needed: an extra feature that only fits noise predicts held-out points worse, so it cannot clear the threshold.</li>
 </ol>
 <p> The choice is made <b>inside each calibration subsample only</b>, so no validation data influence the structure. On data simulated from the base model, the candidates scored between −0.8 and +2.9 and none was kept, as expected.</p>
-<p><b>A complication.</b> With 50 points and about 100 parameters (48 ligand × base effects alone), PSIS-LOO was unreliable for 30–40% of points, even after integrating out each lone point's own pair effect. So the plan's fallback, 10-fold cross-validation, applies almost always. That is why validation is slow: each subsample needs 5 full fits plus 50 fold fits (D-039).</p>
+<p><b>A complication.</b> With 50 points and about 100 parameters (48 ligand × base effects alone), PSIS-LOO was unreliable for 30–40% of points, even after integrating out each lone point's own pair effect. So the plan's fallback, 10-fold cross-validation, applies almost always: 177 of version 1's 192 comparisons used it. That is why validation is slow. Each subsample needs 5 full fits plus 50 fold fits, a median of 72 minutes with six subsamples at a time (D-039).</p>
+<p><b>Is the pipeline too complex?</b> You asked. My assessment (D-052):</p>
+<ul>
+  <li><b>The model is not.</b> One fit takes minutes. The cost is the selection protocol: the plan requires it inside every subsample, and k-fold multiplies every fit by ten.</li>
+  <li><b>The pair effects are legitimate.</b> They are why LOO fails: each calibration point is nearly the only information about its own ligand × base pair, so leaving it out changes the posterior a lot. That one point still informs its pair's prediction for the other 35 recipes with that pair, so the term earns its place. K-fold is the right estimator here. Removing the effects to make LOO work would change the model to suit the estimator, and was rejected.</li>
+  <li><b>Waste removed.</b> A fold fit that fails its check is now refitted once at double length, instead of counting as failed. In version 1, failed base folds left selection with nothing to compare in 27 of 52 subsamples. And when the base model's folds fail anyway, the candidates' folds are no longer computed, which saves about 40 fits each time.</li>
+  <li><b>For version 2, patience.</b> It adds up to two gate candidates per subsample, so expect about 30 hours. If that is still too slow, the next step would be a power study of selection at 50 points (it needs fits), so that candidates that can never be detected at 50 points are tested only in the reference fit. Switching to 5 folds would halve the fold cost, but the plan says 10.</li>
+</ul>
 </section>
 
 <section id="cliffs">
@@ -417,7 +436,7 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 <ol>
   <li><b>Label each run.</b> A run is active if its yield is at least the y-cut: 10% by default, as in the review's nickel example. A chemistry can set its own.</li>
   <li><b>Choose what to screen.</b> Only descriptors of components with at least 8 different levels among the points. For Shields that means the ligands (12), not the bases or solvents (4 each).</li>
-  <li><b>Split each descriptor.</b> A one-node decision tree finds the threshold that best separates active from inactive runs. Active runs count 20 times as much as inactive ones, so the threshold almost never puts a working reaction on the "dead" side. Each split records its direction (active above or below the threshold), its accuracy, F1, MCC and recall.</li>
+  <li><b>Split each descriptor.</b> Try every threshold between neighbouring descriptor values, in both directions, and keep the one with the highest MCC. When two thresholds tie, the one with fewer active runs on the "dead" side wins (higher recall), which keeps the Sigman preference for not discarding working reactions. Each split records its direction (active above or below the threshold), its accuracy, F1, MCC and recall.</li>
   <li><b>Test against chance.</b> Shuffle the descriptor values among the levels 500 times, so that all runs with the same ligand keep the same value, and redo every split. Keep the best MCC of each shuffle, over all descriptors. A real split must beat 95% of these. Taking the best over all descriptors corrects for having searched many of them.</li>
   <li><b>Nominate at most two gates</b>, strongest first, never two on the same component.</li>
   <li><b>Let the data decide.</b> Each nominated gate becomes a structure candidate: a smooth gate on that descriptor, with its threshold's prior centred on the screen's cut (sd 0.5 in z units, about half a level spacing). It is kept only if it passes the elpd rule (Δelpd ≥ 4 and ≥ 2 standard errors). The whole screen runs again inside every cross-validation training fold, so a gate is never judged on points that helped place it.</li>
@@ -428,7 +447,7 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 <thead><tr><th>Part</th><th>Sigman threshold tool</th><th>GymLab</th><th>Why the difference</th></tr></thead>
 <tbody>
 <tr><td>Active label</td><td class="wrap-ok">A y-cut the chemist chooses: 10% in the review's example, 5 in the tool's notebook</td><td class="wrap-ok">10% by default, set per chemistry</td><td class="wrap-ok">Same idea.</td></tr>
-<tr><td>The split</td><td class="wrap-ok">One-node decision tree, class weights 1 : 20</td><td class="wrap-ok">The same, rewritten on scikit-learn with attribution</td><td class="wrap-ok">Unchanged.</td></tr>
+<tr><td>The split</td><td class="wrap-ok">One-node decision tree, class weights 1 : 20</td><td class="wrap-ok">The threshold with the highest MCC; recall breaks ties (D-053)</td><td class="wrap-ok">The test statistic is MCC, so choosing the split by MCC is coherent. The weighting could chase one borderline run, and the simulation study found that failure.</td></tr>
 <tr><td>Scores reported</td><td class="wrap-ok">Accuracy, F1, MCC, recall</td><td class="wrap-ok">The same</td><td class="wrap-ok">Unchanged.</td></tr>
 <tr><td>Is it real?</td><td class="wrap-ok">Judged by the chemist</td><td class="wrap-ok">Permutation test among levels, on the best MCC over all descriptors</td><td class="wrap-ok">With 50 points and many descriptors, a split that looks good by chance is easy to find.</td></tr>
 <tr><td>Which descriptors</td><td class="wrap-ok">Any</td><td class="wrap-ok">Only components with at least 8 levels</td><td class="wrap-ok">With 4 levels, a threshold cannot be told apart from a random effect.</td></tr>
@@ -436,13 +455,27 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 <tr><td>What happens next</td><td class="wrap-ok">The threshold is the result</td><td class="wrap-ok">A proposal the model must confirm by elpd, screened again in each fold</td><td class="wrap-ok">A cliff found on 50 points is a hypothesis, not yet a fact.</td></tr>
 </tbody></table></div>
 
-<h3>What the tests show, and what has not been done</h3>
+<h3>The gate-discovery test (D-053)</h3>
+<p>You asked for a test of the gate-discovery mechanism. It is a simulation study on 200 prior worlds of Shields version 2, with the real ligand descriptors and no real outcome (<code>audit/gate_recovery.py</code>). In each world a gate is planted on a ligand descriptor, with a random direction, position and width. Then 50 random recipes are measured with the world's noise, detection limit and failed runs, and the screen runs exactly as selection runs it. The same world without the gate measures false alarms.</p>
+<div class="figures">
+  <div class="figure"><b class="num">60%</b><span>of clear cliffs found (50 worlds: sharp, and changing at least 20% of recipes between active and inactive)</span></div>
+  <div class="figure"><b class="num">30%</b><span>of all planted gates found, many of them wide or barely visible in the yields</span></div>
+  <div class="figure"><b class="num">8%</b><span>of worlds without a gate got one anyway; the test's nominal level is 5%</span></div>
+</div>
+<ul>
+  <li><b>What it finds and what it misses.</b> Power rises with visibility: 3% at 0–5% visible (39 worlds); 12% at 5–20% visible (69 worlds); 54% at 20–50% visible (83 worlds); 56% at 50–100% visible (9 worlds). It also falls with width: 46% at width 0–0.2 (56 worlds); 29% at width 0.2–0.4 (91 worlds); 13% at width 0.4 and wider (53 worlds). A wide gate lowers activity gradually, which is a slope, not a cliff, so a threshold is the wrong tool for it. A gate in a world that stays active everywhere cannot be seen in the yields at all.</li>
+  <li><b>False alarms are above 5%</b>, because the prior's per-ligand effects can produce a cliff-like pattern with no gate behind it. The elpd rule is the second filter: a proposed gate is kept only if it predicts held-out points better.</li>
+  <li><b>Where the cut lands.</b> The median distance between the screen's cut and the planted θ is 0.32 z. In an active world, a gate must cut turnover several-fold before yields drop below 10%, so the visible cliff sits away from θ. The gate's θ prior is centred on the cut with sd 0.5 z, so the fit can move it.</li>
+  <li><b>The split changed because of this study.</b> On the first development worlds, the Sigman weighted split moved its threshold past a dozen inactive runs to keep one run that measured 11%, just above the cut, by noise. The plain cliff then failed the test. I changed the split on development worlds (seed 7) and evaluated it on worlds with a different seed. On the first 50 evaluation worlds, the Sigman split found 22% of gates and 3 of 8 clear cliffs, with 4% false alarms; the MCC split found 24% and 4 of 8, with 8% false alarms. That is one or two worlds either way, too few to separate them. A paired comparison on all 200 worlds is running. The MCC split is kept because it is coherent with the test statistic, fixes the failure seen in development, and runs about a hundred times faster.</li>
+  <li><b>Not tested yet.</b> Whether the elpd rule then keeps true gates and rejects false ones. That needs fits, and is a long run.</li>
+</ul>
+<h3>What the unit tests show, and what has not been done</h3>
 <ul>
   <li><b>Planted cliffs are found.</b> On synthetic data (50 runs over 12 "ligands", a cliff in one descriptor), the screen picks the right descriptor and direction, in both directions, places the cut within 0.3 z of the truth, and passes the permutation test.</li>
   <li><b>Noise stays quiet.</b> On 10 synthetic data sets with no cliff, the test allows a gate in at most 2, and the screen stays within that. A descriptor with 4 levels is never screened.</li>
   <li><b>Model and world agree.</b> With one or two gates, the fitting model and the world code give the same yields to within 10⁻⁸.</li>
   <li><b>Version 1 already reproduces the real grid's cliffs.</b> Cliff share 0.228 on the real grid; 0.243 on sampled worlds measured once (10–90% range 0.17–0.26).</li>
-  <li><b>Not done yet.</b> The screen has never run on real Shields points, because Shields keeps its literature gate. It would run there for the first time in a version 2 (<a href="#discuss">Decisions to discuss</a>, item 1).</li>
+  <li><b>Not done yet.</b> The screen has never run on real Shields points. It will, for the first time, in version 2's validation run (D-052).</li>
   <li><b>Not adopted.</b> A fully Bayesian search for gates over all descriptors. Threshold posteriors have several separate peaks, and the sampler already needed D-036 to pass SBC.</li>
 </ul>
 </section>
@@ -576,6 +609,10 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>D-048</td><td class="wrap-ok">Sparsity dial: stretch catalyst differences in rate space about the fastest system</td><td class="wrap-ok">Real screens are often sparse. A yield transform would keep every ranking.</td><td><span class="tag warn">PI to review</span></td></tr>
 <tr><td>D-049</td><td class="wrap-ok">What GymLab takes from ROBERT and the Sigman repositories</td><td class="wrap-ok">Three checks GymLab lacks, proposed for a version 2.</td><td><span class="tag warn">PI to decide</span></td></tr>
 <tr><td>D-050</td><td class="wrap-ok">M1–M8 validate the core only; perturbed worlds pass validity, envelope, novelty and solvability checks</td><td class="wrap-ok">Your question: a world meant to differ from the real grid should not be failed for differing.</td><td><span class="tag warn">PI to confirm</span></td></tr>
+<tr><td>D-051</td><td class="wrap-ok">Prior predictive criteria that rule out degenerate worlds instead of fixing where yields must lie; lifecycle slopes on the components marked as the catalyst</td><td class="wrap-ok">Your point: both rested on Shields-specific choices.</td><td><span class="tag warn">PI to review</span></td></tr>
+<tr><td>D-052</td><td class="wrap-ok">Shields model version 2: sign-free slopes, gates from the screen; literature variant; three silent faults fixed; selection waste removed</td><td class="wrap-ok">Your decision, made before any version 2 score.</td><td><span class="tag ok">PI decision</span></td></tr>
+<tr><td>D-053</td><td class="wrap-ok">Gate-discovery study; the screen's split chosen by MCC, with recall breaking ties</td><td class="wrap-ok">The weighted split could chase one borderline run.</td><td><span class="tag warn">PI to review</span></td></tr>
+<tr><td>D-054</td><td class="wrap-ok">The long-run queue: SBC and validation of version 2 first; version 1's unfinished runs dropped or replaced</td><td class="wrap-ok">Every Shields run must now use version 2.</td><td><span class="tag warn">PI to approve</span></td></tr>
 </tbody></table></div>
 </section>
 
@@ -635,11 +672,38 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 </ul>
 </section>
 
+<section id="runs">
+<h2>Long runs: what to run, drop or replace (D-054)</h2>
+<p>Today's changes make Shields model version 2 the model to validate. Every Shields run must now use version 2's code and configuration, and the runners refuse a version that does not match the configuration. That changes the queue. Times come from version 1's own runs on this laptop.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Run</th><th>Verdict</th><th>Why</th><th>Time</th></tr></thead>
+<tbody>
+<tr><td>SBC of version 2</td><td><span class="tag ok">run first</span></td><td class="wrap-ok">New and required. The plan needs SBC to pass before validation, and version 2's base model (no gate, sign-free slopes) has never been checked.</td><td class="wrap-ok">about 1–1.5 h on 5 workers (version 1: 100 simulations at a mean of 189 s)</td></tr>
+<tr><td>Validation v2, 50 points</td><td><span class="tag ok">run second</span></td><td class="wrap-ok">The 60 subsamples the pass levels use. Start only after reading the SBC report. It resumes if stopped.</td><td class="wrap-ok">about 14 h on 6 workers (version 1: median 72 min per subsample; version 2 adds up to two gate candidates)</td></tr>
+<tr><td>Validation v2, 25 and 100 points</td><td><span class="tag ok">run third</span></td><td class="wrap-ok">The learning curve, for the model that will be used.</td><td class="wrap-ok">about 10–12 h</td></tr>
+<tr><td>Finish validation v1</td><td><span class="tag warn">drop</span></td><td class="wrap-ok">Version 1's verdict at 50 points stands. Its unfinished learning curve (34 subsamples) would describe a model about to be replaced; version 2's run includes one.</td><td class="wrap-ok">saves 8–10 h</td></tr>
+<tr><td>P1.8 on version 1</td><td><span class="tag warn">replace</span></td><td class="wrap-ok">The reference fit and sensitivity checks belong to the adopted model. The <code>unsigned</code> variant means nothing under version 2 and is replaced by <code>literature</code>. Run P1.8 on version 2 after its validation.</td><td class="wrap-ok">about 3–4 h, later</td></tr>
+<tr><td>M9 and the development viewer</td><td><span class="tag todo">postpone</span></td><td class="wrap-ok">Both need P1.8's reference fit.</td><td>later</td></tr>
+<tr><td>Extended test (P1.9)</td><td><span class="tag todo">postpone</span></td><td class="wrap-ok">It runs once, on the final model only, and refuses to run twice.</td><td>at the end</td></tr>
+<tr><td>Toy SBC</td><td><span class="tag todo">blocked</span></td><td class="wrap-ok">About 18 h per fit as specified. Option (b), fixing the toy's binding constants, needs your choice and a code change first.</td><td>—</td></tr>
+<tr><td>P1.12, Reizman case i</td><td><span class="tag todo">optional</span></td><td class="wrap-ok">Unaffected by today's changes (its ligands have no descriptors) and small: one structure selection on about 90 runs. Never timed.</td><td class="wrap-ok">probably 1–2 h</td></tr>
+<tr><td>Formulation validation (P2.3)</td><td><span class="tag todo">smoke first</span></td><td class="wrap-ok">Written and unit-tested, never timed. Run one subsample first, and never in parallel with Shields.</td><td>unknown</td></tr>
+<tr><td>Gate recovery through the elpd rule</td><td><span class="tag todo">missing</span></td><td class="wrap-ok">The second half of D-053: does selection keep a planted gate at 50 points, and reject a false one? Worth having before trusting version 2's gates, but it has no runner yet.</td><td class="wrap-ok">about 2–3 h for 20 worlds</td></tr>
+</tbody></table></div>
+<h3>Tonight, in order</h3>
+<ol>
+  <li><b>SBC:</b> <code>uv run python -m gymlab.calibrate.sbc run --n 100 --workers 5</code>, then <code>uv run python -m gymlab.calibrate.sbc report</code>, which writes <code>reports/phase1_sbc_v2.md</code>.</li>
+  <li><b>Read the SBC report.</b> It passes if the ranks are uniform for every parameter and acceptance is close to version 1's 93 of 100. If it fails, do not start validation: the failure protocol applies, as D-036 did for version 1.</li>
+  <li><b>Validation:</b> log the start of version 2 in <code>docs/validation_log.md</code> (commit and priors file), then run <code>uv run python -m gymlab.validate.protocol run --version 2 --workers 6 --only n50</code>. Started around 21:00, it should finish around 11:00 tomorrow.</li>
+</ol>
+<p>Leave out tonight: version 1's learning curve, P1.8 on version 1, M9, P1.9 and the toy SBC.</p>
+</section>
+
 <section id="discuss">
 <h2>Decisions to discuss</h2>
 <p>Three proposals need your decision. For each: what would change, what it costs, what it would show, and my recommendation. None of them has run.</p>
 
-<h3>1. A version 2 for Shields without Shields-specific knowledge (D-047)</h3>
+<h3>1. A version 2 for Shields without Shields-specific knowledge (D-047) <span class="tag ok">decided</span></h3>
 <p><b>What would change.</b> Version 1 builds in four slope signs and one gate, all written down in the descriptor note before any fit:</p>
 <div class="table-scroll"><table>
 <thead><tr><th>Fixed in version 1</th><th>Direction</th><th>Reason given in the configuration</th></tr></thead>
@@ -663,6 +727,7 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>(c) Sensitivity only</td><td class="wrap-ok">20 fits, already planned in P1.8.</td><td class="wrap-ok">How much the four signs change the predictions. Reported as a sensitivity result, never used to choose the model.</td></tr>
 </tbody></table></div>
 <p><b>Recommendation:</b> (b), and run (c) anyway as part of P1.8.</p>
+<div class="callout"><p><b>Decided: (b).</b> You chose to do it, and version 2 is now defined in the configuration (D-052). In place of (c), the <code>literature</code> sensitivity variant imposes version 1's signs and gate, so P1.8 shows what that knowledge adds. Still to run, on a free laptop: version 2's SBC, then its validation, then P1.8.</p></div>
 
 <h3>2. Checks taken from ROBERT (D-049)</h3>
 <div class="table-scroll"><table>
@@ -698,7 +763,8 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <div class="table-scroll"><table>
 <thead><tr><th>Question</th><th>Options</th><th>Recommendation</th></tr></thead>
 <tbody>
-<tr><td class="wrap-ok">Version 2 for Shields, and the ROBERT checks</td><td class="wrap-ok">Set out in detail above.</td><td class="wrap-ok">See <a href="#discuss">Decisions to discuss</a>, items 1 and 2.</td></tr>
+<tr><td class="wrap-ok">Running version 2</td><td class="wrap-ok">SBC (100 simulations), then validation (100 subsamples, about 25 hours in all), then P1.8 with the literature variant.</td><td class="wrap-ok">Approve the queue in <a href="#runs">Long runs</a> (D-054). Tonight: the SBC, then validation at 50 points.</td></tr>
+<tr><td class="wrap-ok">The ROBERT checks</td><td class="wrap-ok">Set out in detail above.</td><td class="wrap-ok">See <a href="#discuss">Decisions to discuss</a>, item 2.</td></tr>
 <tr><td class="wrap-ok">Validation v1: the learning curve is unfinished (34 subsamples)</td><td class="wrap-ok">Finish them later as part of version 1 (about 8–10 h of CPU), or report the learning curve as partial.</td><td class="wrap-ok">Finish them on a day the laptop is free; they do not change the pass or fail verdict.</td></tr>
 <tr><td class="wrap-ok">Structure selection fell back to base in 27 of 52 subsamples</td><td class="wrap-ok">Accept for version 1, or make failed fold fits refit in a future version.</td><td class="wrap-ok">Accept now. Fix it if a version 2 is ever needed.</td></tr>
 <tr><td class="wrap-ok">Toy SBC (about 18 h per fit)</td><td class="wrap-ok">(a) 20 simulations at full settings. (b) Fix the toy's three binding constants, which yields barely identify, then run 100. (c) Defer it.</td><td class="wrap-ok">(b)</td></tr>
@@ -708,7 +774,7 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td class="wrap-ok">Sparsity dial (D-048)</td><td class="wrap-ok">Keep the stretch about the fastest system, accepting that the best yield falls in some worlds, or choose another anchor. Show the dial setting on the agent's card, or keep it off.</td><td class="wrap-ok">Keep it as built and off the card. Check its range in Phase 3 (P3.5).</td></tr>
 <tr><td class="wrap-ok">The website (D-046)</td><td class="wrap-ok">Connect the GitHub repository in Railway, and optionally add a volume at <code>/app/data</code>.</td><td class="wrap-ok">Needed before the site goes live.</td></tr>
 <tr><td class="wrap-ok">The Sci. Adv. review</td><td class="wrap-ok">It is cited from the copy you attached in conversation.</td><td class="wrap-ok">Put it in <code>external/papers/</code> so it gets a checksum.</td></tr>
-<tr><td class="wrap-ok">Decisions marked "PI to review"</td><td class="wrap-ok">D-034, D-036, D-039 to D-044 and D-047 to D-050, above.</td><td class="wrap-ok">Review before reading the validation scores.</td></tr>
+<tr><td class="wrap-ok">Decisions marked "PI to review"</td><td class="wrap-ok">D-034, D-036, D-039 to D-044, D-047 to D-051 and D-053, above.</td><td class="wrap-ok">Review before reading the validation scores.</td></tr>
 </tbody></table></div>
 <h3>P1.11 and P1.12 are back in Phase 1 (D-045)</h3>
 <p>At your request, the two generality tests on Olympus data are part of Phase 1 again. Done so far:</p>

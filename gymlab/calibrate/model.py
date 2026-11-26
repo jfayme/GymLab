@@ -41,7 +41,7 @@ import pytensor.tensor as pt
 from pytensor.gradient import disconnected_grad
 from pytensor.link.jax.ops import wrap_jax
 
-from gymlab.calibrate.priors import PriorSpec
+from gymlab.calibrate.priors import PriorSpec, process_descriptors
 from gymlab.config import ChemistryConfig
 from gymlab.kinetics.rates import KELVIN, LFER, R_KJ
 from gymlab.kinetics.reduced import (
@@ -163,7 +163,9 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
         has_order=priors.has_order,
         robust=robust,
         side_delta_sd=priors.raw["beta"].get("side_delta_sd"),
-        beta_mask=_beta_mask(processes, names, priors.raw["beta"].get("process_descriptors", {})),
+        beta_mask=_beta_mask(
+            processes, names, process_descriptors(config, priors.raw["beta"], names)
+        ),
         residual_on_side="side" in priors.raw["random_effects"].get("targets", ["cat"]),
         a0_m=_fixed(config, "substrate_a_M", 0.2),
         b_equiv=_fixed(config, _b_equiv_key(priors), 1.5),

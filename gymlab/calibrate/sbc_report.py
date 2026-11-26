@@ -101,7 +101,7 @@ def section(path: Path) -> tuple[list[str], list[str]]:
     return [*lines, ""], driven
 
 
-def write_report(paths: list[Path]) -> str:
+def write_report(paths: list[Path], name: str = "phase1_sbc.md") -> str:
     lines = [
         "# Simulation-based calibration and parameter recovery (P1.5)",
         "",
@@ -125,5 +125,5 @@ def write_report(paths: list[Path]) -> str:
         else:
             lines += [f"## `{path.stem}`", "", "Not run.", ""]
     text = "\n".join(lines)
-    (ROOT / "reports" / "phase1_sbc.md").write_text(text, encoding="utf-8")
+    (ROOT / "reports" / name).write_text(text, encoding="utf-8")
     return text

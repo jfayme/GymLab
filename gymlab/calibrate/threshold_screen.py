@@ -18,6 +18,14 @@ github.com/SigmanGroup/threshold, commit 5bc6d2b; Newman-Stonebraker et al., Sci
 - each split is reported with accuracy, F1, Matthews correlation (MCC) and recall, as the tool
   reports them.
 
+Changed here (D-053): the split is the threshold with the **largest MCC**, in either direction,
+with recall breaking ties, not the weighted tree's split. A gate-recovery study on prior worlds
+showed the 1 : 20 weighting chasing a single borderline active run (11% yield, just above the
+y-cut, by noise) and moving the threshold past a dozen inactive runs, so a plain cliff failed the
+test. The test statistic is MCC, so choosing the split by MCC is also the coherent choice; the
+tie-break keeps the tool's preference for not discarding active runs. ``one_node_split`` keeps
+the tool's exact rule for reference.
+
 Added here, because 50 points are few and many descriptors are searched: a permutation test.
 The descriptor values are permuted **among levels** (runs that share a ligand stay together),
 and the null is the maximum MCC over all screened descriptors, which controls false cliffs
@@ -91,6 +99,37 @@ def one_node_split(x: np.ndarray, active: np.ndarray, class_weight: float = CLAS
     )
 
 
+def mcc_split(x: np.ndarray, active: np.ndarray) -> Split:
+    """The threshold (midway between adjacent values) with the largest Matthews correlation,
+    in either direction; ties go to the higher recall, then to the lower threshold."""
+    y = np.asarray(active, dtype=bool)
+    xs = np.unique(x)
+    if xs.size < 2 or y.all() or not y.any():
+        return Split(float("nan"), 1.0, float(np.mean(~y)), 0.0, 0.0, 0.0)
+    thr = 0.5 * (xs[:-1] + xs[1:])
+    above = x[None, :] > thr[:, None]
+    best: tuple[float, float, int, float] | None = None  # (mcc, recall, -index, sign)
+    for sign, pred in ((1.0, above), (-1.0, ~above)):
+        tp = (pred & y).sum(axis=1).astype(float)
+        fp = (pred & ~y).sum(axis=1).astype(float)
+        fn = (~pred & y).sum(axis=1).astype(float)
+        tn = (~pred & ~y).sum(axis=1).astype(float)
+        den = np.sqrt((tp + fp) * (tp + fn) * (tn + fp) * (tn + fn))
+        mcc = np.where(den > 0, (tp * tn - fp * fn) / np.where(den > 0, den, 1.0), 0.0)
+        recall = tp / (tp + fn)
+        for i in range(thr.size):
+            key = (float(mcc[i]), float(recall[i]), -i, sign)
+            if best is None or key[:3] > best[:3]:
+                best = key
+    assert best is not None
+    t = float(thr[-best[2]])
+    sign = best[3]
+    pred = (x > t) if sign > 0 else (x <= t)
+    tp = float(np.sum(pred & y))
+    f1 = 2 * tp / (np.sum(pred) + np.sum(y)) if (np.sum(pred) + np.sum(y)) else 0.0
+    return Split(t, sign, float(np.mean(pred == y)), float(f1), best[0], best[1])
+
+
 def screen(
     z: np.ndarray,
     names: tuple[str, ...],
@@ -117,7 +156,7 @@ def screen(
             cols.append((m, ref, comp, lv))
     if not cols:
         return []
-    observed = [(one_node_split(z[:, m], active), ref, comp) for m, ref, comp, _ in cols]
+    observed = [(mcc_split(z[:, m], active), ref, comp) for m, ref, comp, _ in cols]
     rng = np.random.default_rng(np.random.SeedSequence([seed, 0xC11F]))
     null_max = np.empty(permutations)
     for b in range(permutations):
@@ -128,7 +167,7 @@ def screen(
             shuffled = rng.permutation([first[int(level)] for level in levels])
             remap = dict(zip((int(level) for level in levels), shuffled, strict=True))
             xp = np.array([remap[int(level)] for level in lv])
-            best = max(best, one_node_split(xp, active).mcc)
+            best = max(best, mcc_split(xp, active).mcc)
         null_max[b] = best
     candidates = []
     for split, ref, comp in observed:

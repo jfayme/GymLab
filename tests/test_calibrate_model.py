@@ -68,7 +68,34 @@ def test_prior_predictive_summary_logic() -> None:
     pp = simulate(mu, np.full(3, 0.1), np.zeros(3), 1.0, np.random.default_rng(0))
     assert np.isclose(pp.pooled_zero_share, 0.3, atol=0.02)
     assert np.isclose(pp.pooled_above_99_share, 0.1, atol=0.03)
-    assert not pp.checks["share above 99% <= 5%"]
+    # identical draws: 30% inactive in every world, so the prior is not open about sparsity
+    assert pp.checks["few dead worlds"] and pp.checks["few saturated worlds"]
+    assert not pp.checks["open about sparsity"]
+
+
+def test_prior_predictive_universal_rules() -> None:
+    rng = np.random.default_rng(1)
+    share = np.linspace(0.0, 0.9, 40)  # worlds from fully active to 90% inactive
+    mu = np.array([np.where(rng.random(200) < s, 0.0, 60.0) for s in share])
+    pp = simulate(mu, np.full(40, 0.1), np.zeros(40), 1.0, rng)
+    assert all(pp.checks.values())
+    dead = np.vstack([mu[:30], np.zeros((10, 200))])  # a quarter of the worlds dead
+    assert not simulate(dead, np.full(40, 0.1), np.zeros(40), 1.0, rng).checks["few dead worlds"]
+    own = simulate(dead, np.full(40, 0.1), np.zeros(40), 1.0, rng, {"dead_draws_max": 0.3})
+    assert own.checks["few dead worlds"]  # a chemistry may set its own limits, with a reason
+
+
+def test_lifecycle_slopes_default_to_the_catalyst_components() -> None:
+    from gymlab.calibrate.priors import process_descriptors
+
+    names = ENC.descriptor_names
+    got = process_descriptors(CFG, PRIORS.raw["beta"], names)
+    assert got == {"dec": ["ligand.vbur_min", "ligand.vmin"]}  # the same set as version 1
+    explicit = {"process_descriptors": {"dec": ["base.anion_volume"]}}
+    assert process_descriptors(CFG, explicit, names) == {"dec": ["base.anion_volume"]}
+    factors = {k: f.model_copy(update={"catalyst": False}) for k, f in CFG.factors.items()}
+    unmarked = CFG.model_copy(update={"factors": factors})
+    assert process_descriptors(unmarked, {}, names) == {}  # nothing marked: every descriptor
 
 
 def test_prior_predictive_report_is_current_and_passes() -> None:
@@ -168,3 +195,15 @@ def test_lifecycle_modules_with_time_and_loading_agree_with_the_world() -> None:
             draw = {k: prior[k].values[0, i] for k in prior.data_vars}
             jax_mu = true_yield(world_params(spec, draw), pool)
             assert np.max(np.abs(draw["mu_pool"] - jax_mu)) < 1e-8, spec.structure_label
+
+
+def test_sbc_results_are_kept_per_model_version() -> None:
+    """Version 2 must not resume from version 1's simulations (D-052)."""
+    from gymlab.calibrate.sbc import report_name, results_path
+
+    assert (
+        results_path("shields_direct_arylation", 50).name
+        == "shields_direct_arylation_v2_ncal50.jsonl"
+    )
+    assert results_path("toy_two_substrate", 50).name == "toy_two_substrate_ncal50.jsonl"
+    assert report_name() == "phase1_sbc_v2.md"

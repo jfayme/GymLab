@@ -51,6 +51,9 @@ PARETO_K_BAD = 0.7
 PARETO_SHARE_MAX = 0.10
 K_FOLDS = 10
 CV_FIT = {"draws": 500, "tune": 500, "retry_short_ess": False}
+# A fold fit that fails its check is refitted once at double length before it counts as failed
+# (D-044: in version 1, failed base folds left selection degenerate in 27 of 52 subsamples).
+CV_REFIT = {"draws": 1000, "tune": 1000, "retry_short_ess": False}
 
 
 @dataclass(frozen=True)
@@ -105,7 +108,9 @@ class Selection:
             "structure": self.label,
             "changes": {"matching": [list(p) for p in self.spec.matching],
                         "product_inhibition": self.spec.product_inhibition,
-                        "off_cycle": self.spec.off_cycle, "template": self.spec.template},
+                        "off_cycle": self.spec.off_cycle, "template": self.spec.template,
+                        "extra_gates": [[g[0], g[1], list(g[2]), g[3], g[4]]
+                                        for g in self.spec.extra_gates]},
             "accepted": self.diagnostics.accepted,
             "comparisons": [c.__dict__ for c in self.comparisons],
         }  # fmt: skip
@@ -299,6 +304,9 @@ def kfold_score(spec: ModelSpec, priors: PriorSpec, guard: DataGuard, rows: list
         s = spec_for_fold(~held) if spec_for_fold is not None else spec
         idata, diag = fit(s, priors, guard, rows, enc, y, seed=seed + int(f), train=~held,
                           **kw)  # fmt: skip
+        if not cv_fit_ok(diag):
+            idata, diag = fit(s, priors, guard, rows, enc, y, seed=seed + 500 + int(f),
+                              train=~held, **{**kw, **CV_REFIT})  # fmt: skip
         ll = idata.log_likelihood["y"].values.reshape(-1, len(rows))[:, held]
         elpd[held] = logsumexp(ll, axis=0) - np.log(ll.shape[0])
         if worst is None or not cv_fit_ok(diag):
@@ -311,6 +319,8 @@ def kfold_score(spec: ModelSpec, priors: PriorSpec, guard: DataGuard, rows: list
 def compare(base: Score, cand: Score, name: str) -> Comparison:
     d = cand.elpd_i - base.elpd_i
     delta, se = float(d.sum()), float(np.sqrt(len(d) * np.var(d, ddof=1)))
+    if cand.method != base.method:  # scores from different estimators are not comparable
+        delta = se = float("nan")
     if not base.ok:
         return Comparison(name, cand.method, delta, se, False, "reference fit failed its checks")
     if not cand.ok:
@@ -363,10 +373,12 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
     if any(sc.pareto_bad_share > PARETO_SHARE_MAX for sc in scores.values()):
         method = "kfold"
         folds = kfold_folds(len(rows), seed)
-        for name, (s, _, d) in list(fits.items()):
+        for name, (s, _, d) in list(fits.items()):  # the base model first
             if d.accepted:  # a rejected full fit is not kept whatever its score
                 scores[name] = kfold_score(s, priors, guard, rows, enc, y, seed + 7, folds,
                                            fold_spec([name]), **fit_kw)  # fmt: skip
+            if name == "base" and not scores["base"].ok:
+                break  # no candidate can be kept against failed base folds: skip their folds
     comparisons = [compare(scores["base"], scores[c.name], c.name) for c in cands]
     kept = sorted((cmp for cmp in comparisons if cmp.kept), key=lambda x: -x.delta)
     names = [cmp.candidate for cmp in kept]

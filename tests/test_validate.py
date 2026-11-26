@@ -148,3 +148,11 @@ def test_report_is_written_under_its_own_name(
     monkeypatch.setattr(rep, "ROOT", tmp_path)
     rep.write_report(folder, 9, report_name="phase1_validation_test")
     assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == ["phase1_validation_test.md"]
+
+
+def test_a_validation_version_must_match_the_model_version() -> None:
+    from gymlab.validate.protocol import check_version
+
+    check_version("shields_direct_arylation", 2)
+    with pytest.raises(SystemExit, match="model version 2"):
+        check_version("shields_direct_arylation", 1)

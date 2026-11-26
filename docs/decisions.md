@@ -284,3 +284,86 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Where it is built.** Novelty metrics and the envelope check go into the Phase 3 dial report (P3.5) and the audit (Section 9.4).
 
 *PI proposal; Claude Code (assessment); PI to confirm.*
+
+**D-051 (26 Nov 2026). Universal prior predictive criteria; a universal default for the catalyst-lifecycle slopes.** The PI judged two Phase 1 choices too specific to Shields.
+- **Prior predictive criteria (a deviation from Section 6.4, at the PI's request).**
+  - *Assessment.* The numbers come from the plan, not from the Shields data. But they fix where the yield distribution must lie: 5–60% zero-like and at most 5% of designs above 99%, pooled over draws. A chemistry whose real screen is mostly dead would fail with correct priors. A prior predictive check should rule out absurd data, not reproduce one data set.
+  - *New rules* (`calibrate/prior_predictive.py`). Each prior draw is a possible world. The check now asks three things of the set of worlds:
+    1. few dead worlds: at most 10% of draws with ≥ 95% of designs inactive (true yield < 10%, the y-cut of D-047);
+    2. few saturated worlds: at most 10% of draws with ≥ 50% of designs above 99%;
+    3. openness about sparsity: across draws, the inactive share's 10th percentile is ≤ 25% and its 90th is ≥ 50%. Real screens range from well distributed to heavily skewed (Haas, Kalyani and Sigman, *Sci. Adv.* 2025, p. 2, Fig. 1B), and a prior must allow both before it sees data.
+  - The limits are conventions about what makes a screening task degenerate, set before any data. A chemistry may override them under `prior_predictive` in its priors file, with a reason. Section 6.4's statistics are still reported, for information.
+  - D-034's centring of the side slopes stays, for its mechanistic reason (both pathways share the intermediate), not because of the old 5% limit.
+  - Shields version 2 (D-052) passes: dead worlds 1.8%, saturated 0%, inactive share 0.7% (10th percentile) to 76.3% (90th). On the old statistics: 7.5% zero-like and 4.15% above 99%, pooled.
+- **Lifecycle slopes.**
+  - *Assessment.* The mechanism was already general: each chemistry lists the descriptors its deactivation slopes may use. What was specific was the stated reason, "Pd decomposition is controlled by the ligand". The general reason is identifiability. With endpoint yields at one reaction time, a lifecycle rate enters the yield only through the catalyst's effective lifetime Λ. Slopes on every descriptor therefore formed ridges with the turnover slopes and stopped NUTS mixing (D-036).
+  - *New default* (`calibrate/priors.py`, `process_descriptors`).
+    - Activation and deactivation slopes use the descriptors of the components the configuration marks `catalyst: true`: metal precursor, ligand, catalyst or photocatalyst.
+    - An explicit list in the priors file wins.
+    - With nothing marked, every descriptor is used.
+    - A component known to kill the catalyst (a coordinating solvent, a base that degrades it, a poisoning substrate) is added explicitly, with a reason.
+    - Data with reaction time as a factor (Reizman) identify k_dec better and could carry more descriptors.
+  - *Effect on existing chemistries.* Shields marks its ligand, so the slopes are the same set as in version 1 and the model is unchanged by this part. The toy marks its catalyst, and its explicit list stays.
+
+*PI request; Claude Code (assessment and design); PI to review.*
+
+**D-052 (26 Nov 2026). Shields model version 2: sign-free slopes and gates from the activity-cliff screen.** The PI decided to adopt option (b) of D-047's revised proposal: decide on principle, before any version 2 score, and validate version 2 once. Version 1 stays reported as validated.
+- **Configuration** (`configs/chemistry/shields_direct_arylation.yaml`, now `version: 2`).
+  - Every slope is sign-free (`signs: {}`).
+  - The threshold operator is `{mode: infer, on: auto, sign: open}`.
+  - Version 1's descriptor-note knowledge is kept, unused, as `literature_signs` (the four signs) and `literature_gate` (the gate on `ligand.vbur_min`). `ChemistryConfig.with_literature()` imposes it again.
+  - The priors file is unchanged apart from D-051.
+- **Sensitivity variants (P1.8).**
+  - `unsigned` is replaced by `literature`, which imposes version 1's signs and gate before the fit. It is version 1's model on version 2's subsamples, so it measures what the knowledge adds.
+  - `gate_off` now also removes screened gates.
+- **Three faults found and fixed while preparing version 2**, each of which would have corrupted it silently:
+  1. Selection records did not store screened gates, so the reference fit and the sensitivity variants would have dropped a kept gate.
+  2. SBC results resumed from one file per chemistry, so a version 2 SBC would have reused version 1's 100 simulations. Results and reports are now kept per model version (`phase1_sbc_v2.md`).
+  3. The protocol and the sensitivity runner accepted any `--version`, so version 2's model could have been scored as version 1. A requested version must now match the configuration's model version; earlier versions are rerun from their frozen commit.
+- **Selection fixes (from D-044).**
+  - A fold fit that fails its check is refitted once at double length before it counts as failed.
+  - Candidate folds are skipped when the base model's folds fail, because no candidate can be kept against them. In version 1 that wasted about 40 fits in each of 27 subsamples.
+  - Comparisons between different estimators (k-fold against LOO) are no longer reported as numbers.
+- **What must run before version 2's verdict.** All of these are long and need a free laptop:
+  1. the prior predictive check (done, passes; D-051);
+  2. SBC of version 2's base model, 100 simulations (`uv run python -m gymlab.calibrate.sbc run --n 100 --workers 5`);
+  3. validation version 2 (`uv run python -m gymlab.validate.protocol run --version 2 --workers 6`), logged in `docs/validation_log.md` before any score is read;
+  4. P1.8 with the `literature` variant.
+- **Cost, and is the pipeline too complex? (PI question)**
+  - The model is not: one fit takes minutes.
+  - The cost is the plan's structure-selection protocol. Selection runs inside every subsample (R1). PSIS-LOO is unreliable at 50 points, so 177 of version 1's 192 comparisons fell back to 10-fold cross-validation, at 1 + C full fits and 10(1 + C) fold fits per subsample. The median was 72 minutes per subsample, six at a time. Version 2 adds up to two screened-gate candidates (up to 77 fits), offset by the skipped folds. Estimate: about 30 hours.
+  - The 48 ligand × base effects are why LOO fails: each calibration point is nearly the only information about its own pair, so leaving it out changes the posterior a lot. They are a legitimate hierarchical term, though, because that one point does inform its pair's prediction for the other 35 rows. K-fold is the right estimator here, and removing the effects to suit LOO was rejected.
+  - Options for the PI: (a) patience, recommended for version 2; (b) a power study of the selection at 50 points (needs fits), then drop from per-subsample selection any candidate that cannot be detected at 50 points, keeping it for the reference fit; (c) 5-fold instead of 10-fold, which halves the fold cost but departs from the plan's 10.
+
+*PI decision (version 2); Claude Code (implementation); PI to review.*
+
+**D-054 (26 Nov 2026). The long-run queue after version 2.** With Shields model version 2 defined (D-052), every Shields run must use version 2's code and configuration. The runners now refuse a version that does not match the configuration: protocol, sensitivity and reference fit, M9 and the extended test. Assessment of the queue:
+- **Run.**
+  1. *SBC of version 2's base model*, 100 simulations: required by the plan before validation, because version 2's base model (no gate, sign-free slopes) is new. Version 1's SBC took a mean of 189 s per simulation, about 1.1 h on 5 workers. It writes `reports/phase1_sbc_v2.md`.
+  2. *Validation version 2 at n_cal = 50* (`--only n50`), the 60 subsamples the pass levels use, once the SBC passes. Version 1 took a median of 72 minutes per subsample, and version 2 adds up to two gate candidates: about 14 h on 6 workers. It resumes if stopped. Its start is logged in `docs/validation_log.md` with the commit before any score is read.
+  3. *Validation version 2 at n_cal = 25 and 100*, the learning curve, afterwards: about 10–12 h.
+- **Drop.** Finishing version 1's learning curve (34 subsamples, about 8–10 h). Version 1's verdict at n_cal = 50 stands. A learning curve should describe the model that will be used, and version 2's run includes one.
+- **Replace.** P1.8 on version 1 (160 fits, including `unsigned`). P1.8 belongs to the adopted model, and `unsigned` means nothing under version 2. It runs on version 2 after its validation, with `literature` in place of `unsigned`.
+- **Postpone.** M9 and the development viewer, which need P1.8's reference fit. The extended test (P1.9) runs once, on the final model only.
+- **Unchanged and still blocked.** The toy SBC (about 18 h per fit) waits for the PI's choice; option (b), fixing the binding constants, needs a code change first.
+- **Optional and small.** P1.12 on Reizman case i (unaffected by D-051, because its ligands have no descriptors). The formulation validation (P2.3) has never been timed: smoke-test one subsample before a full run, and never in parallel with Shields.
+- **Missing.** A selection-level gate-recovery study: does the elpd rule keep a planted gate at 50 points? That is the second half of D-053, and about 2–3 h for 20 worlds, but it has no runner yet.
+
+*Claude Code (assessment); PI to approve the queue.*
+
+**D-053 (26 Nov 2026). The gate-discovery study; the screen's split is now chosen by MCC.** The PI asked for a test of the gate-discovery mechanism (D-047).
+- **Study** (`audit/gate_recovery.py`, report `reports/phase1_gate_recovery_shields_direct_arylation.md`). It uses prior worlds of Shields version 2 with the real ligand descriptors, and reads no real outcome.
+  - In each world, a gate is planted on a screenable descriptor: random direction, a threshold between the second-lowest and second-highest level values, and a width from the prior.
+  - 50 random designs are measured with the world's noise, detection limit and failed runs, and the screen runs as selection runs it. The same world without the gate gives the false-alarm rate.
+  - Power is reported by visibility (the share of the pool whose noise-free active status the gate changes) and by width. The study lives in `audit/` because visibility needs noise-free yields.
+- **The split.** On the first development worlds (seed 7), the tool's weighted split (class weights 1 : 20) missed a plain cliff. One run at 11%, just above the y-cut, probably through noise, pulled the threshold past a dozen inactive runs, and the split's MCC fell to 0.54, below the permutation test. The split is now the threshold with the largest MCC, in either direction, with recall breaking ties. The test statistic is MCC, so this is the coherent choice, and the tie-break keeps the tool's preference for not discarding active runs. `one_node_split` keeps the tool's exact rule for reference.
+- **Evaluation** on 200 worlds with a different seed (20261126):
+  - power 30% over all planted gates, and 60% for the 50 clear cliffs (width < 0.25 z, changing at least 20% of designs);
+  - by visibility: 3% (0–5% visible), 12% (5–20%), 54% (20–50%), 56% (50–100%);
+  - by width: 46% (< 0.2 z), 29% (0.2–0.4), 13% (≥ 0.4). A wide gate is a slope, not a cliff;
+  - false nominations 8.5%, above the nominal 5%, because per-ligand random effects can mimic a cliff. The elpd rule is the second filter;
+  - median distance of the cut from θ, when found: 0.32 z. In an active world the visible cliff sits where the gate has cut turnover several-fold, not at θ. θ's prior (sd 0.5 z around the cut) lets the fit move it.
+- **Old split against new.** On the first 50 evaluation worlds: weighted split 22% of gates, 3 of 8 clear cliffs, 4% false alarms; MCC split 24%, 4 of 8, 8%. That is too few worlds to separate them. A paired run of the old split on all 200 worlds was started and its result will be added here. The MCC split is kept because it is coherent with the test statistic, fixes the failure seen in development, and runs about a hundred times faster, which makes the screen cheap inside every fold.
+- **Not tested.** Whether the elpd rule keeps true gates and rejects false ones at 50 points needs fits (D-054).
+
+*PI request; Claude Code (study and change); PI to review.*

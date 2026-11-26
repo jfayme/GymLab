@@ -104,6 +104,10 @@ def edbo_published() -> tuple[float, int, int, int]:
 
 
 def run(version: int, workers: int) -> Path:
+    from gymlab.validate.protocol import CONFIG as SHIELDS
+    from gymlab.validate.protocol import check_version
+
+    check_version(SHIELDS, version)  # records and configuration must agree (D-052)
     folder = OUT / f"v{version}"
     path = folder / "m9_runs.jsonl"
     done = set()

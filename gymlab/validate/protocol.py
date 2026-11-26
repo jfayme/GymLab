@@ -239,9 +239,23 @@ def _worker(args: tuple[str, tuple[int, ...], int, int, str]) -> str:
     return json.dumps(run_one(*args), default=float)
 
 
+def check_version(config: str, version: int) -> None:
+    """A validation version is the configuration's model version: refuse a mismatch, so a run
+    never scores one model under another's name (D-052). Earlier versions are rerun from their
+    frozen commit (docs/validation_log.md)."""
+    from gymlab.config import load_config
+
+    current = load_config(ROOT / "configs" / "chemistry" / f"{config}.yaml").version
+    if version != current:
+        raise SystemExit(f"{config} is model version {current}; check out the commit of version "
+                         f"{version} (docs/validation_log.md) to rerun it")  # fmt: skip
+
+
 def run(version: int, workers: int, seed: int, only: str | None = None,
         config: str = CONFIG) -> None:  # fmt: skip
     from gymlab.validate.subsample import plan
+
+    check_version(config, version)
 
     folder = results_folder(config, version)
     folder.mkdir(parents=True, exist_ok=True)

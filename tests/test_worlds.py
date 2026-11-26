@@ -65,9 +65,11 @@ def test_truth_is_a_yield_and_follows_the_reduced_form() -> None:
 
 def test_signed_coefficients_respect_the_configuration() -> None:
     names = ENC.descriptor_names
+    lit = CFG.with_literature()  # version 2 signs nothing; the literature variant signs four
+    assert len(lit.signs) == 4
     for seed in range(5):
-        beta = np.asarray(sample_prior_params(CFG, ENC, seed).lfer.beta)
-        for key, s in CFG.signs.items():
+        beta = np.asarray(sample_prior_params(lit, ENC, seed).lfer.beta)
+        for key, s in lit.signs.items():
             proc, ref = key.split(":")
             value = beta[["cat", "side", "dec"].index(proc), names.index(ref)]
             assert value * (1 if s.sign == "+" else -1) >= 0

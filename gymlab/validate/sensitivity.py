@@ -45,7 +45,7 @@ from gymlab.validate.protocol import (
     predict,
 )
 
-VARIANTS = ("noise_half", "noise_double", "gate_off", "unsigned", "lod_0.5", "lod_2",
+VARIANTS = ("noise_half", "noise_double", "gate_off", "literature", "lod_0.5", "lod_2",
             "alt_descriptors", "template_T2")  # fmt: skip
 SUBSAMPLES = [f"n50_{kind}_{i:02d}" for kind in ("random", "spacefill") for i in range(10)]
 MOVE = 0.05
@@ -55,9 +55,11 @@ LN2 = float(np.log(2.0))
 
 def structure_of(rec: dict[str, Any]) -> dict[str, Any]:
     ch = rec["selection"]["changes"]
+    gates = tuple((g[0], float(g[1]), tuple(g[2]), float(g[3]), float(g[4]))
+                  for g in ch.get("extra_gates", ()))  # fmt: skip
     return {"matching": tuple(tuple(p) for p in ch["matching"]),
             "product_inhibition": ch["product_inhibition"], "off_cycle": ch["off_cycle"],
-            "template": ch["template"]}  # fmt: skip
+            "template": ch["template"], "extra_gates": gates}  # fmt: skip
 
 
 def modal_structure(version: int) -> dict[str, Any]:
@@ -87,8 +89,8 @@ def variant_context(name: str) -> dict[str, Any]:
             raw["noise"][k]["log_mu"] = float(raw["noise"][k]["log_mu"]) + shift
     if name.startswith("lod_"):
         raw["noise"]["lod"] = float(name.split("_")[1])
-    if name == "unsigned":  # every slope Normal(0, sd): the data alone choose its sign (D-047)
-        cfg = cfg.model_copy(update={"signs": {}})
+    if name == "literature":  # the descriptor note's signs and gate, imposed before any fit
+        cfg = cfg.with_literature()  # (version 2 leaves them out, D-052)
     if name == "alt_descriptors":
         factors = dict(cfg.factors)
         factors["ligand"] = factors["ligand"].model_copy(
@@ -119,6 +121,8 @@ def run_variant(name: str, key: str, version: int, seed: int) -> dict[str, Any]:
     st = structure_of(base)
     if name == "template_T2":
         st = {**st, "template": "T2", "product_inhibition": False}
+    if name in ("gate_off", "literature"):  # no screened gates: none, or the literature gate
+        st = {**st, "extra_gates": ()}
     spec = c["spec"].with_structure(**st)
     grid, e_all = c["grid"], c["e_all"]
     cal = list(base["rows"])
@@ -147,6 +151,9 @@ def _worker(args: tuple[str, str, int, int]) -> str:
 
 
 def run(version: int, workers: int, seed: int) -> None:
+    from gymlab.validate.protocol import check_version
+
+    check_version(CONFIG, version)
     folder = OUT / f"v{version}" / "sensitivity"
     folder.mkdir(parents=True, exist_ok=True)
     todo = [
@@ -165,6 +172,10 @@ def run(version: int, workers: int, seed: int) -> None:
 
 def reference_fit(version: int, seed: int) -> Path:
     """All 1,728 points, modal structure of version ``version``; saves the posterior."""
+    from gymlab.validate.protocol import CONFIG as SHIELDS
+    from gymlab.validate.protocol import check_version
+
+    check_version(SHIELDS, version)  # records and configuration must agree (D-052)
     from gymlab.calibrate.fit import fit
     from gymlab.calibrate.guard import DataGuard
 

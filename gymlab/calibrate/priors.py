@@ -112,3 +112,29 @@ def truncated_normal(rng: np.random.Generator, mu: float, sd: float, lo: float, 
         if lo <= x <= hi:
             return float(x)
     raise RuntimeError("truncated normal: acceptance too low")
+
+
+LIFECYCLE = ("act", "dec", "dec2")  # catalyst activation and deactivation processes
+
+
+def process_descriptors(config: Any, beta_raw: dict[str, Any],
+                        names: tuple[str, ...]) -> dict[str, list[str]]:  # fmt: skip
+    """The descriptors each process's slopes may use (D-051).
+
+    An explicit list under ``beta.process_descriptors`` in the priors file wins. Otherwise a
+    catalyst-lifecycle process (activation, deactivation) uses the descriptors of the components
+    the configuration marks ``catalyst: true``, and every other process uses all descriptors.
+    The reason is general, not specific to one reaction: with endpoint yields at a fixed time,
+    a lifecycle rate enters the yield only through the catalyst's effective lifetime, so slopes
+    on every descriptor form ridges with the turnover slopes (D-036). Decomposition chemistry
+    (ligand loss, metal aggregation) lives mainly in the catalyst complex. A chemistry where
+    another component is known to kill the catalyst lists it explicitly, with a reason.
+    """
+    out = {k: list(v) for k, v in beta_raw.get("process_descriptors", {}).items()}
+    marked = {name for name, f in config.factors.items() if getattr(f, "catalyst", False)}
+    cat = [n for n in names if n.split(".")[0] in marked]
+    if cat:
+        for proc in config.processes:
+            if proc in LIFECYCLE and proc not in out:
+                out[proc] = cat
+    return out

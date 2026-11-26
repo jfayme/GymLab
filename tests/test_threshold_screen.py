@@ -10,7 +10,7 @@ import pymc as pm
 from gymlab.calibrate.model import build_model, model_spec, world_params
 from gymlab.calibrate.priors import load_priors
 from gymlab.calibrate.select import gate_candidates
-from gymlab.calibrate.threshold_screen import screen
+from gymlab.calibrate.threshold_screen import mcc_split, screen
 from gymlab.config import load_config
 from gymlab.config.schema import OperatorSetting
 from gymlab.worlds.design import DesignEncoder, candidate_pool, synthetic_z_tables
@@ -84,10 +84,19 @@ def test_gate_candidates_rescreen_on_each_fold_and_agree_with_the_world() -> Non
         )
 
 
+def test_mcc_split_ignores_a_single_borderline_active_run() -> None:
+    """The case the gate-recovery study found (D-053): one run at 11% below a plain cliff."""
+    z = np.r_[np.full(8, -0.7), np.full(5, -0.4), np.full(10, -0.1), np.full(10, 0.4)]
+    y = np.r_[[11.0] + [1.0] * 7, [6.0] * 5, [60.0] * 10, [80.0] * 10]
+    split = mcc_split(z, y >= 10.0)
+    assert -0.4 < split.threshold < -0.1 and split.sign == 1.0 and split.mcc > 0.9
+
+
 def test_two_gates_on_different_components_multiply_and_agree_with_the_world() -> None:
     """Ullmann-type cliffs on two components at once (AND logic), model against world."""
-    enc = DesignEncoder(CFG, synthetic_z_tables(CFG, seed=4))
-    spec = model_spec(CFG, enc, PRIORS).with_structure(extra_gates=(
+    lit = CFG.with_literature()  # keeps the configuration's own gate alongside the two
+    enc = DesignEncoder(lit, synthetic_z_tables(lit, seed=4))
+    spec = model_spec(lit, enc, PRIORS).with_structure(extra_gates=(
         ("ligand.vmin", -1.0, ("cat",), 0.0, 0.5),
         ("base.anion_volume", 1.0, ("cat",), 0.2, 0.5)))  # fmt: skip
     assert spec.structure_label == "gate:ligand.vmin- + gate:base.anion_volume+"

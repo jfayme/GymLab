@@ -11,6 +11,7 @@ factors:
     role: component
     levels: 6
     descriptors: [vbur_min, vmin]
+    catalyst: true  # D-051; its priors file also lists the lifecycle descriptors explicitly
   additive:
     role: component
     levels: 5

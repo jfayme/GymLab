@@ -43,9 +43,27 @@ def test_configuration_validates(path: Path) -> None:
 
 def test_on_and_off_stay_strings() -> None:
     config = load_config(SHIELDS)
-    assert config.operators["threshold"].mode == "on"
-    assert config.operators["threshold"].on == "ligand.vbur_min"
+    assert config.operators["threshold"].mode == "infer"  # model version 2 (D-052)
+    assert config.operators["threshold"].on == "auto"
+    assert config.literature_gate is not None and config.literature_gate.mode == "on"
+    assert config.literature_gate.on == "ligand.vbur_min"
     assert config.modules.activation.mode == "off"
+
+
+def test_shields_version_2_keeps_its_literature_knowledge_unused() -> None:
+    config = load_config(SHIELDS)
+    assert config.version == 2 and config.signs == {} and len(config.literature_signs) == 4
+    lit = config.with_literature()
+    assert lit.operators["threshold"].on == "ligand.vbur_min" and len(lit.signs) == 4
+    assert config.factors["ligand"].catalyst and not config.factors["base"].catalyst
+
+
+def test_only_components_can_be_part_of_the_catalyst(shields_raw: dict) -> None:
+    from gymlab.config.schema import ChemistryConfig
+
+    shields_raw["factors"]["temperature"]["catalyst"] = True
+    with pytest.raises(ValueError, match="only a component"):
+        ChemistryConfig.model_validate(shields_raw)
 
 
 def test_true_and_false_are_still_booleans(tmp_path: Path) -> None:

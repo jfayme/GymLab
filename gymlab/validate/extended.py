@@ -65,6 +65,10 @@ def extended_context() -> dict[str, Any]:
 
 
 def run(version: int) -> dict[str, Any]:
+    from gymlab.validate.protocol import CONFIG as SHIELDS
+    from gymlab.validate.protocol import check_version
+
+    check_version(SHIELDS, version)  # records and configuration must agree (D-052)
     import arviz as az
     import pymc as pm
 

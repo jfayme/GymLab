@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -74,3 +75,63 @@ def test_lifecycle_modules_become_candidates_when_inferred() -> None:
     cfg = CFG.model_copy(update={"modules": modules})
     names = [c.name for c in candidates(cfg, model_spec(cfg, ENC, PRIORS), PRIORS)]
     assert {"activation", "deactivation_2nd"} <= set(names)
+
+
+def test_a_failed_fold_fit_is_refitted_once_at_double_length(monkeypatch: Any) -> None:
+    """D-052: in version 1, failed base folds left selection degenerate in 27 of 52 subsamples."""
+    import types
+
+    import gymlab.calibrate.select as sel
+    from gymlab.calibrate.fit import Diagnostics
+
+    calls: list[dict[str, Any]] = []
+
+    def fake_fit(spec: Any, priors: Any, guard: Any, rows: Any, enc: Any, y: Any, seed: int,
+                 train: Any, **kw: Any) -> Any:  # fmt: skip
+        calls.append(kw)
+        first_try = kw["draws"] == sel.CV_FIT["draws"]
+        bad = first_try and seed % 2 == 0  # even folds fail at the light setting
+        diag = Diagnostics(1.2 if bad else 1.0, 500.0, 500.0, 0, 0.6)
+        ll = types.SimpleNamespace(values=np.zeros((1, 4, len(rows))))
+        return types.SimpleNamespace(log_likelihood={"y": ll}), diag
+
+    monkeypatch.setattr(sel, "fit", fake_fit)
+    folds = np.array([0, 0, 1, 1, 2, 2])
+    spec = types.SimpleNamespace(structure_label="base")
+    score = sel.kfold_score(spec, None, None, list(range(6)), None, np.zeros(6), 10, folds)  # type: ignore[arg-type]
+    assert score.ok  # every failed fold passed on its refit
+    assert sum(c["draws"] == sel.CV_REFIT["draws"] for c in calls) == 2  # folds 0 and 2
+
+
+def test_scores_from_different_estimators_are_not_compared() -> None:
+    from gymlab.calibrate.fit import Diagnostics
+    from gymlab.calibrate.select import Score, compare
+
+    d = Diagnostics(1.0, 500.0, 500.0, 0, 0.6)
+    base = Score("base", "kfold", np.zeros(5), float("nan"), d)
+    cand = Score("x", "loo", np.ones(5), 0.0, d)
+    cmp = compare(base, cand, "x")
+    assert not cmp.kept and np.isnan(cmp.delta)
+
+
+def test_selection_records_keep_screened_gates() -> None:
+    """A gate kept by selection must reach the record, or the reference fit would drop it."""
+    import json
+    import types
+
+    from gymlab.calibrate.fit import Diagnostics
+    from gymlab.calibrate.select import Selection
+    from gymlab.validate.sensitivity import structure_of
+
+    gate = ("ligand.vmin", -1.0, ("cat",), 0.3, 0.5)
+    spec = types.SimpleNamespace(
+        matching=(),
+        product_inhibition=False,
+        off_cycle=None,
+        template="T1",
+        extra_gates=(gate,),
+        structure_label="g",
+    )
+    sel = Selection(spec, None, Diagnostics(1.0, 500.0, 500.0, 0, 0.6))  # type: ignore[arg-type]
+    rec = {"selection": json.loads(json.dumps(sel.summary(), default=float))}
+    assert structure_of(rec)["extra_gates"] == (gate,)

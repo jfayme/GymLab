@@ -135,8 +135,22 @@ def _worker(args: tuple[int, int, int, str]) -> str:
     return json.dumps(one_simulation(*args))
 
 
+def model_version(config: str) -> int:
+    from gymlab.config import load_config
+
+    return int(load_config(ROOT / "configs" / "chemistry" / f"{config}.yaml").version)
+
+
 def results_path(config: str, n_cal: int) -> Path:
-    return OUT / f"{config}_ncal{n_cal}.jsonl"
+    """Resumable results, one file per model version, so a new version never reuses old runs
+    (version 1 keeps its original file name)."""
+    v = model_version(config)
+    return OUT / (f"{config}_ncal{n_cal}.jsonl" if v == 1 else f"{config}_v{v}_ncal{n_cal}.jsonl")
+
+
+def report_name() -> str:
+    v = max(model_version(c) for c in CONFIGS)
+    return "phase1_sbc.md" if v == 1 else f"phase1_sbc_v{v}.md"
 
 
 def run(n: int, n_cal: int, seed: int, workers: int, config: str) -> None:
@@ -176,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         from gymlab.calibrate.sbc_report import write_report
 
         sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
-        print(write_report([results_path(c, args.n_cal) for c in CONFIGS]))
+        print(write_report([results_path(c, args.n_cal) for c in CONFIGS], report_name()))
     return 0
 
 
