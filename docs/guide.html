@@ -102,6 +102,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#model">The catalysis model</a></li>
     <li><a href="#checks">Checking the model</a></li>
     <li><a href="#structure">Choosing the structure</a></li>
+    <li><a href="#cliffs">Signs and activity cliffs</a></li>
     <li><a href="#validation">Validation against real data</a></li>
     <li><a href="#dials">Making worlds harder</a></li>
     <li><a href="#phase2">Phase 2: the formulation world</a></li>
@@ -332,6 +333,7 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
       <li><b>Sign-free priors, the default.</b> A prior centred on zero makes a negative slope as likely as a positive one before fitting, so the data decide the direction. The posterior then gives the probability that the slope is positive. This is the sound way to read a sign from 50 points. Reading it first and then fixing it in the prior would use the same data twice and make the model overconfident (D-047).</li>
       <li><b>Signed priors, only with a written reason.</b> A configuration may fix a sign by chemical argument before any fit. Shields has four, from its descriptor note: for example, bulkier ligands favour the monoligated palladium the reaction needs (Shields SI p. 58). Nothing in the code is specific to Shields, and another chemistry may sign none.</li>
       <li><b>What the four signs change.</b> A sensitivity variant, <code>unsigned</code>, refits the same subsamples with every slope sign-free. It is written but has not run yet.</li>
+      <li>Why the sign is not simply read off the 50 points and then fixed: <a href="#cliffs">Signs and activity cliffs</a>.</li>
     </ul>
     Four of the sign-free slopes stay prior-driven (see SBC below), so generated worlds vary in both the size and the sign of those effects.
   </li>
@@ -344,7 +346,7 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
       <li><b>Random effects</b> per ligand, base and solvent still let one level sit far off the line its descriptors predict.</li>
       <li><b>A check on version 1.</b> M10 now counts cliffs: the share of neighbouring designs whose yields differ by at least 30 points. Real grid 0.228; sampled worlds 0.243 (10–90% range 0.17–0.26). Version 1 already reproduces the real grid's cliff frequency.</li>
     </ul>
-    Shields still runs with its literature gate and four signs, as validated. Switching it to sign-free slopes and an inferred gate would be a version 2 and needs a new validation; see <a href="#open">Open questions</a>.</li>
+    Shields still runs with its literature gate and four signs, as validated. Switching it to sign-free slopes and an inferred gate would be a version 2 and needs a new validation; see <a href="#discuss">Decisions to discuss</a>. The screen step by step: <a href="#cliffs">Signs and activity cliffs</a>.</li>
   <li><b>The likelihood</b> treats zeros as "below 1%" and yields of 100 as "above 99.5%". Noise grows with the yield.</li>
   <li><b>Code.</b> The same equations run in PyMC for fitting (<code>gymlab/calibrate/model.py</code>) and in JAX for the worlds (<code>gymlab/worlds/truth.py</code>). A test checks the two agree to 10⁻⁸.</li>
 </ul>
@@ -393,6 +395,56 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 </ol>
 <p> The choice is made <b>inside each calibration subsample only</b>, so no validation data influence the structure. On data simulated from the base model, the candidates scored between −0.8 and +2.9 and none was kept, as expected.</p>
 <p><b>A complication.</b> With 50 points and about 100 parameters (48 ligand × base effects alone), PSIS-LOO was unreliable for 30–40% of points, even after integrating out each lone point's own pair effect. So the plan's fallback, 10-fold cross-validation, applies almost always. That is why validation is slow: each subsample needs 5 full fits plus 50 fold fits (D-039).</p>
+</section>
+
+<section id="cliffs">
+<h2>Signs and activity cliffs in detail (D-047)</h2>
+<p>You asked two things. Can the direction of each slope be read from the ~50 calibration points, instead of being fixed by hand? And can gates be found from the data, the way the Sigman group finds activity cliffs, instead of being hard-wired to one Shields descriptor? Both answers are yes, with one condition each. A sign is read by leaving it free and letting the fit decide, not by looking first and fixing it. A cliff found by the screen is only a proposal, which the model must then confirm.</p>
+
+<h3>Reading a slope's sign from 50 points</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Approach</th><th>How it works</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Probe, then fix</td><td class="wrap-ok">Look at the 50 points, decide each slope's sign, then fit with that sign fixed in the prior.</td><td class="wrap-ok">Rejected. The same points are used twice, once to choose the sign and once to fit, so the posterior claims more certainty than the data give. Simulation-based calibration would show the bias.</td></tr>
+<tr><td>Probe on half, fit on the rest</td><td class="wrap-ok">Choose the signs on 25 points, then fit on the other 25.</td><td class="wrap-ok">Valid, but rejected at 50 points. The fit loses half its data, and a sign wrongly fixed from 25 noisy points can never be undone.</td></tr>
+<tr><td>Leave the sign free</td><td class="wrap-ok">A prior centred on zero, so the fit uses all 50 points once. The posterior reports the probability that each slope is positive.</td><td class="wrap-ok"><span class="tag ok">adopted</span> The default. It reads the sign from the data in one coherent step, with its uncertainty attached.</td></tr>
+<tr><td>Fix by chemical argument</td><td class="wrap-ok">A sign stated with its reason before any data are seen, like Shields' four.</td><td class="wrap-ok">Allowed, but only with the reason written in the configuration.</td></tr>
+</tbody></table></div>
+<p>For example, a slope with 97% of its posterior draws above zero has been read as positive by the data. One at 60% has not been settled, so generated worlds, which are drawn from the posterior, vary in its sign as well as its size.</p>
+
+<h3>Finding activity cliffs, Sigman style</h3>
+<p>The screen (<code>calibrate/threshold_screen.py</code>) runs on the calibration points of one subsample, in six steps:</p>
+<ol>
+  <li><b>Label each run.</b> A run is active if its yield is at least the y-cut: 10% by default, as in the review's nickel example. A chemistry can set its own.</li>
+  <li><b>Choose what to screen.</b> Only descriptors of components with at least 8 different levels among the points. For Shields that means the ligands (12), not the bases or solvents (4 each).</li>
+  <li><b>Split each descriptor.</b> A one-node decision tree finds the threshold that best separates active from inactive runs. Active runs count 20 times as much as inactive ones, so the threshold almost never puts a working reaction on the "dead" side. Each split records its direction (active above or below the threshold), its accuracy, F1, MCC and recall.</li>
+  <li><b>Test against chance.</b> Shuffle the descriptor values among the levels 500 times, so that all runs with the same ligand keep the same value, and redo every split. Keep the best MCC of each shuffle, over all descriptors. A real split must beat 95% of these. Taking the best over all descriptors corrects for having searched many of them.</li>
+  <li><b>Nominate at most two gates</b>, strongest first, never two on the same component.</li>
+  <li><b>Let the data decide.</b> Each nominated gate becomes a structure candidate: a smooth gate on that descriptor, with its threshold's prior centred on the screen's cut (sd 0.5 in z units, about half a level spacing). It is kept only if it passes the elpd rule (Δelpd ≥ 4 and ≥ 2 standard errors). The whole screen runs again inside every cross-validation training fold, so a gate is never judged on points that helped place it.</li>
+</ol>
+
+<h3>What comes from the Sigman group, and what GymLab adds</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>Part</th><th>Sigman threshold tool</th><th>GymLab</th><th>Why the difference</th></tr></thead>
+<tbody>
+<tr><td>Active label</td><td class="wrap-ok">A y-cut the chemist chooses: 10% in the review's example, 5 in the tool's notebook</td><td class="wrap-ok">10% by default, set per chemistry</td><td class="wrap-ok">Same idea.</td></tr>
+<tr><td>The split</td><td class="wrap-ok">One-node decision tree, class weights 1 : 20</td><td class="wrap-ok">The same, rewritten on scikit-learn with attribution</td><td class="wrap-ok">Unchanged.</td></tr>
+<tr><td>Scores reported</td><td class="wrap-ok">Accuracy, F1, MCC, recall</td><td class="wrap-ok">The same</td><td class="wrap-ok">Unchanged.</td></tr>
+<tr><td>Is it real?</td><td class="wrap-ok">Judged by the chemist</td><td class="wrap-ok">Permutation test among levels, on the best MCC over all descriptors</td><td class="wrap-ok">With 50 points and many descriptors, a split that looks good by chance is easy to find.</td></tr>
+<tr><td>Which descriptors</td><td class="wrap-ok">Any</td><td class="wrap-ok">Only components with at least 8 levels</td><td class="wrap-ok">With 4 levels, a threshold cannot be told apart from a random effect.</td></tr>
+<tr><td>Several cliffs</td><td class="wrap-ok">The Ullmann work: a depth-3 tree with thresholds on three components</td><td class="wrap-ok">Up to two gates, multiplied</td><td class="wrap-ok">The review's guide of about 8–10 points per parameter (Sci. Adv. p. 8) at 50 points.</td></tr>
+<tr><td>What happens next</td><td class="wrap-ok">The threshold is the result</td><td class="wrap-ok">A proposal the model must confirm by elpd, screened again in each fold</td><td class="wrap-ok">A cliff found on 50 points is a hypothesis, not yet a fact.</td></tr>
+</tbody></table></div>
+
+<h3>What the tests show, and what has not been done</h3>
+<ul>
+  <li><b>Planted cliffs are found.</b> On synthetic data (50 runs over 12 "ligands", a cliff in one descriptor), the screen picks the right descriptor and direction, in both directions, places the cut within 0.3 z of the truth, and passes the permutation test.</li>
+  <li><b>Noise stays quiet.</b> On 10 synthetic data sets with no cliff, the test allows a gate in at most 2, and the screen stays within that. A descriptor with 4 levels is never screened.</li>
+  <li><b>Model and world agree.</b> With one or two gates, the fitting model and the world code give the same yields to within 10⁻⁸.</li>
+  <li><b>Version 1 already reproduces the real grid's cliffs.</b> Cliff share 0.228 on the real grid; 0.243 on sampled worlds measured once (10–90% range 0.17–0.26).</li>
+  <li><b>Not done yet.</b> The screen has never run on real Shields points, because Shields keeps its literature gate. It would run there for the first time in a version 2 (<a href="#discuss">Decisions to discuss</a>, item 1).</li>
+  <li><b>Not adopted.</b> A fully Bayesian search for gates over all descriptors. Threshold posteriors have several separate peaks, and the sampler already needed D-036 to pass SBC.</li>
+</ul>
 </section>
 
 <section id="validation">
