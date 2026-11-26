@@ -63,6 +63,13 @@ SOURCES: dict[str, Source] = {
             "https://doi.org/10.1038/s41586-020-2442-2 (Supplementary Data)",
         ),
         Source(
+            "olympus",
+            "git",
+            "external/olympus",
+            "440b6b58ebfcaa2391cff7e94b570fb4fda98d68",
+            "https://github.com/the-matter-lab/olympus",
+        ),
+        Source(
             "kraken_si",
             "archive",
             "external/kraken_db/ja1c09718_si_002.zip",
@@ -83,6 +90,7 @@ class RawFile:
 _DA = "experiments/data/direct_arylation"
 _DAX = "experiments/data/direct_arylation_extended"
 _HER = "resources/functions/Burger et al. 2020/data"
+_OLY = "src/olympus/datasets"
 
 REGISTRY: tuple[RawFile, ...] = (
     # Shields et al. direct arylation: the 1,728-reaction grid and its component tables.
@@ -117,6 +125,21 @@ REGISTRY: tuple[RawFile, ...] = (
     RawFile("burger2020_si", "", "burger2020/41586_2020_2442_MOESM2_ESM.csv"),
     # kraken DFT and xTB descriptor tables (catalogue, P0.4).
     RawFile("kraken_si", "descriptors.xlsx", "kraken/descriptors.xlsx"),
+    # Olympus datasets for the generality tests P1.11 and P1.12 (data only; Olympus itself is
+    # never installed, CLAUDE.md). Perera et al. 2018 Suzuki grid with its DFT descriptors,
+    # Ahneman et al. 2018 Buchwald-Hartwig case a, and the four Reizman Suzuki cases.
+    *(
+        RawFile("olympus", f"{_OLY}/dataset_{d}/{f}", f"olympus/{d}/{f}")
+        for d, files in (
+            ("suzuki_edbo", ("data.csv", "descriptors_dft.csv", "config.json", "description.txt")),
+            ("buchwald_a", ("data.csv", "config.json", "description.txt")),
+            *(
+                (f"suzuki_{c}", ("data.csv", "config.json", "description.txt"))
+                for c in ("i", "ii", "iii", "iv")
+            ),
+        )
+        for f in files
+    ),
 )
 
 

@@ -196,3 +196,10 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Rejected fits.** 12 of 60 at n_cal = 50 (20%), mostly ESS 150–370 at R̂ ≈ 1.02, against 7% in the SBC. On the GP baselines, scored on every subsample, the rejected subsamples are easier, not harder (M1 0.72 against 0.50). Excluding them does not flatter the grey box.
 
 *Claude Code; PI to review.*
+
+**D-045 (26 Nov 2026). P1.11 and P1.12 are back in Phase 1.** The PI asked for the two "should" tasks to be done in Phase 1, not deferred (they had been deferred under the plan's Section 14.2 priorities). Preparation so far:
+- The Olympus data are copied with checksums: the Perera Suzuki grid with its DFT descriptors, Buchwald–Hartwig case "a" and the four Reizman cases (`docs/data_cards/olympus.md`).
+- Two points are known before any configuration is written. Neither full grid varies temperature or concentration. Reizman's ligands are anonymised.
+- For P1.12, the lifecycle modules get closed forms in the reduced model, so comparing them needs no ODE inside NUTS: activation alone gives Λ = (k_act/(k_act − k_dec))·[(1 − e^{−k_dec t})/k_dec − (1 − e^{−k_act t})/k_act]; second-order deactivation alone gives Λ = ln(1 + k_dec2·C0·(1 − e^{−k_dec t})/k_dec)/(k_dec2·C0). The toy SBC showed that an ODE inside NUTS costs about 18 h per fit.
+
+*PI decision; Claude Code.*
