@@ -1,8 +1,3 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GymLab Build Guide</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -142,13 +137,13 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 <div class="figures">
   <div class="figure"><b>Phase 0</b><span>Complete and signed off (STOP 0)</span></div>
   <div class="figure"><b>P1.1–P1.6</b><span>Built, tested and committed</span></div>
-  <div class="figure"><b>Shields v2</b><span>Defined and frozen in code (D-052); its SBC and validation runs are pending</span></div>
+  <div class="figure"><b>Shields v2</b><span>Defined and frozen in code (D-052); SBC passed (89 of 100); validation running</span></div>
   <div class="figure"><b>P1.7–P1.10</b><span>Code committed; validation v1 passes M1–M8 (66 of 100 subsamples run)</span></div>
-  <div class="figure"><b>P1.11–P1.12</b><span>Back in scope; data, configuration and runners ready, fits pending</span></div>
+  <div class="figure"><b>P1.11–P1.12</b><span>P1.12 done: Reizman case i keeps the base structure; P1.11 awaits your data set</span></div>
   <div class="figure"><b>P2.1–P2.5</b><span>Solvers, data, priors, model, protocol and hypotheses written</span></div>
   <div class="figure"><b>Website</b><span>Built and tested; waiting for you to connect Railway</span></div>
   <div class="figure"><b>Sparsity dial</b><span>Built ahead of Phase 3 (D-048); the plan's four dials follow in Phase 3</span></div>
-  <div class="figure"><b class="num">215</b><span>automated tests pass before every commit</span></div>
+  <div class="figure"><b class="num">251</b><span>automated tests pass before every commit</span></div>
 </div>
 <h3>Added today (code only, no long runs)</h3>
 <ul>
@@ -176,7 +171,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <p><b>Validation version 1 passes M1–M8 at 50 calibration points.</b> The run was stopped at 66 of 100 subsamples to free the laptop. All 60 subsamples with 50 points, the ones the pass levels use, were complete, and with your agreement they were read. Over 48 accepted fits: rank agreement ρ = 0.73, top-5% recall 0.41 (only just above 0.40), predicted best in the measured top 5% in 81% of subsamples, interval coverage 0.91, dead-zone AUC 0.90. The model beats both black-box GPs on 4 of 5 metrics. Full report: <code>reports/phase1_validation.md</code>.</p>
   <p>Caveats (D-044): 12 of 60 fits failed their diagnostics and are excluded. Those subsamples are easier for the GPs, so the exclusion does not flatter the model. Structure selection fell back to the base model in 27 of 52 subsamples, because the base model's cross-validation fits failed their checks. Where the comparison did run, no candidate came close to the threshold.</p>
 </div>
-<p>246 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
+<p>251 automated tests pass. Each finished task is committed to <code>main</code> and pushed. Before every commit a gate script runs the linter (<code>ruff</code>), the formatter check, the type checker (<code>mypy</code>) and the test suite (<code>pytest</code>), and checks each tool's own exit status.</p>
 </section>
 
 <section id="pipeline">
@@ -841,6 +836,24 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 
 <section id="runs">
 <h2>Long runs: tonight's queue (D-054, redesigned in D-057)</h2>
+<h3>Overnight, 26–27 November: what ran and what stopped</h3>
+<div class="callout warn">
+<p><b>The main queue stopped at 00:56 on a bug of ours, and was restarted at 07:01 from the fixed code (D-059).</b> World 1 of selection recovery had no clear cliff on offer, so its record was written as skipped, as designed. The progress line printed next then read a field that skipped records do not have, and the error ended the run. Validation had not started, so no score was lost or read.</p>
+<p>A second fault turned up while tracing it. All five long-run pools collected results in the order the tasks were submitted. A slow first task therefore held back results that had already finished, and any one error ended the whole run. Every pool now records each result as it finishes. A task that fails is written beside the results with its traceback, and the run carries on; the validation report lists such subsamples in bold. 251 tests pass.</p>
+</div>
+<div class="table-scroll"><table>
+<thead><tr><th>Run</th><th>Result</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td>SBC of version 2</td><td><span class="tag ok">pass</span></td><td class="wrap-ok">89 of 100 fits accepted (version 1: 93). No parameter fails the family-wise gate. <code>sigma_rel</code> is flagged at 1% per parameter (p = 0.008), with a histogram that has no shape. One flag in 29 at that level happens about one night in four, so it is one to watch. Two parameters are set by their priors: <code>order_side</code> and <code>E_side</code>.</td></tr>
+<tr><td>Reizman prior predictive</td><td><span class="tag ok">pass</span></td><td class="wrap-ok">5.2% dead worlds, none saturated, inactive share 9.9% to 80.4% across draws. The first run of the universal rules on a second catalysis chemistry.</td></tr>
+<tr><td>P1.12, lifecycle modules on Reizman case i</td><td><span class="tag ok">done</span></td><td class="wrap-ok">Neither module meets the rule. Activation: Δelpd +1.5 (SE 2.1); second-order deactivation: −0.5 (SE 0.8). The base structure is selected and the fit accepted. Declared time and loading went through the configuration without error.</td></tr>
+<tr><td>Toy prior predictive, universal rules</td><td><span class="tag warn">fail</span></td><td class="wrap-ok">18.4% dead worlds (limit 10%), and the inactive share's 10th percentile is 49.2% (limit 25%). This is not a regression: the priors and the old statistics are unchanged. The toy's priors are sparser than the universal rules allow. Revising them is your call; nothing scheduled uses the toy.</td></tr>
+<tr><td>Formulation fit smoke</td><td><span class="tag warn">half</span></td><td class="wrap-ok">The base T6 model built from the configuration fits cleanly in 32 min. The pairwise model does not: r̂ 1.03, 37 divergences, tail ESS 75, after 2.2 h. Before the formulation validation, its pairwise terms need a sampling fix, or the selection must treat a failed pairwise fit as not kept.</td></tr>
+<tr><td>Selection recovery</td><td><span class="tag todo">running</span></td><td class="wrap-ok">Resumed at 07:01 with 3 of 24 records kept. In world 0 the screen nominated the planted gate, but the elpd rule did not keep it; in the null world nothing was nominated. Expected to finish around 09:00.</td></tr>
+<tr><td>Validation v2 at 50 points</td><td><span class="tag todo">queued</span></td><td class="wrap-ok">Starts after recovery, logged first. Expected to take about 14–18 h, so it should finish late tonight or early on 28 November.</td></tr>
+<tr><td>P1.8, M9, M10, learning curve</td><td><span class="tag todo">queued</span></td><td class="wrap-ok">Part b waits for the main queue. It runs P1.8, M9 and M10 only if version 2 passes M1–M8, then the learning curve, about 14 h more. Keep the laptop on mains with the lid open.</td></tr>
+</tbody></table></div>
+<h3>The queue as designed</h3>
 <div class="callout">
 <p><b>One command runs tonight's tests in order, with the checks built in:</b></p>
 <p><code>uv run python -m gymlab.validate.queue_v2</code></p>
@@ -982,5 +995,3 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 </footer>
 </main>
 </div>
-
-</html>
