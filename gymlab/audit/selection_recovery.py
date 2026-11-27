@@ -25,12 +25,13 @@ from __future__ import annotations
 import argparse
 import json
 import time
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from gymlab.parallel import run_tasks, short_error
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "data" / "processed" / "selection_recovery"
@@ -161,14 +162,20 @@ def run(chemistry: str, worlds: int, workers: int, seed: int, all_candidates: bo
     todo = [(i, arm, chemistry, seed, all_candidates) for i in range(worlds)
             for arm in ("gated", "null") if (i, arm) not in done]  # fmt: skip
     print(f"{len(done)} done, {len(todo)} to run with {workers} workers", flush=True)
-    with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as pool:
-        for line in pool.map(_worker, todo):
-            with path.open("a", encoding="utf-8") as f:
-                f.write(line + "\n")
-            r = json.loads(line)
-            print(f"world {r['world']} {r['arm']}: kept {r['kept_gates']} "
-                  f"({r['seconds']:.0f} s)", flush=True)  # fmt: skip
+    for task, line, error in run_tasks(_worker, todo, workers):
+        if error is not None:  # not recorded, so a rerun retries it
+            print(f"world {task[0]} {task[1]}: ERROR {short_error(error)}\n{error}", flush=True)
+            continue
+        with path.open("a", encoding="utf-8") as f:
+            f.write(line + "\n")
+        print(describe(json.loads(line)), flush=True)
     return path
+
+
+def describe(r: dict[str, Any]) -> str:
+    """One progress line for a record, skipped or fitted."""
+    what = f"skipped ({r['skipped']})" if r.get("skipped") else f"kept {r['kept_gates']}"
+    return f"world {r['world']} {r['arm']}: {what} ({r['seconds']:.0f} s)"
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:

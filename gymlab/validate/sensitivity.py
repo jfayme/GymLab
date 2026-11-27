@@ -25,13 +25,13 @@ import copy
 import json
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from gymlab.parallel import run_tasks, short_error
 from gymlab.validate.protocol import (
     COMPONENTS,
     CONFIG,
@@ -164,11 +164,16 @@ def run(version: int, workers: int, seed: int) -> None:
         if not (folder / f"{v}__{k}.json").exists()
     ]
     print(f"{len(todo)} variant fits to run", flush=True)
-    with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as pool:
-        for line in pool.map(_worker, todo):
-            rec = json.loads(line)
-            (folder / f"{rec['variant']}__{rec['key']}.json").write_text(line, encoding="utf-8")
-            print(f"{rec['variant']} {rec['key']}: accepted={rec['accepted']}", flush=True)
+    for task, line, error in run_tasks(_worker, todo, workers):
+        name = f"{task[0]}__{task[1]}"
+        if error is not None:  # kept visible beside the results; a rerun retries it (D-059)
+            (folder / f"{name}.error.txt").write_text(error, encoding="utf-8")
+            print(f"{task[0]} {task[1]}: ERROR {short_error(error)}\n{error}", flush=True)
+            continue
+        rec = json.loads(line)
+        (folder / f"{name}.json").write_text(line, encoding="utf-8")
+        (folder / f"{name}.error.txt").unlink(missing_ok=True)
+        print(f"{rec['variant']} {rec['key']}: accepted={rec['accepted']}", flush=True)
 
 
 def reference_fit(version: int, seed: int) -> Path:

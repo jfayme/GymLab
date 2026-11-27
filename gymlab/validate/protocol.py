@@ -31,11 +31,12 @@ import json
 import os
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from gymlab.parallel import run_tasks, short_error
 
 os.environ.setdefault("PYTENSOR_FLAGS", "cxx=")
 
@@ -276,12 +277,18 @@ def run(version: int, workers: int, seed: int, only: str | None = None,
     todo = [(s.key, s.rows, version, seed + i, config) for i, s in enumerate(subs)
             if not (folder / f"{s.key}.json").exists()]  # fmt: skip
     print(f"{len(subs) - len(todo)} done, {len(todo)} to run with {workers} workers", flush=True)
-    with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as pool:
-        for line in pool.map(_worker, todo):
-            rec = json.loads(line)
-            (folder / f"{rec['key']}.json").write_text(line, encoding="utf-8")
-            print(f"{rec['key']}: {rec['selection']['structure']}, accepted={rec['accepted']}, "
-                  f"{rec['fit_seconds']:.0f} s", flush=True)  # fmt: skip
+    for task, line, error in run_tasks(_worker, todo, workers):
+        key = task[0]
+        err_file = folder / f"{key}.error.txt"
+        if error is not None:  # kept visible: the report lists it; a rerun retries it (D-059)
+            err_file.write_text(error, encoding="utf-8")
+            print(f"{key}: ERROR {short_error(error)}\n{error}", flush=True)
+            continue
+        rec = json.loads(line)
+        (folder / f"{key}.json").write_text(line, encoding="utf-8")
+        err_file.unlink(missing_ok=True)
+        print(f"{key}: {rec['selection']['structure']}, accepted={rec['accepted']}, "
+              f"{rec['fit_seconds']:.0f} s", flush=True)  # fmt: skip
 
 
 def main(argv: list[str] | None = None) -> int:

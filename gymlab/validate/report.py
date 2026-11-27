@@ -88,6 +88,7 @@ def write_report(folder: Path, version: int, report_name: str = "phase1_validati
     paired = [r for r in main if "grey" in r]
     ev = {m: evaluate(paired, m) for m in MODELS}
     ok = passes(ev["grey"])
+    errored = sorted(p.name.removesuffix(".error.txt") for p in folder.glob("*.error.txt"))
     lines = [
         f"# Phase 1 validation: catalysis world, model version {version} (P1.7)",
         "",
@@ -101,7 +102,14 @@ def write_report(folder: Path, version: int, report_name: str = "phase1_validati
         f"- Subsamples: {len(recs)} of 100 run. Fits passing every Section 6.5 diagnostic: "
         f"{len(recs) - len(rejected)}. Rejected, and excluded: "
         + (", ".join(f"`{k}`" for k in rejected) or "none")
-        + ".",
+        + "."
+        + (
+            " **Raised an error, no result** (traceback beside the results; D-059): "
+            + ", ".join(f"`{k}`" for k in errored)
+            + "."
+            if errored
+            else ""
+        ),
         f"- Pass levels are applied to the n_cal = {MAIN_N} subsamples "
         f"({ev['grey']['n']} usable fits).",
         "",

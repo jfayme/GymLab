@@ -29,11 +29,12 @@ import json
 import os
 import sys
 import time
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+
+from gymlab.parallel import run_tasks, short_error
 
 os.environ.setdefault("PYTENSOR_FLAGS", "cxx=")
 
@@ -161,11 +162,11 @@ def run(n: int, n_cal: int, seed: int, workers: int, config: str) -> None:
         done = {json.loads(line)["i"] for line in path.read_text(encoding="utf-8").splitlines()}
     todo = [(i, n_cal, seed, config) for i in range(n) if i not in done]
     print(f"{len(done)} done, {len(todo)} to run with {workers} workers", flush=True)
-    with (
-        ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1) as pool,
-        open(path, "a", encoding="utf-8") as fh,
-    ):
-        for line in pool.map(_worker, todo):
+    with open(path, "a", encoding="utf-8") as fh:
+        for task, line, error in run_tasks(_worker, todo, workers):
+            if error is not None:  # not recorded, so a rerun retries it (D-059)
+                print(f"sim {task[0]}: ERROR {short_error(error)}\n{error}", flush=True)
+                continue
             fh.write(line + "\n")
             fh.flush()
             rec = json.loads(line)

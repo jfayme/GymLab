@@ -71,5 +71,10 @@ def test_summary_counts(arm: str) -> None:
 def test_wilson_interval_and_skipped_worlds() -> None:
     lo, hi = sr.wilson(6, 12)
     assert 0.2 < lo < 0.3 and 0.7 < hi < 0.8
-    s = sr.summary([{"world": 0, "arm": "gated", "skipped": "no clear cliff", "seconds": 0.0}])
+    skipped = {"world": 1, "arm": "gated", "skipped": "no clear cliff", "seconds": 0.0}
+    s = sr.summary([skipped])
     assert s["skipped"] == 1 and s["n_gated"] == 0
+    # the progress line of a skipped world (a KeyError here stopped the run of 27 November)
+    assert sr.describe(skipped) == "world 1 gated: skipped (no clear cliff) (0 s)"
+    fitted = {"world": 0, "arm": "null", "kept_gates": [], "seconds": 79.4}
+    assert sr.describe(fitted) == "world 0 null: kept [] (79 s)"

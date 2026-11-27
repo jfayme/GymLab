@@ -22,13 +22,13 @@ from __future__ import annotations
 
 import argparse
 import json
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from gymlab.parallel import run_tasks, short_error
 from gymlab.validate.protocol import COMPONENTS, CONDITIONS, DESIGN, OUT, _context
 
 SEEDS = 50
@@ -117,8 +117,11 @@ def run(version: int, workers: int) -> Path:
     lands = landscapes(version)
     todo = [(n, x, y, s) for n, y in lands.items() for s in range(SEEDS) if (n, s) not in done]
     print(f"{len(done)} done, {len(todo)} to run", flush=True)
-    with ProcessPoolExecutor(max_workers=workers) as pool, open(path, "a", encoding="utf-8") as fh:
-        for rec in pool.map(_one, todo, chunksize=4):
+    with open(path, "a", encoding="utf-8") as fh:
+        for task, rec, error in run_tasks(_one, todo, workers, max_tasks_per_child=None):
+            if error is not None:  # not recorded, so a rerun retries it (D-059)
+                print(f"{task[0]} seed {task[3]}: ERROR {short_error(error)}\n{error}", flush=True)
+                continue
             fh.write(json.dumps(rec) + "\n")
             fh.flush()
     return path
