@@ -269,7 +269,7 @@
       L.work = S.ligands ? S.ligands.filter((e) => L.idx.has(e)) : originals();
       const [dx, dy] = body.descriptors;
       $("lig-note").innerHTML = `${body.entry.length.toLocaleString()} phosphines from kraken, placed by the model's ligand descriptors:
-        <b>${dx}</b> across (steric bulk) and <b>${dy}</b> up (electron richness at phosphorus).
+        <b>${dx}</b> across (steric bulk) and <b>${dy}</b> up (the electrostatic potential minimum near phosphorus: lower means a more electron-rich phosphorus).
         ${body.n_inside} lie inside the outline of the 12 Shields ligands. Swap any ligand, then press Compute.`;
       $("lig-ui").hidden = false;
       drawLigands();
