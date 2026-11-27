@@ -45,8 +45,10 @@ from gymlab.validate.protocol import (
     predict,
 )
 
+# no_descriptors: D-049's one-hot control, added after the others (D-073); last, so the
+# earlier variants keep their seeds
 VARIANTS = ("noise_half", "noise_double", "gate_off", "literature", "lod_0.5", "lod_2",
-            "alt_descriptors", "template_T2")  # fmt: skip
+            "alt_descriptors", "template_T2", "no_descriptors")  # fmt: skip
 SUBSAMPLES = [f"n50_{kind}_{i:02d}" for kind in ("random", "spacefill") for i in range(10)]
 MOVE = 0.05
 REF_OUT = ROOT / "data" / "processed" / "reference_fit"
@@ -110,6 +112,14 @@ def variant_context(name: str) -> dict[str, Any]:
         c["enc"] = shields_encoder(cfg)
         c["e_all"] = c["enc"].encode(c["grid"][DESIGN])
         c["levels"] = level_descriptors(cfg)
+    if name == "no_descriptors":  # identities only, through the structured residuals (D-049)
+        factors = {k: (f.model_copy(update={"descriptors": []}) if f.role == "component" else f)
+                   for k, f in cfg.factors.items()}  # fmt: skip
+        cfg = cfg.model_copy(update={"factors": factors, "signs": {}})
+        c["enc"] = shields_encoder(cfg)
+        c["e_all"] = c["enc"].encode(c["grid"][DESIGN])
+        # c["levels"] keeps the real descriptors: M7b still asks whether the predicted level
+        # means follow the measured descriptor trends
     priors = PriorSpec(raw)
     spec = model_spec(cfg, c["enc"], priors)
     if name == "gate_off":

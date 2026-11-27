@@ -80,13 +80,20 @@ def _features() -> np.ndarray:
     return gp_features(c["grid"], c["e_all"].z, COMPONENTS, CONDITIONS)[0].x
 
 
-def _one(args: tuple[str, np.ndarray, np.ndarray, int]) -> dict[str, Any]:
+def _one(args: tuple[str, np.ndarray, np.ndarray, int, str]) -> dict[str, Any]:
     from gymlab.baselines.gpei import gp_ei, random_search
 
-    name, x, y, seed = args
-    g, r = gp_ei(x, y, seed), random_search(y, seed)
+    name, x, y, seed, gp_model = args
+    g, r = gp_ei(x, y, seed, model=gp_model), random_search(y, seed)
     return {"landscape": name, "seed": seed, "gp_ei": g.experiments, "gp_ei_reached": g.reached,
-            "random": r.experiments, "random_reached": r.reached}  # fmt: skip
+            "gp_fit_failures": g.fit_failures, "random": r.experiments,
+            "random_reached": r.reached}  # fmt: skip
+
+
+def runs_file(version: int, gp_model: str) -> Path:
+    """legacy: the run of D-064; default: BoTorch's standard GP (D-073), kept apart."""
+    name = "m9_runs.jsonl" if gp_model == "legacy" else f"m9_runs_{gp_model}.jsonl"
+    return OUT / f"v{version}" / name
 
 
 def edbo_published() -> tuple[float, int, int, int]:
@@ -103,19 +110,19 @@ def edbo_published() -> tuple[float, int, int, int]:
     return float(np.nanmedian(effort)), int(np.sum(np.isfinite(effort))), n_runs, per_run
 
 
-def run(version: int, workers: int) -> Path:
+def run(version: int, workers: int, gp_model: str = "legacy") -> Path:
     from gymlab.validate.protocol import CONFIG as SHIELDS
     from gymlab.validate.protocol import check_version
 
     check_version(SHIELDS, version)  # records and configuration must agree (D-052)
-    folder = OUT / f"v{version}"
-    path = folder / "m9_runs.jsonl"
+    path = runs_file(version, gp_model)
     done = set()
     if path.exists():
         done = {(r["landscape"], r["seed"]) for r in map(json.loads, path.read_text().splitlines())}
     x = _features()
     lands = landscapes(version)
-    todo = [(n, x, y, s) for n, y in lands.items() for s in range(SEEDS) if (n, s) not in done]
+    todo = [(n, x, y, s, gp_model) for n, y in lands.items() for s in range(SEEDS)
+            if (n, s) not in done]  # fmt: skip
     print(f"{len(done)} done, {len(todo)} to run", flush=True)
     with open(path, "a", encoding="utf-8") as fh:
         for task, rec, error in run_tasks(_one, todo, workers, max_tasks_per_child=None):
@@ -127,9 +134,9 @@ def run(version: int, workers: int) -> Path:
     return path
 
 
-def summarise(version: int) -> str:
+def summarise(version: int, gp_model: str = "legacy") -> str:
     folder = OUT / f"v{version}"
-    recs = [json.loads(x) for x in (folder / "m9_runs.jsonl").read_text().splitlines()]
+    recs = [json.loads(x) for x in runs_file(version, gp_model).read_text().splitlines()]
     real = [r for r in recs if r["landscape"] == "real"]
     worlds = [r for r in recs if r["landscape"] != "real"]
     med = {s: (float(np.median([r[s] for r in real])), float(np.median([r[s] for r in worlds])))
@@ -165,7 +172,13 @@ def summarise(version: int) -> str:
         "",
     ]
     text = "\n".join(lines)
-    (folder / "m9.md").write_text(text, encoding="utf-8")
+    if gp_model != "legacy":  # the validation report keeps the run it was written from
+        text = text.replace(
+            "## M9: optimiser behaviour", f"## M9 with GP-EI model '{gp_model}' (D-073)"
+        )
+    (folder / ("m9.md" if gp_model == "legacy" else f"m9_{gp_model}.md")).write_text(
+        text, encoding="utf-8"
+    )
     return text
 
 
@@ -174,10 +187,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--version", type=int, required=True)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--summarise-only", action="store_true")
+    parser.add_argument(
+        "--gp-ei",
+        choices=("legacy", "default"),
+        default="legacy",
+        help="legacy: D-064's GP; default: BoTorch's standard GP (D-073)",
+    )
     args = parser.parse_args(argv)
     if not args.summarise_only:
-        run(args.version, args.workers)
-    print(summarise(args.version))
+        run(args.version, args.workers, args.gp_ei)
+    print(summarise(args.version, args.gp_ei))
     return 0
 
 
