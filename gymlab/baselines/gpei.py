@@ -34,15 +34,18 @@ def _goal(y: np.ndarray) -> float:
     return TARGET * float(np.max(y))
 
 
-def random_search(y: np.ndarray, seed: int) -> Run:
+def random_search(y: np.ndarray, seed: int, truth: np.ndarray | None = None) -> Run:
+    """``truth`` (optional): judge success on true yields while ``y`` is what is observed
+    (noisy worlds, D-068); by default the observed landscape is also the judge, as in M9."""
+    judge = y if truth is None else truth
     order = np.random.default_rng(np.random.SeedSequence([seed, 0xA5])).permutation(len(y))
-    hits = np.flatnonzero(y[order] >= _goal(y))
+    hits = np.flatnonzero(judge[order] >= _goal(judge))
     if hits.size == 0 or hits[0] >= BUDGET:
         return Run("random", seed, BUDGET + BATCH, False)
     return Run("random", seed, int(BATCH * (hits[0] // BATCH + 1)), True)
 
 
-def gp_ei(x: np.ndarray, y: np.ndarray, seed: int) -> Run:
+def gp_ei(x: np.ndarray, y: np.ndarray, seed: int, truth: np.ndarray | None = None) -> Run:
     import torch
     from botorch.acquisition.logei import qLogExpectedImprovement
     from botorch.fit import fit_gpytorch_mll
@@ -55,11 +58,12 @@ def gp_ei(x: np.ndarray, y: np.ndarray, seed: int) -> Run:
     torch.manual_seed(seed)
     torch.set_num_threads(1)
     rng = np.random.default_rng(np.random.SeedSequence([seed, 0xE1]))
-    goal = _goal(y)
+    judge = y if truth is None else truth
+    goal = _goal(judge)
     tx = torch.as_tensor(x, dtype=torch.float64)
     chosen = list(rng.choice(len(y), BATCH, replace=False))
     while True:
-        best = float(np.max(y[chosen]))
+        best = float(np.max(judge[chosen]))
         if best >= goal:
             return Run("gp_ei", seed, len(chosen), True)
         if len(chosen) >= BUDGET:

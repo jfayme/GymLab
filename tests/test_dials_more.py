@@ -98,6 +98,9 @@ def test_alignment_flips_trends_and_hides_names_above_half() -> None:
     card_levels = {f.name: f.levels for f in w.card.factors}
     assert "BrettPhos" not in card_levels["ligand"]
     assert sorted(card_levels["ligand"]) == sorted(names["ligand"].values())
+    for s in SEEDS:  # D-068: flipping trends moves the top; it must not widen it
+        a = world(s, alignment=1.0)
+        assert near_best(a.params, POOL) <= near_best(world(s).params, POOL)
 
 
 def test_hidden_phenomenon_is_recorded_moves_the_top_and_does_not_widen_it() -> None:

@@ -608,3 +608,18 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - P3.5's choice of dial ranges, using GP-EI, random search and the correct-structure agent, remains to run.
 
 *PI request; Claude Code (design, measurement and build).*
+## D-068 (27 Nov 2026). Dial ranges: a preview of P3.5 with two of the three strategies
+
+- **What ran.** `gymlab/audit/dial_ranges.py`, report `reports/phase3_dial_ranges_preview.md`. For each dial at 0.25, 0.5, 0.75 and 1 (and all at 0), on 8 prior worlds of the catalysis chemistry, GP-EI and random search (20 seeds each, 3,360 runs) look for 90% of the world's true best yield. They observe one measured round, with noise, failed runs and the detector ceiling. Success is judged on the true yield, so a lucky noisy reading is not rewarded (`gpei.py` gains a `truth` argument; M9's default is unchanged). Section 9.5's third strategy, the correct-structure agent, comes in Phase 4, so no range is chosen here. Prior worlds only: no real outcome is read.
+- **The worlds differ more than the dials.** At dial 0 the share of the pool within 90% of the best is 0.3–0.6% in worlds 1–3, 3.9% and 9.1% in worlds 4 and 6, and 31–65% in worlds 5, 7 and 8. In the last three, any strategy lands near the best within the first batch of five, so no dial except sparsity can show an effect there. For comparison, random search on the real grid needs 68 experiments (M9), a near-best share of about 1%. Pooled medians hide this, so the report gives each world and its near-best share. This is M9's finding again (D-064), from prior worlds: many core worlds are too easy, and the cause is the saturated top, not the dials.
+- **Effects on the worlds that can show them (1–4, 6).**
+  - Sparsity makes every world harder for both strategies (random needs 2–4 times more experiments at dial 1), and random/GP-EI rises from 1.5 to 3.9: it keeps discriminating.
+  - Noise slows GP-EI (world 1: 25 → 40; world 2: 58 → 90; world 3: 25 → 38) and, by construction, leaves random search unchanged. On world 2 GP-EI becomes no better than random.
+  - Roughness slows random search on worlds 1–3 at some values (world 1: 108 → 235 at 0.5) and GP-EI on world 3 at 1 (25 → 58).
+  - The hidden phenomenon makes world 2 much harder (random never reaches the target at 0.75 and 1) and world 6 slightly.
+- **Defect found and fixed: alignment widened the top.** Without a guard, flipping descriptor trends enlarged the near-best region of worlds 2 and 3, so random search became 4–8 times *faster* (world 3: 230 → 30). Alignment now passes through `keep_top`, as roughness and the hidden phenomenon do (D-067); the 640 alignment runs were redone and the unguarded ones kept in `data/processed/dial_ranges/runs_alignment_unguarded.jsonl`. After the fix, random search needs at least as many experiments as at dial 0 on every world except world 2 at 0.5–1 (82 → 100, harder) and world 4 (unchanged). Test: alignment 1 never enlarges the near-best count (`tests/test_dials_more.py`).
+- **Consequences.**
+  - P3.5 should screen worlds before judging dials: a world whose near-best share is far above the real grid's cannot discriminate between strategies. Proposed: report the near-best share with every world (explorer, D-069) and let the version 3 noise and ligand-tail fixes (ideas 1 and 3 in the guide's list) bring dial-0 worlds closer to the real grid.
+  - The success measure here only asks whether an experiment *landed* near the best. Noise matters more for whether the agent *knows* it did; the evaluator's Finding score (Section 11.2) covers that and should be added when the correct-structure agent arrives.
+
+*Claude Code (design, run and report).*

@@ -313,8 +313,10 @@ def apply_dials(params: WorldParams, pool: Encoded, dials: dict[str, float],
         if not 0.0 <= float(v) <= 1.0:
             raise ValueError(f"{k} dial must be in [0, 1], got {v}")
     layers: Layers = []
-    if dials.get("alignment", 0.0):
+    if dials.get("alignment", 0.0):  # guarded too: flips widened the top in a preview (D-068)
+        before = params
         params = apply_alignment(params, float(dials["alignment"]), seed)
+        params, _ = keep_top(before, params, pool)
     if dials.get("hidden", 0.0):
         before = params
         params, layer = apply_hidden(params, pool, float(dials["hidden"]), seed)
