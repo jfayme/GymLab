@@ -874,3 +874,33 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - The gate-recovery study (D-053) still measures the screen over every screenable descriptor. It was written for version 2 and is not rerun here.
 
 *PI decisions; Claude Code (rules as written, prior predictive run).*
+
+## D-079 (27 Nov 2026). Arm B of the data-requirements study: design, pre-registered before it runs
+
+- **Purpose** (D-075; proposal, data-requirements study): how many experiments n and distinct ligands L a version 3 world needs to recover its active ligand descriptors, get their signs, predict and extrapolate to new ligands; and, first, the horseshoe's p0 by D-078's rule. Simulated worlds only: no real outcome is read, so Arm B may shape version 3's choices (D-075).
+- **Worlds** (`audit/data_requirements.py`). One world per cell and seed index, the same for every p0, so the p0 values are compared on the same worlds and the same calibration rows:
+  - L + 6 kraken phosphines drawn without replacement, never one of the 12 Shields ligands; the 6 are held out;
+  - version 3 prior parameters over them;
+  - the ligand slopes replaced by a planted truth:
+    - k of the 20 candidates active, each with a turnover slope of random sign and size 0.25 + |Normal(0, 0.5)| per IQR;
+    - the side slope equal to that plus Normal(0, 0.375) (D-034);
+    - no deactivation slope;
+    - every other ligand slope exactly zero;
+  - bounded noise with σ_tot = 4% ("low", the prior's median) or 8% ("high"), w = 1/7.
+- **Fits.** n random designs from the L ligands' grid, measured once (failed runs dropped, below the detection limit read as 0). They are fitted by the version 3 model with the base structure (structure selection is not studied) and the horseshoe at p0, through the DataGuard, with the default sampler settings and acceptance rule. Only accepted fits are summarised, and acceptance is reported.
+- **Measures:**
+  - recovery: precision and recall of the selected descriptors (D-078's rule) against the active ones;
+  - sign recall: active descriptors selected with the true sign;
+  - recovered against true mechanistic share;
+  - M1: Spearman ρ on the L ligands' designs outside the calibration rows;
+  - new-ligand ρ: on the 6 held-out ligands' grid, their corrections drawn as in P1.9 (`extend_new_levels`).
+- **Stages.**
+  - `p0`: L = 12, n = 50, both noise levels, k = 1, 2, 4, 8, p0 = 1, 2, 4, ten seeds: 240 fits.
+  - `choose`: D-078's rule. For each p0 and k, the mean new-ligand ρ over seeds and noise levels; the worst over k; the best worst case wins. p0 values within one standard error of the best one's worst case tie. Ties go to the mean sign recall, then to the smaller p0. A k with no accepted fit counts as the worst possible case.
+  - `grid`: L = 6, 12, 24, 48; k = 1, 2, 4, 8; n = 25, 100, 400; both noise levels; ten seeds; the chosen p0: 960 fits.
+  
+  This is the proposal's reduced design: L and k fully crossed, n at three levels. The recommendation table marks cells with mean M1 ≥ 0.6 and sign recall ≥ 0.8 (the plan's M1 level and D-061's sign recall). New-ligand ρ is reported with no pass level.
+- **Smoke run** (one p0-stage fit, not saved): 188 s on one process. The fit had one divergence, so it was not accepted. The planted slope (−0.62 on `nbo_lp_P_e_boltz`) was not selected at n = 50 with p0 = 1. True share 0.89 against 0.83 recovered; M1 0.76; new-ligand ρ 0.67.
+- **Then.** After `choose`, p0 goes into the priors file. The prior predictive check is rerun, and version 3 is pre-registered in the validation log (configuration hash, priors SHA-256, catalogue v1, commit, seeds) before SBC.
+
+*Claude Code (design, on D-075 and D-078).*
