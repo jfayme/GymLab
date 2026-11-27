@@ -137,7 +137,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 <div class="figures">
   <div class="figure"><b>Phase 0</b><span>Complete and signed off (STOP 0)</span></div>
   <div class="figure"><b>P1.1–P1.6</b><span>Built, tested and committed</span></div>
-  <div class="figure"><b>Shields v2</b><span>Defined and frozen in code (D-052); SBC passed (89 of 100); validation running</span></div>
+  <div class="figure"><b>Shields v2</b><span>SBC passed (89 of 100); validation passes M1–M8 on 38 fits (ρ 0.69)</span></div>
   <div class="figure"><b>P1.7–P1.10</b><span>Code committed; validation v1 passes M1–M8 (66 of 100 subsamples run)</span></div>
   <div class="figure"><b>P1.11–P1.12</b><span>P1.12 done: Reizman case i keeps the base structure; P1.11 awaits your data set</span></div>
   <div class="figure"><b>P2.1–P2.5</b><span>Solvers, data, priors, model, protocol and hypotheses written</span></div>
@@ -866,9 +866,9 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td>P1.12, lifecycle modules on Reizman case i</td><td><span class="tag ok">done</span></td><td class="wrap-ok">Neither module meets the rule. Activation: Δelpd +1.5 (SE 2.1); second-order deactivation: −0.5 (SE 0.8). The base structure is selected and the fit accepted. Declared time and loading went through the configuration without error.</td></tr>
 <tr><td>Toy prior predictive, universal rules</td><td><span class="tag warn">fail</span></td><td class="wrap-ok">18.4% dead worlds (limit 10%), and the inactive share's 10th percentile is 49.2% (limit 25%). This is not a regression: the priors and the old statistics are unchanged. The toy's priors are sparser than the universal rules allow. Revising them is your call; nothing scheduled uses the toy.</td></tr>
 <tr><td>Formulation fit smoke</td><td><span class="tag warn">half</span></td><td class="wrap-ok">The base T6 model built from the configuration fits cleanly in 32 min. The pairwise model does not: r̂ 1.03, 37 divergences, tail ESS 75, after 2.2 h. Before the formulation validation, its pairwise terms need a sampling fix, or the selection must treat a failed pairwise fit as not kept.</td></tr>
-<tr><td>Selection recovery</td><td><span class="tag todo">running</span></td><td class="wrap-ok">Resumed at 07:01 with 3 of 24 records kept. In world 0 the screen nominated the planted gate, but the elpd rule did not keep it; in the null world nothing was nominated. Expected to finish around 09:00.</td></tr>
-<tr><td>Validation v2 at 50 points</td><td><span class="tag todo">queued</span></td><td class="wrap-ok">Starts after recovery, logged first. Expected to take about 14–18 h, so it should finish late tonight or early on 28 November.</td></tr>
-<tr><td>P1.8, M9, M10, learning curve</td><td><span class="tag todo">queued</span></td><td class="wrap-ok">Part b waits for the main queue. It runs P1.8, M9 and M10 only if version 2 passes M1–M8, then the learning curve, about 14 h more. Keep the laptop on mains with the lid open.</td></tr>
+<tr><td>Selection recovery</td><td><span class="tag ok">done</span></td><td class="wrap-ok">At 50 points the elpd rule kept a clear planted cliff in 2 of 10 gated worlds (20%; 95% interval 6–51%). The screen had nominated it in 6 of the 9 worlds it screened. No gate was kept in any of the 10 worlds without one. The rule is conservative: it rarely adds a false gate, and usually misses a true one.</td></tr>
+<tr><td>Validation v2, all 100 subsamples</td><td><span class="tag ok">pass</span></td><td class="wrap-ok"><b>M1–M8 pass</b> on 38 accepted fits at 50 points: ρ 0.69, top-5% recall 0.42, best in the top 5% in 76%, coverage 0.89, dead-zone AUC 0.89, and 4 of 5 against both GPs. This is close to version 1 (ρ 0.73, recall 0.41), without literature signs or gate. Every subsample chose the base structure. 37 of 100 fits were rejected on mixing, traced to the noise terms (D-061). Run on 14 workers from 07:56 to 13:00 (D-060).</td></tr>
+<tr><td>P1.8, M9, M10</td><td><span class="tag todo">running</span></td><td class="wrap-ok">Started at 13:00, after the pass: the reference fit on all 1,728 points, then 8 sensitivity variants on 20 subsamples, M9 and M10. The learning curve is already done.</td></tr>
 </tbody></table></div>
 <h3>The queue as designed</h3>
 <div class="callout">
