@@ -28,7 +28,8 @@ from gymlab.web import content
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOWCASE = {1: "Prior world 1", 2: "Prior world 2", 3: "Prior world 3"}
-LIMITS = {"episode": (30, 3600), "round": (900, 3600), "viewer": (60, 3600)}  # (count, seconds)
+# (count, seconds); "viewer" counts only worlds not yet computed (each takes about a second)
+LIMITS = {"episode": (30, 3600), "round": (900, 3600), "viewer": (150, 3600)}
 
 
 class Limiter:
@@ -164,36 +165,54 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     @app.get("/api/v1/worlds/<int:seed>/landscape")
     def world_landscape(seed: int) -> Response | tuple[Response, int]:
-        """A showcase world's true yield on a fine grid, for the explorer (viz.landscape).
-        Dial values are rounded to 0.05, so cached worlds are shared between visitors."""
+        """A showcase world's true yield on a fine grid, for the explorer (viz.landscape), with
+        optional dials and what-if edits of its parameters (D-066), computed by the real engine
+        when the visitor presses Compute. Dial values are rounded to 0.05; every result is
+        cached, so a setting already computed by anyone costs nothing."""
+        import hashlib
+        import json
+
+        from gymlab.viz.landscape import EDIT_TEXT, EDITS, apply_edits, check_edits, landscape
+        from gymlab.worlds.dials import KNOWN
+        from gymlab.worlds.sampler import make_world, sample_prior_params, shields_encoder
+
         if seed not in SHOWCASE:
             abort(404)
+        args = dict(request.args)
+        dial_args = {k: v for k, v in args.items() if k in KNOWN}
+        edit_args = {k: v for k, v in args.items() if k not in KNOWN}
+        cfg, _ = runner.config_and_pool("shields_direct_arylation")
+        enc = runner.site_encoder(cfg) or shields_encoder(cfg)
         try:
-            dials = runner.check_dials(dict(request.args) or None)
-        except runner.EpisodeError as e:
-            return jsonify(error=str(e)), 400
+            dials = runner.check_dials(dial_args or None)
+            edits = check_edits(edit_args, tuple(enc.descriptor_names))
+        except (runner.EpisodeError, ValueError) as e:
+            return jsonify(error=str(e), editable=sorted([*EDITS, *EDIT_TEXT])), 400
         dials = {k: round(round(v / 0.05) * 0.05, 2) for k, v in dials.items()}
         dials = {k: v for k, v in dials.items() if v}
         mode = "_synthetic" if runner.synthetic_descriptors() else ""  # never mix the two (D-062)
         tag = "".join(f"_{k}{v:.2f}" for k, v in sorted(dials.items()))
+        if edits:
+            key = json.dumps(edits, sort_keys=True).encode()
+            tag += "_e" + hashlib.sha256(key).hexdigest()[:16]
         path = viewer_cache / f"landscape_{seed}{mode}{tag}.json"
         if not path.exists():
             if not limiter.allow("viewer", client()):
                 return jsonify(error="too many new worlds from this address; try later"), 429
-            import json
-
-            from gymlab.viz.landscape import landscape
-            from gymlab.worlds.sampler import prior_world
-
-            cfg, _ = runner.config_and_pool("shields_direct_arylation")
-            world = prior_world(cfg, seed, encoder=runner.site_encoder(cfg), dials=dials)
+            params = apply_edits(sample_prior_params(cfg, enc, seed), edits)
+            world = make_world(cfg, params, enc, draw_index=-1, seed=seed, dials=dials)
             data = landscape(world)
-            data.update(seed=seed, dials=dials,
+            data.update(seed=seed, dials=dials, edits=edits,
                         synthetic_descriptors=runner.synthetic_descriptors())  # fmt: skip
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(path)
+            try:
+                tmp.replace(path)
+            except OSError:  # Windows: another request wrote and is serving it; theirs wins
+                tmp.unlink(missing_ok=True)
+                if not path.exists():
+                    raise
         resp = Response(path.read_bytes(), mimetype="application/json")
         resp.headers["Cache-Control"] = "public, max-age=3600"
         return resp

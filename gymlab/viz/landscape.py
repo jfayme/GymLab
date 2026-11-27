@@ -15,6 +15,7 @@ worlds, whose seeds episodes never draw.
 from __future__ import annotations
 
 import base64
+from dataclasses import replace
 from math import prod
 from typing import Any
 
@@ -22,11 +23,105 @@ import numpy as np
 import pandas as pd
 
 from gymlab.worlds.design import GEOMETRIC, candidate_pool, component_levels, numeric_levels
+from gymlab.worlds.params import GateParams, WorldParams
 from gymlab.worlds.truth import truth
 from gymlab.worlds.world import World
 
 FINE = 21  # points per continuous factor
 MAX_DESIGNS = 400_000  # the grid is coarsened below this, whatever the configuration
+
+# What-if edits of a showcase world's parameters (D-066), each with its allowed range. Rates are
+# multipliers on k′ (the prior's ±1.5 sd in ln k spans about ×0.2–×4.5, so ×0.05–×20 is wide);
+# energies are kJ/mol within the prior's truncation [30, 180]; scales multiply the descriptor
+# slopes (β, γ) or the per-level and per-pair effects; the gate is on or off, with its
+# descriptor, position θ (z), width and sign.
+EDITS: dict[str, tuple[float, float]] = {
+    "k_cat": (0.05, 20.0), "k_side": (0.05, 20.0), "k_dec": (0.05, 20.0),
+    "E_cat": (30.0, 180.0), "E_side": (30.0, 180.0), "E_dec": (30.0, 180.0),
+    "time_h": (0.25, 96.0), "beta_scale": (0.0, 2.0), "re_scale": (0.0, 2.0),
+    "gate_theta": (-3.0, 3.0), "gate_width": (0.1, 2.0), "gate_sign": (-1.0, 1.0),
+}  # fmt: skip
+EDIT_TEXT = ("gate", "gate_desc")  # "on"/"off"; a "factor.descriptor" reference
+
+
+def check_edits(args: dict[str, Any], descriptors: tuple[str, ...]) -> dict[str, Any]:
+    """Validated edits from request arguments (unknown keys and out-of-range values refused)."""
+    out: dict[str, Any] = {}
+    for k, v in args.items():
+        if k in EDITS:
+            lo, hi = EDITS[k]
+            x = float(v)
+            if not np.isfinite(x) or not lo <= x <= hi:
+                raise ValueError(f"{k} must lie in [{lo:g}, {hi:g}]")
+            out[k] = round(x, 4)
+        elif k == "gate":
+            if v not in ("on", "off"):
+                raise ValueError("gate must be on or off")
+            out[k] = v
+        elif k == "gate_desc":
+            if v not in descriptors:
+                raise ValueError(f"gate_desc must be one of {list(descriptors)}")
+            out[k] = v
+        else:
+            raise ValueError(f"unknown parameter {k!r}")
+    if "gate_sign" in out:
+        out["gate_sign"] = 1.0 if out["gate_sign"] >= 0 else -1.0
+    return out
+
+
+def apply_edits(params: WorldParams, edits: dict[str, Any]) -> WorldParams:
+    """A showcase world's parameters with what-if edits (the real engine computes the rest)."""
+    if not edits:
+        return params
+    lf = params.lfer
+    alpha = np.array(lf.alpha, dtype=float)
+    energy = np.array(lf.energy, dtype=float)
+    beta = np.array(lf.beta, dtype=float)
+    gamma = np.array(lf.gamma, dtype=float)
+    for j, p in enumerate(params.processes):
+        if f"k_{p}" in edits:
+            alpha[j] += np.log(edits[f"k_{p}"])
+        if f"E_{p}" in edits:
+            energy[j] = edits[f"E_{p}"]
+    s = edits.get("beta_scale", 1.0)
+    lfer = lf._replace(alpha=alpha, energy=energy, beta=beta * s, gamma=gamma * s)
+    r = edits.get("re_scale", 1.0)
+    changes: dict[str, Any] = {
+        "lfer": lfer,
+        "level_effects": {f: np.asarray(a) * r for f, a in params.level_effects.items()},
+        "pair_effects": {k: np.asarray(a) * r for k, a in params.pair_effects.items()},
+    }
+    if "time_h" in edits:
+        changes["time_h"] = float(edits["time_h"])
+    if edits.get("gate") == "off":
+        changes.update(gate=None, extra_gates=())
+    elif edits.get("gate") == "on":
+        g = params.gate
+        changes["gate"] = GateParams(
+            descriptor=edits.get("gate_desc", g.descriptor if g else ""),
+            theta=float(edits.get("gate_theta", g.theta if g else 0.0)),
+            width=float(edits.get("gate_width", g.width if g else 0.3)),
+            sign=float(edits.get("gate_sign", g.sign if g else 1.0)),
+            targets=g.targets if g else ("cat",),
+        )
+    return replace(params, **changes)
+
+
+def model_summary(params: WorldParams, descriptors: tuple[str, ...]) -> dict[str, Any]:
+    """The parameters the explorer's sliders start from (values of this world)."""
+    g = params.gate
+    gate = None
+    if g is not None:
+        gate = {"descriptor": g.descriptor, "theta": round(g.theta, 3),
+                "width": round(g.width, 3), "sign": g.sign}  # fmt: skip
+    energies = np.asarray(params.lfer.energy, dtype=float)
+    return {
+        "processes": list(params.processes),
+        "energy": {p: round(float(energies[j]), 2) for j, p in enumerate(params.processes)},
+        "time_h": float(params.time_h),
+        "gate": gate,
+        "gate_descriptors": list(descriptors),
+    }
 
 
 def _pack(y: np.ndarray) -> str:
@@ -98,6 +193,7 @@ def landscape(world: World, fine: int = FINE) -> dict[str, Any]:
         "chemistry": cfg.chemistry,
         "dials": dict(world.identity.get("dials", {})) if isinstance(world.identity, dict) else {},
         "factors": factors,
+        "model": model_summary(world.params, tuple(world.encoder.descriptor_names)),
         "shape": shape,
         "scale": 0.01,
         "yield_u16": _pack(y),

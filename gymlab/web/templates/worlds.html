@@ -34,7 +34,7 @@
     <div class="ctl" id="dial-sparsity">
       <div class="ctl-head"><span>Sparsity</span><span class="ctl-val" id="v-sparsity">0.00</span></div>
       <input type="range" id="sparsity" min="0" max="1" step="0.05" value="0" aria-describedby="d-sparsity">
-      <p id="d-sparsity">More reactions fail: at 1, about 90% of designs fall below 10% yield.</p>
+      <p id="d-sparsity">More reactions fail: at 1, about 90% of designs fall below 10% yield. Applied with Compute.</p>
     </div>
     <div class="ctl off">
       <div class="ctl-head"><span>Roughness</span><span class="tag soon">Phase 3</span></div>
@@ -57,10 +57,31 @@
       <p>Switches on a mechanism the card never mentions, such as a second pathway.</p>
     </div>
 
+    <h2 class="panel-h">Model parameters</h2>
+    <p class="small" style="margin:-4px 0 6px">What if this world were different? Move the sliders, then press
+    <b>Compute</b>: the server rebuilds the world with the real model. Sliders start at this world's own values.</p>
+    <div id="params"></div>
+    <div class="ctl gate-box">
+      <label class="check" style="margin:0"><input type="checkbox" id="g-on"> Steric gate: switch some ligands off</label>
+      <div id="gate-ctl">
+        <label class="field">Descriptor <select id="g-desc" aria-label="Gate descriptor"></select></label>
+        <label class="field">Active <select id="g-sign" aria-label="Gate direction"><option value="1">above the threshold</option><option value="-1">below the threshold</option></select></label>
+        <div class="ctl-head"><span>Threshold</span><span class="ctl-val" id="v-g-theta"></span></div>
+        <input type="range" id="g-theta" min="-3" max="3" step="0.05" aria-label="Gate threshold">
+        <div class="ctl-head"><span>Width (sharp to gradual)</span><span class="ctl-val" id="v-g-width"></span></div>
+        <input type="range" id="g-width" min="0.1" max="2" step="0.05" aria-label="Gate width">
+      </div>
+    </div>
+
     <label class="check"><input type="checkbox" id="show-pool" checked> Mark the real experiment grid</label>
     <div class="colorbar" aria-hidden="true"></div>
     <div class="colorbar-labels"><span>0%</span><span>50%</span><span id="cb-max">100%</span></div>
     <div class="summary" id="summary" aria-live="polite"></div>
+    <div class="compute-bar">
+      <button type="button" class="button primary" id="compute">Compute</button>
+      <button type="button" class="button ghost" id="reset">Reset</button>
+      <span class="small" id="pending" hidden>Changes not computed yet</span>
+    </div>
   </aside>
 
   <div class="hud" aria-hidden="true">

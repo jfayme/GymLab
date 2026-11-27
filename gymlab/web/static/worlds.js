@@ -13,8 +13,11 @@
   const API = root.dataset.api.replace(/\/0\/landscape$/, "");
   const SIZE = 8, H = 3.4;
   const $ = (id) => document.getElementById(id);
-  const S = { seed: +root.dataset.initial || 1, sparsity: 0, d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true };
+  const S = { seed: +root.dataset.initial || 1, sparsity: 0, edits: {}, base: null, touched: new Set(),
+    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true };
   const cache = new Map();
+  let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
+  new URLSearchParams(location.search).forEach((v, k) => { if (k !== "world") (startEdits = startEdits || {})[k] = v; });
 
   // ---- colour map (magma-like), sRGB in, linear out -------------------------------------------
   const STOPS = [[0, 0.19, 0.06, 0.41], [0.2, 0.45, 0.12, 0.51], [0.45, 0.71, 0.21, 0.47],
@@ -57,13 +60,19 @@
   };
   const isPool = (f, i) => F()[f].kind === "component" || F()[f].pool_levels.some((p) => Math.abs(p - F()[f].levels[i]) < 1e-6);
 
+  function query(sparsity, edits) {
+    const q = new URLSearchParams();
+    if (sparsity) q.set("sparsity", sparsity);
+    Object.keys(edits).sort().forEach((k) => q.set(k, edits[k]));
+    const s = q.toString();
+    return s ? `?${s}` : "";
+  }
   async function load() {
-    const key = `${S.seed}|${S.sparsity}`;
+    const q = query(S.sparsity, S.edits), key = `${S.seed}${q}`;
     showLoading(true);
     try {
       if (!cache.has(key)) {
-        const url = `${API}/${S.seed}/landscape` + (S.sparsity ? `?sparsity=${S.sparsity}` : "");
-        const r = await fetch(url);
+        const r = await fetch(`${API}/${S.seed}/landscape${q}`);
         const body = await r.json();
         if (!r.ok) throw new Error(body.error || r.statusText);
         cache.set(key, prepare(body));
@@ -71,15 +80,140 @@
       const first = !S.d;
       S.d = cache.get(key);
       if (first) initControls(); else refreshFixedFromBest(false);
-      history.replaceState(null, "", `?world=${S.seed}`);
+      if (!S.base && !Object.keys(S.edits).length) {
+        S.base = S.d.model;
+        initParams();
+        if (startEdits) { // a shared what-if link: set the sliders from it and compute once
+          applyToUI(startEdits);
+          startEdits = null;
+          S.sparsity = +(+$("sparsity").value).toFixed(2);
+          S.edits = editsFromUI();
+          if (S.sparsity || Object.keys(S.edits).length) { load(); return; }
+        }
+      }
+      history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}`); // shareable
       rebuild();
       summary();
+      pending();
     } catch (e) {
       $("loading").innerHTML = `<span>Could not build the world: ${String(e.message || e)}</span>`;
       return;
     }
     showLoading(false);
   }
+
+  // ---- model parameters: set, then Compute (the server runs the real engine; D-066) ---------------
+  const PARAMS = [
+    { key: "k_cat", label: "Turnover rate", kind: "mult", help: "How fast the catalytic cycle makes product." },
+    { key: "k_side", label: "Side-reaction rate", kind: "mult", help: "How fast starting material is lost to the by-product." },
+    { key: "k_dec", label: "Catalyst decomposition rate", kind: "mult", help: "How fast the catalyst dies." },
+    { key: "E_cat", label: "Turnover activation energy", kind: "energy", proc: "cat", help: "Higher: turnover speeds up more with temperature." },
+    { key: "E_side", label: "Side-reaction activation energy", kind: "energy", proc: "side", help: "Higher: the side reaction gains more from heat." },
+    { key: "E_dec", label: "Decomposition activation energy", kind: "energy", proc: "dec", help: "Higher: the catalyst dies faster when hot." },
+    { key: "time_h", label: "Reaction time", kind: "time", help: "How long each reaction runs (24 h in the real experiments)." },
+    { key: "beta_scale", label: "Descriptor effects", kind: "scale", help: "How strongly ligand, base and solvent properties set the rates (×0: all alike)." },
+    { key: "re_scale", label: "Unexplained effects", kind: "scale", help: "Chemical-specific effects the descriptors do not capture." },
+  ];
+  const SPEC = {
+    mult: { min: -3, max: 3, step: 0.01, init: () => 0, show: (v) => `×${fmtNum(Math.exp(v))}`, send: (v) => +Math.min(20, Math.max(0.05, Math.exp(v))).toPrecision(3), same: (v) => Math.abs(v) < 1e-3 },
+    energy: { min: 30, max: 180, step: 0.5, init: (p) => S.base.energy[p.proc], show: (v) => `${(+v).toFixed(1)} kJ/mol`, send: (v) => +(+v).toFixed(1), same: (v, p) => Math.abs(v - S.base.energy[p.proc]) < 0.3 },
+    time: { min: Math.log(0.25), max: Math.log(96), step: 0.01, init: () => Math.log(S.base.time_h), show: (v) => `${fmtNum(Math.exp(v))} h`, send: (v) => +Math.exp(v).toPrecision(3), same: (v) => Math.abs(v - Math.log(S.base.time_h)) < 0.006 },
+    scale: { min: 0, max: 2, step: 0.05, init: () => 1, show: (v) => `×${(+v).toFixed(2)}`, send: (v) => +(+v).toFixed(2), same: (v) => Math.abs(v - 1) < 1e-3 },
+  };
+  const fmtNum = (x) => (x >= 10 ? x.toFixed(0) : x >= 1 ? x.toFixed(1) : x.toPrecision(2));
+  function initParams() {
+    const box = $("params");
+    box.innerHTML = "";
+    PARAMS.forEach((p) => {
+      const sp = SPEC[p.kind], div = document.createElement("div");
+      div.className = "ctl";
+      div.id = `ctl-${p.key}`;
+      div.innerHTML = `<div class="ctl-head"><span>${p.label}</span><span class="ctl-val"></span></div>`;
+      const inp = document.createElement("input");
+      Object.assign(inp, { type: "range", min: sp.min, max: sp.max, step: sp.step, id: `p-${p.key}` });
+      inp.value = sp.init(p);
+      inp.setAttribute("aria-label", p.label);
+      const help = document.createElement("p");
+      help.textContent = p.help;
+      const show = () => { div.querySelector(".ctl-val").textContent = sp.show(+inp.value); };
+      inp.addEventListener("input", () => { S.touched.add(p.key); show(); pending(); });
+      show();
+      div.append(inp, help);
+      box.appendChild(div);
+    });
+    const g = S.base.gate, gd = $("g-desc");
+    gd.innerHTML = "";
+    S.base.gate_descriptors.forEach((d) => gd.add(new Option(d.replace(".", " · "), d)));
+    $("g-on").checked = !!g;
+    gd.value = g ? g.descriptor : S.base.gate_descriptors[0];
+    $("g-sign").value = g ? String(g.sign) : "1";
+    $("g-theta").value = g ? g.theta : 0;
+    $("g-width").value = g ? g.width : 0.3;
+    showGate();
+  }
+  function showGate() {
+    $("gate-ctl").hidden = !$("g-on").checked;
+    $("v-g-theta").textContent = `${(+$("g-theta").value).toFixed(2)} z`;
+    $("v-g-width").textContent = `${(+$("g-width").value).toFixed(2)} z`;
+  }
+  ["g-on", "g-desc", "g-sign", "g-theta", "g-width"].forEach((id) => $(id).addEventListener("input", () => { S.touched.add("gate"); showGate(); pending(); }));
+  function editsFromUI() {
+    const e = {};
+    if (!S.base) return e;
+    PARAMS.forEach((p) => {
+      const v = +$(`p-${p.key}`).value, sp = SPEC[p.kind];
+      const edited = S.touched.has(p.key) && !sp.same(v, p);
+      $(`ctl-${p.key}`).classList.toggle("edited", edited);
+      if (edited) e[p.key] = sp.send(v);
+    });
+    const g = S.base.gate, on = $("g-on").checked;
+    const ui = { descriptor: $("g-desc").value, sign: +$("g-sign").value, theta: +(+$("g-theta").value).toFixed(2), width: +(+$("g-width").value).toFixed(2) };
+    const changed = S.touched.has("gate") && (on !== !!g || (on && g && (ui.descriptor !== g.descriptor || ui.sign !== g.sign
+      || Math.abs(ui.theta - g.theta) > 0.01 || Math.abs(ui.width - g.width) > 0.01)));
+    if (changed) {
+      e.gate = on ? "on" : "off";
+      if (on) Object.assign(e, { gate_desc: ui.descriptor, gate_sign: ui.sign, gate_theta: ui.theta, gate_width: ui.width });
+    }
+    return e;
+  }
+  function applyToUI(e) {
+    PARAMS.forEach((p) => {
+      if (!(p.key in e)) return;
+      const v = +e[p.key], inp = $(`p-${p.key}`);
+      if (!Number.isFinite(v)) return;
+      inp.value = p.kind === "mult" || p.kind === "time" ? Math.log(v) : v;
+      inp.dispatchEvent(new Event("input"));
+    });
+    if (e.gate === "on" || e.gate === "off") {
+      $("g-on").checked = e.gate === "on";
+      if (e.gate_desc) $("g-desc").value = e.gate_desc;
+      if (e.gate_sign) $("g-sign").value = +e.gate_sign >= 0 ? "1" : "-1";
+      if (e.gate_theta !== undefined) $("g-theta").value = e.gate_theta;
+      if (e.gate_width !== undefined) $("g-width").value = e.gate_width;
+      $("g-on").dispatchEvent(new Event("input"));
+    }
+    if (e.sparsity !== undefined) { $("sparsity").value = e.sparsity; $("v-sparsity").textContent = (+e.sparsity).toFixed(2); }
+  }
+  function pending() {
+    const ui = query(+(+$("sparsity").value).toFixed(2), editsFromUI()), now = query(S.sparsity, S.edits);
+    const waiting = ui !== now;
+    $("pending").hidden = !waiting;
+    $("compute").classList.toggle("ready", waiting);
+  }
+  $("compute").addEventListener("click", () => {
+    S.sparsity = +(+$("sparsity").value).toFixed(2);
+    S.edits = editsFromUI();
+    load();
+  });
+  $("reset").addEventListener("click", () => {
+    S.touched.clear();
+    $("sparsity").value = 0;
+    $("v-sparsity").textContent = "0.00";
+    if (S.base) initParams();
+    S.sparsity = 0;
+    S.edits = {};
+    load();
+  });
   function showLoading(on) { $("loading").hidden = !on; if (on) $("loading").innerHTML = "<span>Building the world…</span>"; }
 
   // ---- controls -----------------------------------------------------------------------------------
@@ -177,11 +311,16 @@
   document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
     document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
     S.seed = +b.dataset.world;
+    S.base = null; // each world has its own parameters: sliders restart from the new world's values
+    S.edits = {};
+    S.sparsity = 0;
+    S.touched.clear();
+    $("sparsity").value = 0;
+    $("v-sparsity").textContent = "0.00";
     load();
   }));
   const sp = $("sparsity");
-  sp.addEventListener("input", () => { $("v-sparsity").textContent = (+sp.value).toFixed(2); });
-  sp.addEventListener("change", () => { S.sparsity = +(+sp.value).toFixed(2); load(); });
+  sp.addEventListener("input", () => { $("v-sparsity").textContent = (+sp.value).toFixed(2); pending(); });
   $("show-pool").addEventListener("change", (e) => { S.showPool = e.target.checked; rebuild(); });
 
   function summary() {
@@ -191,7 +330,8 @@
       `<div>Best real experiment: <b>${p.best.yield.toFixed(1)}%</b></div>` +
       `<div class="small">${design}</div>` +
       `<div>Reactions below ${p.y_cut.toFixed(0)}% yield: <b>${(100 * p.inactive_share).toFixed(0)}%</b> · median <b>${p.median.toFixed(1)}%</b></div>` +
-      `<div class="small">World <span class="mono">${S.d.world_id}</span>${S.sparsity ? ` · sparsity ${S.sparsity.toFixed(2)}` : ""}</div>`;
+      `<div class="small">World <span class="mono">${S.d.world_id}</span>${S.sparsity ? ` · sparsity ${S.sparsity.toFixed(2)}` : ""}</div>` +
+      (Object.keys(S.edits).length ? `<div class="small" style="color:var(--orange)">What-if world: ${Object.keys(S.edits).filter((k) => !k.startsWith("gate_")).map((k) => (PARAMS.find((p) => p.key === k) || { label: "steric gate" }).label.toLowerCase()).join(", ")} changed</div>` : "");
     $("synthetic-note").hidden = !S.d.synthetic_descriptors;
     const labs = document.querySelectorAll(".colorbar-labels span");
     labs[1].textContent = `${cmax() / 2}%`;

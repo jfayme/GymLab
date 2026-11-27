@@ -529,3 +529,27 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Not done.** By-product and starting-material overlays need a species output from the engine for every structure. A formulation tab needs a formulation world on the site (Phase 2).
 
 *PI request; Claude Code (design and build).*
+**D-066 (27 Nov 2026). What-if parameters in the explorer: set the sliders, then Compute.** The PI asked why the explorer could not have sliders with a compute button. There was no good reason. A compute button removes the obstacle given in D-065 (no copy of the engine in the browser): the browser sends the settings, and the server rebuilds the world with the real engine.
+- **Controls.** Each starts at the world's own value:
+  - turnover, side-reaction and catalyst-decomposition rates, as multipliers ×0.05–×20 on k′ (the prior's ±1.5 sd in ln k spans about ×0.2–×4.5);
+  - the three activation energies, 30–180 kJ/mol (the prior's truncation);
+  - the reaction time, 0.25–96 h (24 h in the real data);
+  - the strength of the descriptor effects (×0–2 on β and γ);
+  - the strength of the unexplained per-level and per-pair effects (×0–2);
+  - a steric gate: on or off, descriptor, threshold, width and direction.
+  The sparsity dial is applied with the same button, so every change to the world works the same way. Factors (axes, held levels) stay instant, because the whole grid is already in the browser.
+- **Server.** `viz.landscape.check_edits` refuses unknown keys and out-of-range values. `apply_edits` changes the world's prior parameters (no edits returns them unchanged, so the world is identical to the unedited one), and the dials are applied after. Each result is cached under a hash of its settings, so a setting computed once by anyone costs nothing again; only new computations count towards the per-address limit, raised to 150 an hour. A what-if world is a showcase world under other parameters. Episodes never use showcase seeds, so no hidden world is exposed.
+- **Shareable links.** The address records the world and its edits (`/worlds?world=1&k_cat=4&gate=on…`), and opening it rebuilds that world.
+- **Checked.** On World 1 with synthetic descriptors:
+  | What-if | Best real experiment | Below 10% yield |
+  | --- | --- | --- |
+  | Unedited | 56% | 48% |
+  | Turnover ×4 | 88% | 7% |
+  | Gate on `vbur_min` | 56% | 69% |
+  | 2 h reaction | 44% | 84% |
+  | No unexplained effects | 32% | 50% |
+  - Headless Edge rendered a what-if link (turnover ×4 with a gate): the four lowest-`vbur_min` ligands are switched off and the rest rise.
+  - A race was found and fixed: on Windows, two requests writing the same cache file at once made the second fail on the rename. The loser now serves the winner's file.
+  - `test_what_if_edits_rebuild_the_world_with_the_real_engine`; all 257 tests pass.
+
+*PI request; Claude Code (design and build).*

@@ -93,6 +93,41 @@ def test_explorer_is_one_page_and_serves_the_true_landscape(
     runner._world.cache_clear()
 
 
+def test_what_if_edits_rebuild_the_world_with_the_real_engine(
+    client: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """D-066: set parameters, press Compute: the server applies them to the world's own
+    parameters and recomputes truth; nothing is modelled in the browser."""
+    from gymlab.episode import runner
+    from gymlab.viz.landscape import apply_edits
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    base = client.get("/api/v1/worlds/1/landscape").get_json()
+    assert set(base["model"]) >= {"energy", "time_h", "gate", "gate_descriptors"}
+    fast = client.get("/api/v1/worlds/1/landscape?k_cat=4").get_json()
+    assert fast["edits"] == {"k_cat": 4.0}
+    assert fast["pool"]["best"]["yield"] > base["pool"]["best"]["yield"]
+    gated = client.get(
+        "/api/v1/worlds/1/landscape?gate=on&gate_desc=ligand.vbur_min&gate_theta=0"
+        "&gate_width=0.2&gate_sign=1"
+    ).get_json()
+    assert gated["model"]["gate"]["descriptor"] == "ligand.vbur_min"
+    assert gated["pool"]["inactive_share"] > base["pool"]["inactive_share"]
+    short = client.get("/api/v1/worlds/1/landscape?time_h=2&sparsity=0.5").get_json()
+    assert short["model"]["time_h"] == 2.0 and short["dials"] == {"sparsity": 0.5}
+    for bad in ("k_cat=100", "E_cat=10", "gate=maybe", "gate_desc=ligand.nope", "colour=red"):
+        assert client.get(f"/api/v1/worlds/1/landscape?{bad}").status_code == 400, bad
+    # cached by its settings: the same what-if world is computed once
+    files = {p.name for p in (tmp_path / "viewer_cache").glob("landscape_1*_e*.json")}
+    assert len(files) == 3
+    cfg, _ = runner.config_and_pool("shields_direct_arylation")
+    from gymlab.worlds.sampler import sample_prior_params
+
+    p = sample_prior_params(cfg, runner.site_encoder(cfg), 1)
+    assert apply_edits(p, {}) is p  # no edits: the world itself
+    runner._world.cache_clear()
+
+
 def test_home_follows_the_latest_validation_version() -> None:
     from gymlab.web import content
 

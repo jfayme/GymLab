@@ -210,6 +210,15 @@ main.explorer-main { padding: 0; }
 .tooltip .y { font-size: 1.05rem; color: var(--green); font-weight: 800; }
 .loading { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(11, 16, 32, 0.55); color: var(--ink); font-weight: 700; z-index: 6; }
 .loading span { padding: 10px 16px; border-radius: 10px; background: var(--card); border: 1px solid var(--line-2); }
+.compute-bar { position: sticky; bottom: -16px; margin: 14px -16px -16px; padding: 12px 16px 14px; background: rgba(15, 21, 41, 0.97); border-top: 1px solid var(--line-2); border-radius: 0 0 14px 14px; display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; z-index: 2; }
+.compute-bar .button { margin: 0; padding: 8px 16px; }
+.compute-bar #pending { color: var(--orange); font-weight: 700; }
+.button.primary.ready { box-shadow: 0 0 0 3px rgba(139, 108, 240, 0.35); animation: ready 1.6s ease-in-out infinite; }
+@keyframes ready { 50% { box-shadow: 0 0 0 6px rgba(139, 108, 240, 0.12); } }
+@media (prefers-reduced-motion: reduce) { .button.primary.ready { animation: none; } }
+.gate-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: rgba(11, 16, 32, 0.4); }
+.gate-box input[type="range"] { width: 100%; accent-color: var(--green-2); }
+.ctl.edited .ctl-head span:first-child::after { content: " •"; color: var(--orange); }
 .below { padding-block: 26px 10px; }
 .below ul { color: #cfd5e4; max-width: 80ch; }
 .below li { margin: 6px 0; }
