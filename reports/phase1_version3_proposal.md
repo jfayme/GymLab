@@ -122,21 +122,51 @@ The PI asked why only two ligand descriptors are used, and proposed applying ROB
 - **Why "keep all that pass" would mislead.** The ligand effect in a fit is informed by 12 ligands, not by 50 reactions: each descriptor has only 12 distinct values. With 11 or more ligand descriptors, any 12 ligand effects are fitted exactly. The mechanistic share would then reach 100% by construction, without any chemistry behind it, and kraken ligands would be extrapolated through slopes fitted to noise. ROBERT itself never keeps everything that passes the correlation filter. Its own one-third rule, applied at the level where the information sits (12 ligands), allows **at most 4** ligand descriptors.
 - **Proposed instead (a ROBERT-style pipeline adapted to GymLab's rules):**
   1. **Unsupervised curation over the whole catalogue** (ROBERT's steps 1–2; no outcome; done above): 82 descriptors.
-  2. **Families, pre-registered by chemistry.** Many of the 82 are conformer variants of one property (Boltzmann-weighted, minimum, maximum, spread, the minimum-%Vbur conformer). Keep one Boltzmann-weighted representative per physical property:
-     - steric bulk near P and far from P;
-     - Sterimol B1, B5 and L;
-     - pyramidalisation at P;
-     - Vmin;
-     - frontier-orbital hardness and electronegativity;
-     - NBO charge at P and lone-pair energy;
-     - ³¹P NMR shift;
-     - dipole moment.
+  2. **Representatives chosen automatically, for any chemistry** (PI question, 27 November). Each catalogue class is curated and standardised (catalogue median and IQR), then reduced by principal components. Keep the components that explain 90% of the class's variance, then take for each component the descriptor that loads most heavily on it and is not yet taken (Jolliffe 1972, method B4).
+     - The method reads no outcome and needs no chemical judgement.
+     - The catalogue's own correlation structure sets the number of candidates.
+     - It runs unchanged on phosphines, Lapkin's solvents, bases or substrate analogues.
+     - A chemist may swap a representative for a more interpretable member of the same component, with a reason recorded.
 
-     That gives about 12–15 candidates, written down before any fit.
-  3. **Selection inside each calibration subsample, never on the full grid** (ROBERT's step 4 uses y, so here it runs on calibration rows only, through the DataGuard). RFECV with NUTS fits is infeasible (hundreds of fits per subsample). Its Bayesian counterpart is a regularised horseshoe prior on the candidate slopes, with the expected number of active descriptors set to ≤ 4 (ROBERT's one-third rule at the ligand level), fitted once per subsample. The descriptor-structured correction (6a) uses the same candidates.
+     For kraken: 12 components explain 80% of the variance, **22 explain 90%** and 36 explain 95%. The 22 representatives cover steric bulk and its distribution, Sterimol parameters, pyramidalisation, frontier orbitals, NBO occupancies and charges, quadrupole and field-gradient terms, and the dipole moment. Six of their pairs are still correlated above R² 0.7 on the 12 Shields ligands. The 90% level is a convention, set before any fit; 80% and 95% would be reported as sensitivity.
+  3. **Selection inside each calibration subsample, never on the full grid** (ROBERT's step 4 uses y, so here it runs on calibration rows only, through the DataGuard). RFECV with NUTS fits is infeasible (hundreds of fits per subsample). Its Bayesian counterpart is a regularised horseshoe prior on the candidate slopes, fitted once per subsample. The descriptor-structured correction (6a) uses the same candidates.
+     - **No fixed number of selected descriptors.** The hard limit is mathematical: with L distinct levels (12 ligands), at most L − 1 slopes can be told apart. How many can be recovered *reliably* depends on L, on the number of experiments and on the noise. It is measured, not assumed, by the data-requirements study below, which also sets the horseshoe's prior expectation of active descriptors. (An earlier draft used ROBERT's one-third rule, at most 4 from 12 ligands; that rule is a heuristic for ML models, not a measured limit here.)
   4. **The one-hot control as a standing check.** In each subsample, the descriptor model is compared by k-fold elpd, on calibration rows only, with the same model without descriptors (D-049's control). Where it does not win, the report says the descriptors carry no information there.
 - **What it needs from you.** Offering 12–15 candidates exceeds the plan's "at most three per class" for candidates, though the selected set stays at ≤ 4 effectively. That is a deviation from Section 4.2 for your decision.
 - **Honest expectation.** With 12 ligands, no selection method can identify more than a few ligand descriptors. If the Shields ligand differences are not structured by any computed descriptor, the share will stay low, and the report will say so. The real test of whether descriptors extrapolate is P1.9, run once on the final model.
+
+#### More data makes the gap clearer, not smaller (stored version 2 fits; parameters only)
+
+| Calibration points | Accepted fits | Descriptor share of ln k′_cat | Ligand effect explained by its descriptors | Ligand correction's share | τ_ligand |
+| --- | --- | --- | --- | --- | --- |
+| 25 | 11 | 0.37 | 0.11 | 0.46 | 0.93 |
+| 50 | 38 | 0.22 | 0.07 | 0.60 | 1.25 |
+| 100 | 14 | 0.13 | 0.04 | 0.72 | 1.55 |
+
+With few points the priors make the descriptors look responsible. As data accumulate, they reveal large ligand-to-ligand differences that vbur_min and vmin do not explain. Prediction improves (M1 0.42 → 0.69 → 0.83, learning curve) while the mechanistic share falls. The gap is not a small-data artefact: these two descriptors do not carry the Shields ligand effect. This is calibration-side evidence for change 6.
+
+### The data-requirements study (PI's proposal, 25–27 November)
+
+50 calibration points was an example: can a typical catalysis paper, without a full factorial grid, support a valid world? The question deserves a measured answer, given in both the **number of experiments** n and the **number of distinct levels** L of each component. More reactions pin down each ligand's effect; only more ligands teach which descriptors matter.
+
+- **Arm A, real data** (part of version 3's validation, logged). Learning curve at n_cal = 25, 50, 100, 200, 400 and 800. The rest of the grid is the validation tier, which at 800 still holds 928 points. 10 subsamples per size, random and space-filling. Measured at each size:
+  - M1–M8;
+  - the mechanistic share;
+  - which descriptors the horseshoe selects, and how stable that selection is across subsamples.
+- **Arm B, simulated worlds with known truth** (no real outcome, so it can legitimately shape version 3's choices). Factors:
+  - L = 6, 12, 24 or 48 kraken ligands;
+  - k = 1, 2, 4 or 8 truly active ligand descriptors among the 22 candidates;
+  - n = 25 to 400;
+  - two noise levels.
+
+  Measured: whether the active descriptors are recovered (precision and recall), whether their signs are right, how close the recovered mechanistic share is to the truth, and prediction for **new** ligands, the extrapolation that kraken worlds need.
+- **Output: a recommendation table.** For a world with a given number of components and active descriptors, the n and L needed to:
+  1. predict (M1 ≥ 0.6);
+  2. recover trends (sign recall ≥ 0.8);
+  3. extrapolate to new ligands.
+
+  The thresholds are those of the plan and of D-061; the table would be published with the method.
+- **Cost.** Arm A is about 60 fits; the 800-point fits take minutes each. Arm B is about 800 fits at 10 seeds per cell, one to two days on 14 workers. A reduced design (L and k fully crossed, n at three levels) halves that.
 
 ### How version 3 addresses M9's broad best region
 
@@ -190,6 +220,7 @@ The GP-EI rerun (below) rules out the optimiser as the cause. One limit is delib
 3. Change 3, heavier-tailed ligand effects on the chemical argument alone: **approve or reject**.
 4. Change 4, the reference-fit procedure: **approve or reject**.
 5. Change 5, bookkeeping: **approve or reject**.
-6. Change 6, the ligand description: **approve 6a, 6b and 6c**, or some of them. Also: does the 0.5 floor apply to calibrated core worlds? And **approve the ROBERT-style pipeline**: unsupervised curation over kraken, then 12–15 candidates pre-registered by family, then a horseshoe selection of ≤ 4 inside each subsample. This exceeds the plan's three candidates per class (Section 4.2).
+6. Change 6, the ligand description: **approve 6a, 6b and 6c**, or some of them. Also: does the 0.5 floor apply to calibrated core worlds? And **approve the ROBERT-style pipeline**: unsupervised curation over kraken; automatic representatives by principal components (22 at 90% of the variance); a horseshoe selection inside each subsample, with no fixed number, its prior set by the data-requirements study. This exceeds the plan's three candidates per class (Section 4.2).
+9. **The data-requirements study**, arms A (real learning curve to 800 points) and B (simulated worlds varying ligands, active descriptors, experiments and noise): **approve, reduce or reject**. Arm B can run before version 3's validation, since it reads no real outcome.
 7. Change 7, the protocol corrections: **approve or reject**.
 8. P1.9: **decided 27 November: it waits for the final model** (D-074).
