@@ -146,7 +146,10 @@ def apply_noise(params: WorldParams, dial: float) -> WorldParams:
     and, above 0.5, a detector ceiling. The true landscape does not change."""
     n = params.noise
     ceiling = n.y_max * (1.0 - (1.0 - CEILING_AT_1) * (dial - 0.5) / 0.5) if dial > 0.5 else None
-    noise = replace(n, t_df=T_DF, sigma_rel=n.sigma_rel * (1.0 + REL_GAIN * dial),
+    gain = 1.0 + REL_GAIN * dial
+    bounded = n.form == "bounded"  # the bounded form scales σ_tot (D-075)
+    noise = replace(n, t_df=T_DF, sigma_abs=n.sigma_abs * (gain if bounded else 1.0),
+                    sigma_rel=n.sigma_rel * (1.0 if bounded else gain),
                     round_sd=ROUND_SD * dial, drift_sd=DRIFT_SD * dial,
                     process_sd=PROCESS_SD * dial, p_fail=n.p_fail + FAIL_GAIN * dial,
                     ceiling=ceiling)  # fmt: skip

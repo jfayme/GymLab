@@ -87,7 +87,7 @@ def run(version: int) -> dict[str, Any]:
     spec = model_spec(c["cfg_x"], c["enc_x"], c["priors"]).with_structure(**structure)
     post = np.load(REF_OUT / f"v{version}_posterior.npz")
     draws = {k: post[k] for k in post.files}
-    s = len(draws["sigma_abs"])
+    s = len(next(iter(draws.values())))
     rng = np.random.default_rng(SEED)
     n_new = len(NEW_LIGANDS)
     for k in list(draws):
@@ -109,8 +109,12 @@ def run(version: int) -> dict[str, Any]:
             random_seed=SEED,
         )
     mu = np.asarray(pp.posterior_predictive["mu_pool"].values[0])
-    sa, sr = draws["sigma_abs"][:, None], draws["sigma_rel"][:, None]
-    meas = mu + rng.normal(size=mu.shape) * (sa + sr * mu)
+    from gymlab.calibrate.noise import names as noise_names
+    from gymlab.calibrate.noise import sd as noise_sd
+
+    first, second = noise_names(spec.noise_form)
+    sa, sr = draws[first][:, None], draws[second][:, None]
+    meas = mu + rng.normal(size=mu.shape) * noise_sd(mu, sa, sr, spec.noise_form, spec.y_high)
     _, _, p_zero = reported_quantiles(meas, spec.lod)
     y = ext["yield"].to_numpy(dtype=float)
     pred = mu.mean(axis=0)

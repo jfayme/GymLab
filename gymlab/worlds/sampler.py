@@ -112,9 +112,16 @@ def sample_prior_params(
             return float(np.exp(rng.normal(n[f"{name}_log_mu"], n[f"{name}_log_sd"])))
         return float(abs(rng.normal(0.0, n[f"{name}_halfnormal_sd"])))
 
-    noise = NoiseParams(sigma_abs=scale("sigma_abs"), sigma_rel=scale("sigma_rel"),
-                        lod=detection_limit(config, pr.raw),
-                        y_max=config.measurement.scale()[1])  # fmt: skip
+    from gymlab.calibrate.noise import BOUNDED, form_of
+
+    form = form_of(pr.raw)
+    if form == BOUNDED:  # σ_tot log-normal, w beta (D-075)
+        first = float(np.exp(rng.normal(n["sigma_tot_log_mu"], n["sigma_tot_log_sd"])))
+        second = float(rng.beta(n["noise_w_a"], n["noise_w_b"]))
+    else:
+        first, second = scale("sigma_abs"), scale("sigma_rel")
+    noise = NoiseParams(sigma_abs=first, sigma_rel=second, lod=detection_limit(config, pr.raw),
+                        y_max=config.measurement.scale()[1], form=form)  # fmt: skip
     binding = {
         name: float(np.exp(rng.normal(lmu, lsd))) for name, (lmu, lsd) in pr.binding().items()
     }

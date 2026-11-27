@@ -86,6 +86,12 @@ class PriorSpec:
         (``<name>_halfnormal_sd``) or log-normal parameters (``<name>_log_mu``, ``_log_sd``)."""
         n = self.raw["noise"]
         out = {"lod": float(n["lod"])}
+        if n.get("form") == "bounded":  # σ_tot log-normal, w beta (D-075)
+            out["sigma_tot_log_mu"] = float(n["sigma_tot_lognormal"]["log_mu"])
+            out["sigma_tot_log_sd"] = float(n["sigma_tot_lognormal"]["log_sd"])
+            out["noise_w_a"] = float(n["noise_w_beta"]["a"])
+            out["noise_w_b"] = float(n["noise_w_beta"]["b"])
+            return out
         for name in ("sigma_abs", "sigma_rel"):
             if f"{name}_lognormal" in n:
                 out[f"{name}_log_mu"] = float(n[f"{name}_lognormal"]["log_mu"])

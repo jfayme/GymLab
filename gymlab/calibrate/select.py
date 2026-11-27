@@ -207,12 +207,20 @@ def censored_loglik(y: np.ndarray, mu: np.ndarray, sigma_abs: np.ndarray, sigma_
     (D-056); y broadcasts against mu."""
     from scipy import stats
 
-    sigma = sigma_abs + sigma_rel * mu
+    from gymlab.calibrate.noise import BOUNDED
+    from gymlab.calibrate.noise import sd as noise_sd
+
+    sigma = noise_sd(mu, sigma_abs, sigma_rel, spec.noise_form, spec.y_high)
     y = np.broadcast_to(y, mu.shape)
     dens = stats.t(4) if spec.robust else stats.norm
-    top = (y >= spec.y_high) if spec.censor_high is not None else np.zeros(y.shape, bool)
     high = spec.censor_high if spec.censor_high is not None else 0.0
-    return np.asarray(np.where(y <= spec.y_low, stats.norm.logcdf((spec.lod - mu) / sigma),
+    if spec.noise_form == BOUNDED:  # censoring matches measure() (D-075)
+        low = y < spec.lod
+        top = (y >= high) if spec.censor_high is not None else np.zeros(y.shape, bool)
+    else:
+        low = y <= spec.y_low
+        top = (y >= spec.y_high) if spec.censor_high is not None else np.zeros(y.shape, bool)
+    return np.asarray(np.where(low, stats.norm.logcdf((spec.lod - mu) / sigma),
                     np.where(top, stats.norm.logcdf((mu - high) / sigma),
                              dens.logpdf((y - mu) / sigma) - np.log(sigma))))  # fmt: skip
 
@@ -238,7 +246,10 @@ def integrated_loglik(spec: ModelSpec, idata: Any, enc: Encoded, y: np.ndarray) 
     kc, ks, lam = flat("part_kc"), flat("part_ks"), flat("part_lam")
     kappa0 = flat("part_kappa0") if "part_kappa0" in post else None
     phi = flat("part_phi") if "part_phi" in post else None
-    sa, sr = flat("sigma_abs")[:, None, None], flat("sigma_rel")[:, None, None]
+    from gymlab.calibrate.noise import names as noise_names
+
+    first, second = noise_names(spec.noise_form)
+    sa, sr = flat(first)[:, None, None], flat(second)[:, None, None]
     done = np.zeros(n, dtype=bool)
     for a, b in spec.residual_pairs:
         ia = enc.level_index[:, enc.component_names.index(a)]

@@ -139,10 +139,14 @@ def predict(spec: Any, priors: Any, e_cal: Any, y_cal: np.ndarray, idata: Any,
         )
     mu = np.asarray(pp.posterior_predictive["mu_pool"].values[0])
     rng = np.random.default_rng(seed)
-    sa = np.array([float(d["sigma_abs"]) for d in draws])[:, None]
-    sr = np.array([float(d["sigma_rel"]) for d in draws])[:, None]
+    from gymlab.calibrate.noise import names as noise_names
+    from gymlab.calibrate.noise import sd as noise_sd
+
+    first, second = noise_names(spec.noise_form)
+    sa = np.array([float(d[first]) for d in draws])[:, None]
+    sr = np.array([float(d[second]) for d in draws])[:, None]
     mv = mu[:, val]
-    meas = mv + rng.normal(size=mv.shape) * (sa + sr * mv)
+    meas = mv + rng.normal(size=mv.shape) * noise_sd(mv, sa, sr, spec.noise_form, spec.y_high)
     q05, q95, p0 = reported_quantiles(meas, lod)
     return Predictions(mean=mu.mean(axis=0), q05=q05, q95=q95, p_zero=p0), mu
 

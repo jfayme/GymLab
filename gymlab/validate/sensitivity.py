@@ -87,7 +87,9 @@ def variant_context(name: str) -> dict[str, Any]:
     cfg = c["cfg"]
     if name in ("noise_half", "noise_double"):
         shift = -LN2 if name == "noise_half" else LN2
-        for k in ("sigma_abs_lognormal", "sigma_rel_lognormal"):
+        keys = (("sigma_tot_lognormal",) if raw["noise"].get("form") == "bounded"
+                else ("sigma_abs_lognormal", "sigma_rel_lognormal"))  # fmt: skip
+        for k in keys:
             raw["noise"][k]["log_mu"] = float(raw["noise"][k]["log_mu"]) + shift
     if name.startswith("lod_"):
         # since D-056 the configuration's measurement.censor_low is the detection limit and the

@@ -57,7 +57,17 @@ def scalar_parameters(draw: dict[str, Any], spec: Any) -> dict[str, np.ndarray]:
         for m, ref in enumerate(spec.descriptor_names):
             if (j, m) not in masked:
                 out[f"beta_{p}[{ref}]"] = np.asarray(draw["beta"])[..., j, m]
-    for k in ("ln_K_iA", "ln_K_A", "ln_K_B", "gate_theta", "gate_width", "sigma_abs", "sigma_rel"):
+    for k in (
+        "ln_K_iA",
+        "ln_K_A",
+        "ln_K_B",
+        "gate_theta",
+        "gate_width",
+        "sigma_abs",
+        "sigma_rel",
+        "sigma_tot",
+        "noise_w",
+    ):
         if k in draw:
             out[k] = np.asarray(draw[k])
     for k in draw:
@@ -100,8 +110,11 @@ def one_simulation(
     with build_model(spec, priors, e_cal, pool=e_cal):
         prior = pm.sample_prior_predictive(draws=1, random_seed=s_prior).prior
     truth_draw = {k: prior[k].values[0, 0] for k in prior.data_vars}
-    noise = NoiseParams(float(truth_draw["sigma_abs"]), float(truth_draw["sigma_rel"]),
-                        spec.lod, p_fail=0.0, y_max=spec.y_high)  # fmt: skip
+    from gymlab.calibrate.noise import pair as noise_pair
+
+    first, second = noise_pair(truth_draw, spec.noise_form)
+    noise = NoiseParams(float(first), float(second), spec.lod, p_fail=0.0, y_max=spec.y_high,
+                        form=spec.noise_form)  # fmt: skip
     obs = measure(np.asarray(truth_draw["mu_pool"]), noise, np.random.default_rng(s_noise))
     y = np.where(obs.status == OK, obs.value, 0.0)  # "< LOD" enters the fit as a censored zero
     guard = DataGuard.build(f"sbc_{config}_{i}", calibration=rows)

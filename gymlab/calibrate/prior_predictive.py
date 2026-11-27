@@ -106,14 +106,17 @@ class PriorPredictive:
 
 def simulate(mu: np.ndarray, sigma_abs: np.ndarray, sigma_rel: np.ndarray, lod: float,
              rng: np.random.Generator, rules: dict[str, float] | None = None,
-             scale: tuple[float, float] = (0.0, 100.0)) -> PriorPredictive:  # fmt: skip
+             scale: tuple[float, float] = (0.0, 100.0),
+             form: str = "affine") -> PriorPredictive:  # fmt: skip
     """mu: (S, D) true yields per draw; noise per draw; measured y clipped to [0, 100]."""
     if not np.isfinite(mu).all():
         raise ValueError(
             f"{int((~np.isfinite(mu)).sum())} prior yields are not finite (failed solves)"
         )
-    sigma = sigma_abs[:, None] + sigma_rel[:, None] * mu
+    from gymlab.calibrate.noise import sd as noise_sd
+
     lo, hi = scale
+    sigma = noise_sd(mu, sigma_abs[:, None], sigma_rel[:, None], form, hi)
     y = np.clip(mu + rng.normal(size=mu.shape) * sigma, lo, hi)
     zero = y < lod
     top = y > lo + SATURATION_FRACTION * (hi - lo)
@@ -146,8 +149,12 @@ def run(draws: int, seed: int, chemistry: str = DEFAULT) -> PriorPredictive:
     pri = idata.prior
     mu = pri["mu_pool"].values[0]
     own = {k: float(v) for k, v in priors.raw.get("prior_predictive", {}).items() if k in RULES}
-    return simulate(mu, pri["sigma_abs"].values[0], pri["sigma_rel"].values[0], spec.lod,
-                    np.random.default_rng(seed), own, cfg.measurement.scale())  # fmt: skip
+    from gymlab.calibrate.noise import names as noise_names
+
+    first, second = noise_names(spec.noise_form)
+    return simulate(mu, pri[first].values[0], pri[second].values[0], spec.lod,
+                    np.random.default_rng(seed), own, cfg.measurement.scale(),
+                    spec.noise_form)  # fmt: skip
 
 
 def report(pp: PriorPredictive, seed: int, chemistry: str = DEFAULT) -> str:

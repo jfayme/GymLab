@@ -42,6 +42,9 @@ import pytensor.tensor as pt
 from pytensor.gradient import disconnected_grad
 from pytensor.link.jax.ops import wrap_jax
 
+from gymlab.calibrate.noise import AFFINE, BOUNDED, form_of
+from gymlab.calibrate.noise import pair as noise_pair
+from gymlab.calibrate.noise import sd as noise_sd
 from gymlab.calibrate.priors import (
     PriorSpec,
     detection_limit,
@@ -90,6 +93,7 @@ class ModelSpec:
     y_low: float = 0.0  # reported range: at or below y_low = below the detection limit
     y_high: float = 100.0  # at or above y_high = saturated
     censor_high: float | None = None  # right-censoring limit for saturated rows
+    noise_form: str = "affine"  # "bounded" from version 3 (calibrate/noise.py; D-075)
     # structural options (P1.6)
     matching: tuple[tuple[str, str], ...] = ()  # component pairs with γ terms on ln k_cat
     product_inhibition: bool = False
@@ -183,6 +187,7 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
             processes, names, process_descriptors(config, priors.raw["beta"], names)
         ),
         residual_on_side="side" in priors.raw["random_effects"].get("targets", ["cat"]),
+        noise_form=form_of(priors.raw),
         a0_m=a0,
         b_equiv=b_eq,
     )
@@ -391,11 +396,15 @@ def build_model(
             v[f"re_{a}_{b}"] = pm.Normal(f"re_{a}_{b}", 0.0, 1.0,
                                          shape=(spec.n_levels[a], spec.n_levels[b]))  # fmt: skip
         n = priors.noise
-        sigma_abs, sigma_rel = (
-            pm.LogNormal(name, n[f"{name}_log_mu"], n[f"{name}_log_sd"]) if f"{name}_log_mu" in n
-            else pm.HalfNormal(name, n[f"{name}_halfnormal_sd"])
-            for name in ("sigma_abs", "sigma_rel")
-        )  # fmt: skip
+        if spec.noise_form == BOUNDED:  # one total scale and the share at the ends (D-075)
+            sigma_abs = pm.LogNormal("sigma_tot", n["sigma_tot_log_mu"], n["sigma_tot_log_sd"])
+            sigma_rel = pm.Beta("noise_w", n["noise_w_a"], n["noise_w_b"])
+        else:
+            sigma_abs, sigma_rel = (
+                pm.LogNormal(name, n[f"{name}_log_mu"], n[f"{name}_log_sd"])
+                if f"{name}_log_mu" in n else pm.HalfNormal(name, n[f"{name}_halfnormal_sd"])
+                for name in ("sigma_abs", "sigma_rel")
+            )  # fmt: skip
         if pool is not None:
             pm.Deterministic("mu_pool", mean_yield(spec, pool, v))
         if y is not None:
@@ -407,8 +416,8 @@ def build_model(
                     pm.Deterministic(f"part_{name}", value)
             ll = pointwise_log_likelihood(np.asarray(y, float), mu, sigma_abs, sigma_rel,
                                           spec.lod, spec.robust, y_low=spec.y_low,
-                                          y_high=spec.y_high,
-                                          censor_high=spec.censor_high)  # fmt: skip
+                                          y_high=spec.y_high, censor_high=spec.censor_high,
+                                          form=spec.noise_form)  # fmt: skip
             if pointwise or train is not None:
                 pm.Deterministic("loglik", ll)
             kept = ll if train is None else ll[np.flatnonzero(train)]
@@ -465,15 +474,24 @@ def log_ndtr(x: Any) -> Any:
 
 def pointwise_log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: Any,
                              lod: float, robust: bool = False, *, y_low: float, y_high: float,
-                             censor_high: float | None) -> Any:  # fmt: skip
+                             censor_high: float | None, form: str = AFFINE) -> Any:  # fmt: skip
     """Censored likelihood of Section 6.2, one term per row. The reporting convention comes
     from the configuration's measurement (D-056): a value at or below ``y_low`` is below the
     detection limit ``lod``; a value at or above ``y_high`` is saturated, right-censored at
-    ``censor_high`` (no right-censoring when that is None)."""
-    sigma = sigma_abs + sigma_rel * mu
-    zero = np.flatnonzero(y <= y_low)
-    top = np.flatnonzero(y >= y_high) if censor_high is not None else np.zeros(0, dtype=int)
-    mid = np.flatnonzero((y > y_low) & ((y < y_high) if censor_high is not None else True))
+    ``censor_high`` (no right-censoring when that is None).
+
+    Under the bounded noise form (D-075) the censoring matches ``measure()``: every value below
+    ``lod`` is censored there (not only exact zeros, whose event overlapped the density of the
+    readings in (0, lod]), and every value at or above ``censor_high`` is right-censored."""
+    sigma = noise_sd(mu, sigma_abs, sigma_rel, form, y_high)
+    if form == BOUNDED:
+        low = y < lod
+        high = (y >= censor_high) if censor_high is not None else np.zeros(len(y), dtype=bool)
+    else:
+        low = y <= y_low
+        high = (y >= y_high) if censor_high is not None else np.zeros(len(y), dtype=bool)
+    zero, top = np.flatnonzero(low), np.flatnonzero(high & ~low)
+    mid = np.flatnonzero(~low & ~high)
     out = pt.zeros(len(y))
     if zero.size:
         out = pt.set_subtensor(out[zero], log_ndtr((lod - mu[zero]) / sigma[zero]))
@@ -488,11 +506,11 @@ def pointwise_log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: 
 
 def log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: Any, lod: float,
                    robust: bool = False, *, y_low: float, y_high: float,
-                   censor_high: float | None) -> Any:  # fmt: skip
+                   censor_high: float | None, form: str = AFFINE) -> Any:  # fmt: skip
     """Censored likelihood of Section 6.2, summed over the rows."""
     return pt.sum(pointwise_log_likelihood(y, mu, sigma_abs, sigma_rel, lod, robust,
-                                           y_low=y_low, y_high=y_high,
-                                           censor_high=censor_high))  # fmt: skip
+                                           y_low=y_low, y_high=y_high, censor_high=censor_high,
+                                           form=form))  # fmt: skip
 
 
 def _residual_tau(spec: ModelSpec, draw: dict[str, np.ndarray]) -> dict[str, float]:
@@ -552,7 +570,11 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
         pair_effects=pair_effects,
         residual_tau=_residual_tau(spec, draw),
         noise=NoiseParams(
-            float(draw["sigma_abs"]), float(draw["sigma_rel"]), lod=spec.lod, y_max=spec.y_high
+            float(noise_pair(draw, spec.noise_form)[0]),
+            float(noise_pair(draw, spec.noise_form)[1]),
+            lod=spec.lod,
+            y_max=spec.y_high,
+            form=spec.noise_form,
         ),
         t_ref_c=spec.t_ref_c,
         c_ref=spec.c_ref,

@@ -41,9 +41,10 @@ class Observations:
 def measure(mu: np.ndarray, noise: NoiseParams, rng: np.random.Generator,
             offset: float = 0.0) -> Observations:  # fmt: skip
     mu = np.asarray(mu, dtype=float)
-    if noise.t_df is None:  # dial 0: exactly the Phase 1 model
-        sigma = noise.sigma_abs + noise.sigma_rel * mu
-        raw = mu + rng.normal(size=mu.shape) * sigma
+    if noise.t_df is None:  # dial 0: exactly the Phase 1 model (or version 3's bounded form)
+        raw = mu + rng.normal(size=mu.shape) * noise.sd(mu)
+    elif noise.form == "bounded":  # noise dial on the bounded form: t-tailed, same shape
+        raw = mu + rng.standard_t(noise.t_df, size=mu.shape) * noise.sd(mu) + offset
     else:
         e_rel = rng.standard_t(noise.t_df, size=mu.shape) * noise.sigma_rel
         raw = mu * (1.0 + e_rel) + rng.normal(size=mu.shape) * noise.sigma_abs + offset

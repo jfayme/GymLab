@@ -28,8 +28,10 @@ class GateParams:
 
 @dataclass(frozen=True)
 class NoiseParams:
-    sigma_abs: float  # yield %, absolute
-    sigma_rel: float  # fraction of the true yield
+    # the two noise parameters of ``form`` (calibrate/noise.py): affine (σ_abs in yield %, σ_rel
+    # a fraction of the true yield) or bounded (σ_tot in yield %, the end share w; D-075)
+    sigma_abs: float
+    sigma_rel: float
     lod: float = 1.0  # detection limit, yield %
     p_fail: float = 0.02  # failed runs at dial 0 (Section 9.1)
     y_max: float = 100.0  # upper end of the reported range (measurement.range, D-056)
@@ -39,6 +41,14 @@ class NoiseParams:
     drift_sd: float = 0.0  # step sd of a random walk across rounds, yield %
     process_sd: float = 0.0  # sd of a per-run shift of each ln k′ before integration
     ceiling: float | None = None  # detector ceiling, yield % (dial > 0.5)
+    form: str = "affine"  # "bounded" from version 3 (D-075)
+
+    def sd(self, mu: np.ndarray) -> np.ndarray:
+        """Noise sd at the true yields ``mu`` (dial 0)."""
+        from gymlab.calibrate.noise import sd
+
+        out: np.ndarray = sd(mu, self.sigma_abs, self.sigma_rel, self.form, self.y_max)
+        return out
 
 
 @dataclass(frozen=True)

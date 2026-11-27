@@ -82,6 +82,7 @@ def export_world(world: World, measured: pd.Series | None = None, seed: int = 0,
         "noise": {
             "sigma_abs": world.params.noise.sigma_abs,
             "sigma_rel": world.params.noise.sigma_rel,
+            "form": world.params.noise.form,
             "lod": world.params.noise.lod,
         },
         "pool": {
