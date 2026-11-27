@@ -283,9 +283,40 @@ def report(version: int) -> str:
     return text
 
 
+def smoke(seed: int) -> dict[str, Any]:
+    """Fit the first n_cal = 50 calibration subsample with and without pairwise terms and report
+    the fit diagnostics and times only (D-058). Validation rows are never scored: this checks
+    that the configuration-driven T6 model (D-056) samples, and times the full run's unit."""
+    from gymlab.calibrate.formulation_model import Standardiser
+    from gymlab.calibrate.guard import DataGuard
+    from gymlab.calibrate.select import loo_score
+    from gymlab.validate.subsample import plan
+
+    pool = pool_frame()
+    y = pool["h2_umol"].to_numpy(dtype=float)
+    d_all = Standardiser.from_bounds().encode(pool)
+    sub = plan(len(pool), d_all.z, seed=seed)[0]
+    cal = sorted(sub.rows)
+    guard = DataGuard.build(f"her_bb_smoke_{sub.key}", calibration=cal,
+                            validation=sorted(set(range(len(pool))) - set(cal)))  # fmt: skip
+    d_cal = _subset(d_all, cal)
+    out: dict[str, Any] = {"key": sub.key, "n_cal": len(cal), "fits": {}}
+    for k, pw in enumerate((False, True)):
+        start = time.perf_counter()
+        idata, diag = _fit(d_cal, y[cal], pw, guard, cal, seed + 10 * k)
+        sc = loo_score(idata, "pairwise" if pw else "base", diag)  # calibration rows only
+        out["fits"]["pairwise" if pw else "base"] = {
+            "accepted": diag.accepted, "diagnostics": diag.__dict__,
+            "pareto_bad_share": sc.pareto_bad_share, "seconds": time.perf_counter() - start,
+        }  # fmt: skip
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "smoke.json").write_text(json.dumps(out, indent=1, default=float), encoding="utf-8")
+    return out
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m gymlab.validate.formulation_protocol")
-    parser.add_argument("command", choices=("run", "report"))
+    parser.add_argument("command", choices=("run", "report", "smoke"))
     parser.add_argument("--version", type=int, required=True)
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--seed", type=int, default=20261126)
@@ -293,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     if args.command == "run":
         run(args.version, args.workers, args.seed)
+    elif args.command == "smoke":
+        print(json.dumps(smoke(args.seed), indent=1, default=float))
     else:
         print(report(args.version))
     return 0

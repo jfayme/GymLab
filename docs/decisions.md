@@ -414,3 +414,20 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **What the run does not test.** SBC covers version 2's base model only, not fits with a screened gate; recovery only partly covers those. The validation estimate (about 14 h) may run to about 18 h if many subsamples nominate gates.
 
 *PI request; Claude Code (design and review); PI to run.*
+
+**D-058 (27 Nov 2026). Every other run needed to check the current code and architecture.** The PI asked for all logical and necessary tests to be run. Assessment, with tonight's `queue_v2` already running:
+- **Version 2's SBC result** (in `queue_v2`): 89 of 100 fits accepted (version 1: 93), and no parameter fails the family-wise gate. Two parameters are prior-driven, `order_side` and `E_side` (version 1 had four). One parameter, `sigma_rel`, is flagged at 1% per parameter (χ² p = 0.008), with histogram 12 9 2 17 12 7 4 8 12 17. The pattern has no shape: no slope, U or hump. One flag in 29 at that level occurs about one time in four by chance, and version 1's `sigma_rel` was uniform (p = 0.20). It is reported as one to watch, not acted on. Under the per-parameter gate first written, this flag would have stopped the queue (D-057).
+- **Capacity.** With six recovery workers the CPU averaged 31% and 31 GB of memory was free, so the checks that do not depend on tonight's validation run now, one process at a time, beside the queue (`queue_after a`):
+  1. the Reizman case i prior predictive check (P1.12's prerequisite, never run);
+  2. if it passes, P1.12 itself: lifecycle modules by structure selection, the whole case as calibration tier, no validation score;
+  3. the toy prior predictive under the D-051 criteria;
+  4. a formulation fit smoke: one calibration subsample, with and without pairwise terms, diagnostics and times only, no validation score. It is the first real fit of the configuration-driven T6 model (D-056).
+- **After the queue** (`queue_after b`, which waits for it): if version 2 passes M1–M8, P1.8 (the reference fit and the eight sensitivity variants, logged first), then M9 and M10; then version 2's learning curve. If version 2 fails, P1.8, M9 and M10 are skipped, because they belong to a validated model.
+- **Not run, on purpose:**
+  - the toy SBC (about 18 h per fit; the option is the PI's);
+  - P1.11 (the data set is the PI's choice);
+  - P1.9 (once, on the final model, after the PI's verdict);
+  - the formulation validation: D-041 to D-043 await the PI's review, which the guide recommends before any formulation score is read.
+- **Safety.** The running queue re-imports the Shields modules for every task, so these runners touch none of them. Only a new module and a scoring-free `smoke` command in the formulation protocol, which the queue never imports, were added.
+
+*PI request; Claude Code (assessment); runs started 27 Nov.*
