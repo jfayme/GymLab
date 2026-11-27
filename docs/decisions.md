@@ -466,11 +466,11 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - The worst-mixing parameter is the noise term `sigma_abs`, with chain means 10.3, 10.2, 11.4 and 7.3 against a within-chain sd of about 6. Next come `sigma_rel` and `tau_ligand`, followed by the ligand random effects. One chain moves slowly along a ridge where absolute noise, relative noise and the ligand random-effect scale trade off.
   - This matches the one SBC flag: `sigma_rel`, at 1% per parameter (D-058).
   - Likely mechanism: version 1's literature gate on `vbur_min` explained the inactive-ligand dead zone. Version 2's base model, with no gate kept, leaves it to slopes, ligand effects and inflated noise. Every subsample so far has selected the base structure.
-- **Space-filling subsamples, added at 09:50.** Version 2 accepted none of the first 8 space-filling fits at n_cal = 50, against 25 of 30 in version 1 on the same rows; random subsamples stood at 17 of 28. The same calibration-only refit was run on `n50_spacefill_01`, and it reproduced the record exactly.
-  - Mixing is nearly fine (R̂ 1.007, bulk ESS 971, no divergences); the fit fails on tail ESS, 360 against 400.
-  - That fit counts as failing only on ESS, so it was already retried with doubled draws, and the retry did not fix it.
-  - The cause is the noise model again, in another form: relative noise near 0.54 (54%), and `sigma_abs` squeezed against zero (mean 1.7, sd 1.7), giving slow tails.
-  - Reading: space-filling designs cover more of the inactive region, where the base model without a gate misfits most, so its noise terms absorb the misfit. Both failure modes point the same way: the missing gate.
+- **Space-filling subsamples, added at 09:50 and corrected at 11:55.** At 09:50 version 2 had accepted none of the first 8 space-filling fits finished, and this entry read that as a design-type effect.
+  - **Correction:** that was an artefact of finishing order. Rejected fits finish in about a minute and accepted fits in 20–110 minutes, the same bias noted above for the early overall count.
+  - Final at n_cal = 50: version 2 accepted **19 of 30 random and 19 of 30 space-filling** (38 of 60), against 23 and 25 in version 1 (48 of 60). Version 2 rejects more, but equally in both design types.
+  - The calibration-only refit of `n50_spacefill_01` still stands, as a fact about that subsample. It reproduced the record exactly. Mixing was nearly fine (R̂ 1.007, bulk ESS 971, no divergences); tail ESS was 360, against 400, even after the doubled-draw retry. The noise model again sat at an extreme: relative noise near 0.54 and `sigma_abs` against zero.
+  - What is withdrawn is only the claim that space-filling designs are affected more.
 - **A detail of the acceptance rule.** `diagnose` takes R̂ from `arviz.summary`, which rounds to two decimals. "R̂ ≤ 1.01" has therefore meant R̂ < 1.015 in every version and in SBC alike. Comparisons between versions are not affected; the rule should say so, or use unrounded values from version 3.
 - **Not acted on during the run.** Changing the noise model or the sampler mid-run would mix two configurations in one validation version. Rejected fits are excluded and named in the report, as in version 1.
 - **Options for a version 3,** none of which depends on a validation score:
