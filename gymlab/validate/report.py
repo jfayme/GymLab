@@ -43,6 +43,22 @@ def _share(recs: list[dict[str, Any]], model: str, key: str) -> float:
     return float(np.mean(vals)) if vals else float("nan")
 
 
+def _often_selected(recs: list[dict[str, Any]]) -> str:
+    """Descriptors the base fit selected in at least half the fits, with their share (D-078);
+    "—" when the records carry no selection (version 2)."""
+    with_sel = [r["selection"]["selected"] for r in recs
+                if "selected" in r.get("selection", {})]  # fmt: skip
+    if not with_sel:
+        return "—"
+    counts: dict[str, int] = {}
+    for sel in with_sel:
+        for ref in sel:
+            counts[ref] = counts.get(ref, 0) + 1
+    often = sorted((ref for ref, c in counts.items() if c >= len(with_sel) / 2),
+                   key=lambda ref: -counts[ref])  # fmt: skip
+    return ", ".join(f"{ref} ({counts[ref] / len(with_sel):.0%})" for ref in often) or "none"
+
+
 def evaluate(recs: list[dict[str, Any]], model: str = "grey") -> dict[str, Any]:
     used = [r for r in recs if model in r]
     out: dict[str, Any] = {k: summarise([r[model][k] for r in used]) for k in SCALARS}
@@ -181,16 +197,24 @@ def write_report(folder: Path, version: int, report_name: str = "phase1_validati
         lines.append(f"| {kind} | {e['n']} | {e['M1_spearman']['median']:.2f} | "
                      f"{e['M2_top5_recall']['median']:.2f} | {e['M5_coverage90']['median']:.2f} | "
                      f"{e['M6_deadzone_auc']['median']:.2f} |")  # fmt: skip
+    # every size the plan holds (version 3: Arm A's curve to 800, D-075), with the mechanistic
+    # share and the descriptors the base fit selects in at least half the fits (D-078)
     lines += ["", "## Learning curve", "",
-              "| n_cal | fits | M1 ρ | M2 recall | M3 in top 5% | M5 coverage | M6 AUC |",
-              "| --- | --- | --- | --- | --- | --- | --- |"]  # fmt: skip
-    for n in (25, 50, 100):
-        e = evaluate([r for r in recs if r["n_cal"] == n])
+              "| n_cal | fits | M1 ρ | M2 recall | M3 in top 5% | M5 coverage | M6 AUC | "
+              "mechanistic share | selected in ≥ half |",
+              "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]  # fmt: skip
+    for n in sorted({int(r["n_cal"]) for r in recs}):
+        at_n = [r for r in recs if r["n_cal"] == n]
+        e = evaluate(at_n)
         if e["n"]:
+            scored = [r for r in at_n if "grey" in r]
+            share = _fmt(summarise([r["mechanistic_share"] for r in scored
+                                    if "mechanistic_share" in r]))  # fmt: skip
             lines.append(f"| {n} | {e['n']} | {e['M1_spearman']['median']:.2f} | "
                          f"{e['M2_top5_recall']['median']:.2f} | {e['M3_share_top5']:.0%} | "
                          f"{e['M5_coverage90']['median']:.2f} | "
-                         f"{e['M6_deadzone_auc']['median']:.2f} |")  # fmt: skip
+                         f"{e['M6_deadzone_auc']['median']:.2f} | {share} | "
+                         f"{_often_selected(scored)} |")  # fmt: skip
     lines += ["", "## Identifiability (Section 6.7)", ""]
     driven: dict[str, int] = {}
     corr: dict[str, int] = {}

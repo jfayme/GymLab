@@ -3,7 +3,8 @@
 Two designs: random, and space-filling by greedy maximin over standardised descriptors and
 conditions, with one-hot categorical levels scaled to unit distance. Counts: n_cal = 50 with
 30 random and 30 space-filling subsamples; n_cal = 25 and 100 with 10 of each (learning
-curve), so 100 fits per world. Each subsample is seeded by (seed, n_cal, kind, index).
+curve), so 100 fits per world. Shields version 3 adds 200, 400 and 800 with 10 of each (Arm A,
+D-075): 160 fits. Each subsample is seeded by (seed, n_cal, kind, index).
 """
 
 from __future__ import annotations
@@ -16,6 +17,9 @@ import pandas as pd
 from gymlab.worlds.design import Encoded
 
 PLAN = ((50, 30), (25, 10), (100, 10))  # (n_cal, subsamples of each kind)
+# Arm A of the data-requirements study (D-075): the learning curve to 800 points, appended so
+# every earlier subsample keeps its place in the plan and so its seed. Shields version 3 only.
+LEARNING_CURVE_V3 = ((200, 10), (400, 10), (800, 10))
 KINDS = ("random", "spacefill")
 SEED = 20261125
 
@@ -70,10 +74,12 @@ def subsample(n_pool: int, x: np.ndarray, n_cal: int, kind: str, index: int,
 MAX_CAL_SHARE = 0.5  # a calibration set may use at most half the data (D-056)
 
 
-def plan(n_pool: int, x: np.ndarray, seed: int = SEED) -> list[Subsample]:
-    """All 100 subsamples, n_cal = 50 first (the main result), then the learning curve. Sizes
-    above half the data are left out, so a small data set keeps a validation tier at least as
-    large as its calibration set (Shields, 1,728 points, keeps all three)."""
+def plan(n_pool: int, x: np.ndarray, seed: int = SEED,
+         sizes: tuple[tuple[int, int], ...] = PLAN) -> list[Subsample]:  # fmt: skip
+    """All subsamples of ``sizes`` (100 for ``PLAN``), n_cal = 50 first (the main result), then
+    the learning curve. Sizes above half the data are left out, so a small data set keeps a
+    validation tier at least as large as its calibration set (Shields, 1,728 points, keeps
+    every size up to 800, with 928 points left to validate on)."""
     return [subsample(n_pool, x, n_cal, kind, i, seed)
-            for n_cal, count in PLAN if n_cal <= MAX_CAL_SHARE * n_pool
+            for n_cal, count in sizes if n_cal <= MAX_CAL_SHARE * n_pool
             for kind in KINDS for i in range(count)]  # fmt: skip

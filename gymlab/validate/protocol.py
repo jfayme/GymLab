@@ -279,14 +279,17 @@ def tasks(subs: list[Any], folder: Path, version: int, seed: int, only: str | No
 
 def run(version: int, workers: int, seed: int, only: str | None = None,
         config: str = CONFIG) -> None:  # fmt: skip
-    from gymlab.validate.subsample import plan
+    from gymlab.validate.subsample import LEARNING_CURVE_V3, PLAN, plan
 
     check_version(config, version)
 
     folder = results_folder(config, version)
     folder.mkdir(parents=True, exist_ok=True)
     c = _context(config)
-    chosen, todo = tasks(plan(len(c["grid"]), c["x_fill"]), folder, version, seed, only, config)
+    # version 3 adds Arm A's learning curve to 800 points (D-075), after the 100 earlier ones
+    sizes = PLAN + LEARNING_CURVE_V3 if version >= 3 else PLAN
+    subs = plan(len(c["grid"]), c["x_fill"], sizes=sizes)
+    chosen, todo = tasks(subs, folder, version, seed, only, config)
     print(f"{len(chosen) - len(todo)} done, {len(todo)} to run with {workers} workers", flush=True)
     for task, line, error in run_tasks(_worker, todo, workers):
         key = task[0]

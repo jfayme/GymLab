@@ -217,3 +217,29 @@ def test_version_3_skips_the_alternative_descriptor_variant(
     assert {v for v, _ in seen} == set(s.variants())
     i = s.VARIANTS.index("template_T2")
     assert ("template_T2", 1000 + 100 * i) in seen  # its seed as when every variant ran
+
+
+def test_version_3_appends_arm_a_learning_curve_without_moving_earlier_subsamples() -> None:
+    """D-075: n_cal 200, 400 and 800, ten of each kind, after the 100 earlier subsamples, which
+    keep their rows and places (so their seeds); at 800 the validation tier keeps 928 points."""
+    from gymlab.validate.subsample import LEARNING_CURVE_V3, PLAN
+
+    x = features(POOL, ENC.encode(POOL), ["ligand", "base", "solvent"],
+                 ["concentration", "temperature"])  # fmt: skip
+    base = plan(len(POOL), x)
+    longer = plan(len(POOL), x, sizes=PLAN + LEARNING_CURVE_V3)
+    assert len(base) == 100 and len(longer) == 160
+    assert [s.rows for s in longer[:100]] == [s.rows for s in base]
+    added = [n for n, c in LEARNING_CURVE_V3 for _ in range(2 * c)]  # random and space-filling
+    assert [s.n_cal for s in longer[100:]] == added
+    assert len(POOL) - 800 == 928
+
+
+def test_the_learning_curve_reports_what_is_selected_in_half_the_fits() -> None:
+    from gymlab.validate.report import _often_selected
+
+    recs = [{"selection": {"selected": s}} for s in
+            (["ligand.a", "ligand.b"], ["ligand.a"], ["ligand.a", "ligand.c"], [])]  # fmt: skip
+    assert _often_selected(recs) == "ligand.a (75%)"
+    assert _often_selected([{"selection": {"structure": "base"}}]) == "—"  # version 2 records
+    assert _often_selected([{"selection": {"selected": []}}]) == "none"
