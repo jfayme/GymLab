@@ -2,11 +2,28 @@
 {% block title %}Reports{% endblock %}
 {% block content %}
 <h1>Reports</h1>
-<p class="lead">Every report is written by a script in the repository, never by hand. Each one says which command made it.</p>
+<p class="lead">Every report is written by a script in the repository, never by hand, and says which command made it.</p>
+<p><a class="button ghost" href="{{ url_for('decisions') }}">Design decisions</a>
+<a class="button ghost" href="{{ url_for('validation_log') }}">Validation log</a>
+<a class="button ghost" href="{{ url_for('guide') }}">Build guide</a></p>
+
+<h2>All reports</h2>
 <ul class="doclist">
 {% for r in reports %}
   <li><a href="{{ url_for('report', name=r.name) }}">{{ r.title }}</a><span class="mono">reports/{{ r.name }}.md</span></li>
 {% endfor %}
 </ul>
-<p><a href="{{ url_for('decisions') }}">Design decisions</a> · <a href="{{ url_for('validation_log') }}">Validation log</a> · <a href="{{ url_for('guide') }}">Build guide</a></p>
+
+<h2 id="status">Task status, Phase 1</h2>
+<div class="table-scroll"><table class="status">
+  <thead><tr><th>Task</th><th>What</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for t in tasks %}
+    <tr><td class="mono">{{ t.task }}</td><td>{{ t.what }}</td><td><span class="state {{ t.state }}">{{ t.status }}</span></td></tr>
+  {% else %}
+    <tr><td colspan="3">No status file yet.</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+<p class="small">From <code>reports/stop1_summary.md</code>, regenerated with the project's own scripts.</p>
 {% endblock %}

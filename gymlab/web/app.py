@@ -85,16 +85,13 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     @app.get("/")
     def home() -> str:
-        return render_template(
-            "home.html",
-            tasks=content.task_status(),
-            head=content.headline(),
-            nums=content.summary_numbers(),
-        )
+        return render_template("home.html", head=content.headline(), nums=content.summary_numbers())
 
     @app.get("/reports")
     def reports() -> str:
-        return render_template("reports.html", reports=content.list_reports())
+        return render_template(
+            "reports.html", reports=content.list_reports(), tasks=content.task_status()
+        )
 
     @app.get("/reports/<name>")
     def report(name: str) -> str:
@@ -119,7 +116,12 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         page = ROOT / "docs" / "guide.html"
         if not page.exists():
             abort(404)
-        resp = Response(page.read_text(encoding="utf-8"), mimetype="text/html")
+        # the guide is the artifact's page (a fragment); the site is dark, so open it in its own
+        # dark theme (its CSS defines one under data-theme="dark")
+        html = page.read_text(encoding="utf-8")
+        if not html.lstrip().lower().startswith("<!doctype"):
+            html = '<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8">' + html
+        resp = Response(html, mimetype="text/html")
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
             "font-src https://fonts.gstatic.com; img-src 'self' data:"
@@ -140,35 +142,73 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             curve=content.learning_curve(),
             sbc=content.sbc_grid(),
             nums=content.summary_numbers(),
+            head=content.headline(),
         )
+
+    # ---- worlds: one explorer page (D-065) -----------------------------------------------
 
     @app.get("/worlds")
     def worlds() -> str:
-        return render_template("worlds.html", showcase=SHOWCASE)
+        from gymlab.worlds.dials import KNOWN
+
+        seed = request.args.get("world", default=1, type=int)
+        initial = seed if seed in SHOWCASE else 1
+        return render_template("worlds.html", showcase=SHOWCASE, initial=initial, live_dials=KNOWN)
 
     @app.get("/worlds/<int:seed>")
     def world_view(seed: int) -> Response:
+        """The old one-page-per-world viewer now opens the explorer on that world."""
         if seed not in SHOWCASE:
             abort(404)
+        return redirect(url_for("worlds", world=seed))
+
+    @app.get("/api/v1/worlds/<int:seed>/landscape")
+    def world_landscape(seed: int) -> Response | tuple[Response, int]:
+        """A showcase world's true yield on a fine grid, for the explorer (viz.landscape).
+        Dial values are rounded to 0.05, so cached worlds are shared between visitors."""
+        if seed not in SHOWCASE:
+            abort(404)
+        try:
+            dials = runner.check_dials(dict(request.args) or None)
+        except runner.EpisodeError as e:
+            return jsonify(error=str(e)), 400
+        dials = {k: round(round(v / 0.05) * 0.05, 2) for k, v in dials.items()}
+        dials = {k: v for k, v in dials.items() if v}
         mode = "_synthetic" if runner.synthetic_descriptors() else ""  # never mix the two (D-062)
-        path = viewer_cache / f"shields_prior_{seed}{mode}.html"
+        tag = "".join(f"_{k}{v:.2f}" for k, v in sorted(dials.items()))
+        path = viewer_cache / f"landscape_{seed}{mode}{tag}.json"
         if not path.exists():
             if not limiter.allow("viewer", client()):
-                abort(429)
-            from gymlab.viz.build import render
-            from gymlab.viz.export import export_world
+                return jsonify(error="too many new worlds from this address; try later"), 429
+            import json
 
-            cfg, _ = runner.config_and_pool("shields_direct_arylation")
+            from gymlab.viz.landscape import landscape
             from gymlab.worlds.sampler import prior_world
 
+            cfg, _ = runner.config_and_pool("shields_direct_arylation")
+            world = prior_world(cfg, seed, encoder=runner.site_encoder(cfg), dials=dials)
+            data = landscape(world)
+            data.update(seed=seed, dials=dials,
+                        synthetic_descriptors=runner.synthetic_descriptors())  # fmt: skip
             path.parent.mkdir(parents=True, exist_ok=True)
-            world = prior_world(cfg, seed, encoder=runner.site_encoder(cfg))
-            path.write_text(render(export_world(world)), encoding="utf-8")
-        resp = Response(path.read_text(encoding="utf-8"), mimetype="text/html")
-        resp.headers["Content-Security-Policy"] = (
-            "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' "
-            "'unsafe-inline'; img-src 'self' data:"
-        )
+            tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(path)
+        resp = Response(path.read_bytes(), mimetype="application/json")
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        return resp
+
+    @app.get("/vendor/three.min.js")
+    def three_js() -> Response:
+        """Three.js r159 (MIT), from the checksummed copy the image downloads (Dockerfile)."""
+        from gymlab.viz.build import three_js as read_three
+
+        try:
+            text = read_three()
+        except (FileNotFoundError, ValueError):
+            abort(404)
+        resp = Response(text, mimetype="text/javascript")
+        resp.headers["Cache-Control"] = "public, max-age=86400"
         return resp
 
     # ---- play: browser console ----------------------------------------------------------

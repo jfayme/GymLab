@@ -56,6 +56,50 @@ def test_health_and_unknown_pages(client: Any) -> None:
     assert client.get("/worlds/12345").status_code == 404
 
 
+def test_explorer_is_one_page_and_serves_the_true_landscape(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-065: the old per-world viewer opens the explorer; the landscape is truth, exactly."""
+    import numpy as np
+
+    from gymlab.episode import runner
+    from gymlab.viz.landscape import designs_on_grid, unpack
+    from gymlab.worlds.truth import truth
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")  # as on the public site (D-062)
+    r = client.get("/worlds/2")
+    assert r.status_code == 302 and r.headers["Location"].endswith("/worlds?world=2")
+    page = client.get("/worlds?world=2").get_data(as_text=True)
+    assert 'data-initial="2"' in page and "worlds.js" in page and "Sparsity" in page
+    body = client.get("/api/v1/worlds/1/landscape").get_json()
+    names = [f["name"] for f in body["factors"]]
+    assert names == ["ligand", "base", "solvent", "concentration", "temperature"]
+    y = unpack(body["yield_u16"])
+    assert len(y) == int(np.prod(body["shape"])) and body["synthetic_descriptors"] is True
+    cfg, _ = runner.config_and_pool("shields_direct_arylation")
+    world = runner.prior_world(cfg, 1, encoder=runner.site_encoder(cfg))
+    designs, shape = designs_on_grid(world)
+    assert shape == body["shape"]
+    rows = np.random.default_rng(3).choice(len(designs), 50, replace=False)
+    assert np.max(np.abs(y[rows] - truth(world, designs.iloc[rows]))) <= 0.005 + 1e-9
+    for f in body["factors"]:  # the real levels are grid points, so markers sit on the surface
+        if f["kind"] == "continuous":
+            assert all(any(abs(p - v) < 1e-6 for v in f["levels"]) for p in f["pool_levels"])
+    dialled = client.get("/api/v1/worlds/1/landscape?sparsity=0.52").get_json()
+    assert dialled["dials"] == {"sparsity": 0.5}  # rounded to 0.05, so caches are shared
+    assert dialled["pool"]["inactive_share"] > body["pool"]["inactive_share"]
+    assert client.get("/api/v1/worlds/1/landscape?noise=0.3").status_code == 400
+    assert client.get("/api/v1/worlds/9/landscape").status_code == 404
+    runner._world.cache_clear()
+
+
+def test_home_follows_the_latest_validation_version() -> None:
+    from gymlab.web import content
+
+    hit = content.latest("phase1_validation")
+    assert hit is not None and content.headline()["version"] == hit[0] >= 2
+
+
 def test_api_episode_enforces_the_card_and_hides_the_world(client: Any) -> None:
     r = client.post("/api/v1/episodes", json={"config": "shields_direct_arylation"})
     assert r.status_code == 201
@@ -151,9 +195,8 @@ def test_public_site_runs_without_the_kraken_table(
     assert c.post(f"/api/v1/episodes/{eid}/finish").status_code == 200
     assert "Synthetic descriptors" in c.get("/worlds").get_data(as_text=True)
     assert "synthetic descriptor values" in c.get("/play").get_data(as_text=True)
-    view = c.get("/worlds/1")
-    assert view.status_code == 200
-    assert (tmp_path / "site" / "viewer_cache" / "shields_prior_1_synthetic.html").exists()
+    assert c.get("/api/v1/worlds/1/landscape").status_code == 200  # the explorer (D-065)
+    assert (tmp_path / "site" / "viewer_cache" / "landscape_1_synthetic.json").exists()
     runner._world.cache_clear()
 
 

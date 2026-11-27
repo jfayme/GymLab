@@ -3,32 +3,36 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#0b1020">
 <title>{% block title %}GymLab{% endblock %} · GymLab</title>
 <meta name="description" content="GymLab: a virtual chemistry laboratory for testing experiment-planning AI agents on hidden, data-calibrated worlds.">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
+{% set here = request.endpoint %}
 <header class="site">
   <div class="wrap bar">
     <a class="brand" href="{{ url_for('home') }}"><span class="mark" aria-hidden="true">G</span>GymLab</a>
-    <nav aria-label="Main">
-      <a href="{{ url_for('home') }}">Overview</a>
-      <a href="{{ url_for('reports') }}">Reports</a>
-      <a href="{{ url_for('results') }}">Results</a>
-      <a href="{{ url_for('worlds') }}">Worlds</a>
-      <a href="{{ url_for('play') }}">Play</a>
-      <a href="{{ url_for('api_doc') }}">API</a>
+    <nav class="main" aria-label="Main">
+      <a href="{{ url_for('worlds') }}" class="{{ 'active' if here in ('worlds', 'world_view') }}">Worlds</a>
+      <a href="{{ url_for('play') }}" class="{{ 'active' if here in ('play', 'episode_page') }}">Play</a>
+      <a href="{{ url_for('results') }}" class="{{ 'active' if here == 'results' }}">Results</a>
+      <a href="{{ url_for('reports') }}" class="{{ 'active' if here in ('reports', 'report', 'decisions', 'validation_log') }}">Reports</a>
+      <a href="{{ url_for('api_doc') }}" class="{{ 'active' if here == 'api_doc' }}">API</a>
       <a href="{{ url_for('guide') }}">Guide</a>
     </nav>
   </div>
 </header>
-<main class="wrap">
+<main class="{% block main_class %}wrap{% endblock %}">
 {% block content %}{% endblock %}
 </main>
+{% block footer %}
 <footer class="wrap site-foot">
-  GymLab is a research prototype. Pages are generated from the project repository; worlds you can
-  play are drawn from the priors, not from the data. <a href="{{ url_for('decisions') }}">Decisions</a> ·
-  <a href="{{ url_for('validation_log') }}">Validation log</a>
+  GymLab is a research prototype. Pages are built from the project repository; the worlds you can
+  explore and play are drawn from the model's priors, not fitted to the data.
+  <a href="{{ url_for('decisions') }}">Decisions</a> · <a href="{{ url_for('validation_log') }}">Validation log</a>
 </footer>
+{% endblock %}
 </body>
 </html>

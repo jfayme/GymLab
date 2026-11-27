@@ -1,0 +1,495 @@
+/* GymLab world explorer (D-065). One showcase world's true yield, fetched once per world and dial
+   setting (viz/landscape.py) and sliced here, so axes, held factors and hover respond instantly.
+   Continuous factors are drawn as smooth surfaces; component levels (ligands, bases, solvents) as
+   separate strips or blocks, with nothing drawn between two chemicals. */
+(function () {
+  "use strict";
+  const root = document.getElementById("explorer");
+  if (!root || typeof THREE === "undefined") {
+    const l = document.getElementById("loading");
+    if (l) l.innerHTML = "<span>The 3D view could not load (three.js missing).</span>";
+    return;
+  }
+  const API = root.dataset.api.replace(/\/0\/landscape$/, "");
+  const SIZE = 8, H = 3.4;
+  const $ = (id) => document.getElementById(id);
+  const S = { seed: +root.dataset.initial || 1, sparsity: 0, d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true };
+  const cache = new Map();
+
+  // ---- colour map (magma-like), sRGB in, linear out -------------------------------------------
+  const STOPS = [[0, 0.19, 0.06, 0.41], [0.2, 0.45, 0.12, 0.51], [0.45, 0.71, 0.21, 0.47],
+    [0.68, 0.94, 0.38, 0.36], [0.85, 0.99, 0.69, 0.47], [1, 0.99, 0.99, 0.75]];
+  const tmp = new THREE.Color();
+  function cmap(t, k = 1) {
+    t = Math.max(0, Math.min(1, t));
+    for (let i = 0; i < STOPS.length - 1; i++) {
+      const a = STOPS[i], b = STOPS[i + 1];
+      if (t <= b[0]) {
+        const f = (t - a[0]) / (b[0] - a[0]);
+        tmp.setRGB((a[1] + f * (b[1] - a[1])) * k, (a[2] + f * (b[2] - a[2])) * k, (a[3] + f * (b[3] - a[3])) * k, THREE.SRGBColorSpace);
+        return [tmp.r, tmp.g, tmp.b];
+      }
+    }
+    return [1, 1, 1];
+  }
+  const cssColour = (t) => { const c = STOPS.reduce((acc, s) => (t >= s[0] ? s : acc), STOPS[0]); return `rgb(${c[1] * 255 | 0},${c[2] * 255 | 0},${c[3] * 255 | 0})`; };
+
+  // ---- data -------------------------------------------------------------------------------------
+  function decode(b64) {
+    const bin = atob(b64), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    return new Uint16Array(u8.buffer);
+  }
+  function prepare(d) {
+    d.values = decode(d.yield_u16);
+    d.strides = d.shape.map((_, i) => d.shape.slice(i + 1).reduce((a, b) => a * b, 1));
+    return d;
+  }
+  const F = () => S.d.factors;
+  function yieldAt(levelIdx) { // levelIdx: one level index per factor
+    let k = 0;
+    for (let i = 0; i < levelIdx.length; i++) k += levelIdx[i] * S.d.strides[i];
+    return S.d.values[k] * S.d.scale;
+  }
+  const fmt = (f, i) => {
+    const v = F()[f].levels[i];
+    return F()[f].kind === "component" ? v : `${+(+v).toPrecision(3)}${F()[f].unit ? " " + unit(F()[f].unit) : ""}`;
+  };
+  const isPool = (f, i) => F()[f].kind === "component" || F()[f].pool_levels.some((p) => Math.abs(p - F()[f].levels[i]) < 1e-6);
+
+  async function load() {
+    const key = `${S.seed}|${S.sparsity}`;
+    showLoading(true);
+    try {
+      if (!cache.has(key)) {
+        const url = `${API}/${S.seed}/landscape` + (S.sparsity ? `?sparsity=${S.sparsity}` : "");
+        const r = await fetch(url);
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.error || r.statusText);
+        cache.set(key, prepare(body));
+      }
+      const first = !S.d;
+      S.d = cache.get(key);
+      if (first) initControls(); else refreshFixedFromBest(false);
+      history.replaceState(null, "", `?world=${S.seed}`);
+      rebuild();
+      summary();
+    } catch (e) {
+      $("loading").innerHTML = `<span>Could not build the world: ${String(e.message || e)}</span>`;
+      return;
+    }
+    showLoading(false);
+  }
+  function showLoading(on) { $("loading").hidden = !on; if (on) $("loading").innerHTML = "<span>Building the world…</span>"; }
+
+  // ---- controls -----------------------------------------------------------------------------------
+  function initControls() {
+    const fs = F();
+    const comp = fs.map((f, i) => [f, i]).filter(([f]) => f.kind === "component");
+    const cont = fs.map((f, i) => [f, i]).filter(([f]) => f.kind === "continuous");
+    // default view: the factor with most levels across, temperature (or another continuous) in depth
+    const across = comp.length ? comp.reduce((a, b) => (b[0].levels.length > a[0].levels.length ? b : a))[1] : 0;
+    const depth = cont.length ? cont[cont.length - 1][1] : fs.findIndex((_, i) => i !== across);
+    S.ax = [across, depth];
+    fs.forEach((f, i) => { S.orderBy[i] = f.kind === "component" && f.descriptors.length ? 0 : -1; });
+    for (const id of ["ax-x", "ax-y"]) {
+      const sel = $(id);
+      sel.innerHTML = "";
+      fs.forEach((f, i) => sel.add(new Option(label(f), i)));
+    }
+    $("ax-x").value = S.ax[0];
+    $("ax-y").value = S.ax[1];
+    $("ax-x").onchange = () => setAxis(0, +$("ax-x").value);
+    $("ax-y").onchange = () => setAxis(1, +$("ax-y").value);
+    refreshFixedFromBest(true);
+  }
+  const UNITS = { degC: "°C", degc: "°C", C: "°C" };
+  const unit = (u) => (u ? UNITS[u] || u : "");
+  const label = (f) => f.name.charAt(0).toUpperCase() + f.name.slice(1) + (f.unit ? ` (${unit(f.unit)})` : "");
+  // colour spans 0 to this world's best yield (heights stay on the absolute 0–100% axis)
+  const cmax = () => Math.max(10, Math.ceil(S.d.grid_max / 5) * 5);
+  function setAxis(k, i) {
+    if (S.ax[1 - k] === i) S.ax[1 - k] = S.ax[k]; // swap rather than duplicate
+    S.ax[k] = i;
+    $("ax-x").value = S.ax[0];
+    $("ax-y").value = S.ax[1];
+    drawFixed();
+    rebuild();
+  }
+  function refreshFixedFromBest(reset) {
+    // hold every factor at the real optimum's level on first load (so the best design is in view)
+    const best = S.d.pool.best;
+    F().forEach((f, i) => {
+      if (!reset && S.fixed[i] !== undefined) return;
+      const idx = f.kind === "component" ? f.levels.indexOf(String(best[f.name]))
+        : f.levels.reduce((bi, v, j) => (Math.abs(v - best[f.name]) < Math.abs(f.levels[bi] - best[f.name]) ? j : bi), 0);
+      S.fixed[i] = Math.max(0, idx);
+    });
+    drawFixed();
+  }
+  function drawFixed() {
+    const box = $("fixed");
+    box.innerHTML = "";
+    F().forEach((f, i) => {
+      if (S.ax.includes(i)) return;
+      if (f.kind === "component") {
+        const lab = document.createElement("label");
+        lab.className = "field";
+        lab.textContent = label(f);
+        const sel = document.createElement("select");
+        f.levels.forEach((v, j) => sel.add(new Option(v, j)));
+        sel.value = S.fixed[i];
+        sel.onchange = () => { S.fixed[i] = +sel.value; rebuild(); };
+        lab.appendChild(sel);
+        box.appendChild(lab);
+      } else {
+        const div = document.createElement("div");
+        div.className = "ctl";
+        div.innerHTML = `<div class="ctl-head"><span>${label(f)}</span><span class="ctl-val"></span></div>`;
+        const inp = document.createElement("input");
+        Object.assign(inp, { type: "range", min: 0, max: f.levels.length - 1, step: 1, value: S.fixed[i] });
+        inp.setAttribute("aria-label", label(f));
+        const val = div.querySelector(".ctl-val");
+        const show = () => { val.textContent = fmt(i, +inp.value) + (isPool(i, +inp.value) ? " · real level" : ""); };
+        inp.oninput = () => { S.fixed[i] = +inp.value; show(); rebuild(); };
+        show();
+        div.appendChild(inp);
+        box.appendChild(div);
+      }
+    });
+    const ob = $("order-box");
+    ob.innerHTML = "";
+    S.ax.forEach((i) => {
+      const f = F()[i];
+      if (f.kind !== "component" || !f.descriptors.length) return;
+      const lab = document.createElement("label");
+      lab.className = "field";
+      lab.textContent = `Order ${f.name}s`;
+      const sel = document.createElement("select");
+      sel.add(new Option("as listed", -1));
+      f.descriptors.forEach((d, j) => sel.add(new Option(`by ${d}`, j)));
+      sel.value = S.orderBy[i];
+      sel.onchange = () => { S.orderBy[i] = +sel.value; rebuild(); };
+      lab.appendChild(sel);
+      ob.appendChild(lab);
+    });
+  }
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    S.seed = +b.dataset.world;
+    load();
+  }));
+  const sp = $("sparsity");
+  sp.addEventListener("input", () => { $("v-sparsity").textContent = (+sp.value).toFixed(2); });
+  sp.addEventListener("change", () => { S.sparsity = +(+sp.value).toFixed(2); load(); });
+  $("show-pool").addEventListener("change", (e) => { S.showPool = e.target.checked; rebuild(); });
+
+  function summary() {
+    const p = S.d.pool, b = p.best;
+    const design = F().map((f) => (f.kind === "component" ? b[f.name] : `${b[f.name]}${f.unit ? " " + unit(f.unit) : ""}`)).join(" · ");
+    $("summary").innerHTML =
+      `<div>Best real experiment: <b>${p.best.yield.toFixed(1)}%</b></div>` +
+      `<div class="small">${design}</div>` +
+      `<div>Reactions below ${p.y_cut.toFixed(0)}% yield: <b>${(100 * p.inactive_share).toFixed(0)}%</b> · median <b>${p.median.toFixed(1)}%</b></div>` +
+      `<div class="small">World <span class="mono">${S.d.world_id}</span>${S.sparsity ? ` · sparsity ${S.sparsity.toFixed(2)}` : ""}</div>`;
+    $("synthetic-note").hidden = !S.d.synthetic_descriptors;
+    const labs = document.querySelectorAll(".colorbar-labels span");
+    labs[1].textContent = `${cmax() / 2}%`;
+    labs[2].textContent = `${cmax()}%`;
+  }
+
+  // ---- three.js scene ----------------------------------------------------------------------------
+  const view = $("viewport");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  view.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x0b1020, 0.022);
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+  scene.add(new THREE.AmbientLight(0xffffff, 2.1));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.8); sun.position.set(6, 12, 8); scene.add(sun);
+  const rim = new THREE.DirectionalLight(0x93c5fd, 1.1); rim.position.set(-8, 6, -6); scene.add(rim);
+  const floor = new THREE.GridHelper(SIZE, 12, 0x475569, 0x1e293b); floor.position.y = -0.01; scene.add(floor);
+  const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(SIZE, H, SIZE)),
+    new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.6 }));
+  frame.position.y = H / 2; scene.add(frame);
+  const world = new THREE.Group(); scene.add(world);
+  const marker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  marker.visible = false; scene.add(marker);
+  let surface = null, labels = new THREE.Group();
+  scene.add(labels);
+
+  // ---- orbit, zoom and pan (pointer and wheel) ----------------------------------------------------
+  const orbit = { target: new THREE.Vector3(-0.3, 1.0, 0.4), r: 17, theta: 0.85, phi: 1.02 };
+  function placeCamera() {
+    const { target: t, r, theta, phi } = orbit;
+    camera.position.set(t.x + r * Math.sin(phi) * Math.cos(theta), t.y + r * Math.cos(phi), t.z + r * Math.sin(phi) * Math.sin(theta));
+    camera.lookAt(t);
+    dirty = true;
+  }
+  const pointers = new Map();
+  let drag = null, pinch = 0;
+  const cv = renderer.domElement;
+  cv.addEventListener("contextmenu", (e) => e.preventDefault());
+  cv.addEventListener("pointerdown", (e) => {
+    cv.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
+    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  });
+  cv.addEventListener("pointerup", (e) => { pointers.delete(e.pointerId); if (!pointers.size) drag = null; });
+  cv.addEventListener("pointercancel", (e) => { pointers.delete(e.pointerId); drag = null; });
+  cv.addEventListener("pointermove", (e) => {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 2) {
+      const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) { orbit.r = Math.max(6, Math.min(32, orbit.r * pinch / d)); placeCamera(); }
+      pinch = d;
+      return;
+    }
+    if (drag) {
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      drag.x = e.clientX; drag.y = e.clientY;
+      if (drag.pan) {
+        const right = new THREE.Vector3().subVectors(camera.position, orbit.target).cross(camera.up).normalize();
+        orbit.target.addScaledVector(right, dx * 0.012 * orbit.r / 15);
+        orbit.target.y = Math.max(-1, Math.min(4, orbit.target.y + dy * 0.012 * orbit.r / 15));
+      } else {
+        orbit.theta += dx * 0.006;
+        orbit.phi = Math.max(0.12, Math.min(1.52, orbit.phi - dy * 0.006));
+      }
+      placeCamera();
+      hideHover();
+      return;
+    }
+    hover(e);
+  });
+  cv.addEventListener("pointerleave", hideHover);
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    orbit.r = Math.max(6, Math.min(32, orbit.r * Math.exp(e.deltaY * 0.0012)));
+    placeCamera();
+  }, { passive: false });
+
+  let dirty = true;
+  function resize() {
+    const w = view.clientWidth, h = Math.max(view.clientHeight, 1);
+    renderer.setSize(w, h, false);
+    // on wide screens the control panel covers the left: centre the scene in the space beside it
+    const panel = document.querySelector(".panel");
+    const P = window.innerWidth > 860 && panel ? panel.offsetWidth + 24 : 0;
+    camera.aspect = (w + P) / h;
+    if (P) camera.setViewOffset(w + P, h, 0, 0, w, h); else camera.clearViewOffset();
+    camera.updateProjectionMatrix();
+    if (!moved) { orbit.r = Math.min(32, 17 * Math.max(1, 1.15 / (w / h))); placeCamera(); } // fit narrow screens
+    dirty = true;
+  }
+  let moved = false;
+  cv.addEventListener("pointerdown", () => { moved = true; });
+  cv.addEventListener("wheel", () => { moved = true; });
+  new ResizeObserver(resize).observe(view);
+  (function frameLoop() { if (dirty) { renderer.render(scene, camera); dirty = false; } requestAnimationFrame(frameLoop); })();
+
+  // ---- geometry ------------------------------------------------------------------------------------
+  function layout(fi) {
+    // positions along an axis: one smooth segment for a continuous factor, one strip per level
+    const f = F()[fi];
+    if (f.kind === "continuous") {
+      const lo = f.levels[0], hi = f.levels[f.levels.length - 1];
+      const pos = (v) => -SIZE / 2 + (v - lo) / (hi - lo || 1) * SIZE;
+      return { kind: "c", segs: [f.levels.map((v, i) => ({ p: pos(v), i }))], pos, centre: (i) => pos(f.levels[i]) };
+    }
+    let order = f.levels.map((_, i) => i);
+    const by = S.orderBy[fi];
+    if (by >= 0 && f.z && Object.keys(f.z).length) order.sort((a, b) => f.z[f.levels[a]][by] - f.z[f.levels[b]][by]);
+    const n = order.length, slot = SIZE / n, gap = slot * 0.2;
+    const at = {};
+    const segs = order.map((i, k) => { const x0 = -SIZE / 2 + k * slot + gap / 2, x1 = x0 + slot - gap; at[i] = (x0 + x1) / 2; return [{ p: x0, i }, { p: x1, i }]; });
+    return { kind: "k", segs, order, slot, centre: (i) => at[i] };
+  }
+  function design(ix, iy) { const idx = F().map((_, i) => S.fixed[i]); idx[S.ax[0]] = ix; idx[S.ax[1]] = iy; return idx; }
+
+  function rebuild() {
+    if (!S.d) return;
+    if (surface) { world.remove(surface); surface.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    surface = new THREE.Group();
+    const X = layout(S.ax[0]), Y = layout(S.ax[1]);
+    const pos = [], col = [], ind = [];
+    const cm = cmax();
+    const solid = X.kind === "k" || Y.kind === "k";
+    const vert = (x, h, z, c) => { pos.push(x, h, z); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
+    for (const sx of X.segs) for (const sy of Y.segs) {
+      const nx = sx.length, ny = sy.length, base = pos.length / 3, tops = [];
+      for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) {
+        const y = yieldAt(design(sx[a].i, sy[b].i));
+        const h = y / 100 * H;
+        vert(sx[a].p, h, sy[b].p, cmap(y / cm));
+        tops.push([sx[a].p, h, sy[b].p, y]);
+      }
+      for (let a = 0; a < nx - 1; a++) for (let b = 0; b < ny - 1; b++) {
+        const p = base + a * ny + b, q = p + ny;
+        ind.push(p, p + 1, q, q, p + 1, q + 1);
+      }
+      if (solid) { // walls down to the floor: blocks and slabs, never a bridge between two chemicals
+        const edge = (list) => {
+          for (let k = 0; k < list.length - 1; k++) {
+            const [a, b] = [list[k], list[k + 1]];
+            const i0 = vert(a[0], a[1], a[2], cmap(a[3] / cm, 0.7)), i1 = vert(b[0], b[1], b[2], cmap(b[3] / cm, 0.7));
+            const i2 = vert(a[0], 0, a[2], cmap(0, 0.55)), i3 = vert(b[0], 0, b[2], cmap(0, 0.55));
+            ind.push(i0, i2, i1, i1, i2, i3);
+          }
+        };
+        const T = (a, b) => tops[a * ny + b];
+        edge([...Array(ny).keys()].map((b) => T(0, b)));
+        edge([...Array(ny).keys()].map((b) => T(nx - 1, b)));
+        edge([...Array(nx).keys()].map((a) => T(a, 0)));
+        edge([...Array(nx).keys()].map((a) => T(a, ny - 1)));
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(ind);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide }));
+    surface.add(mesh);
+    surface.userData.mesh = mesh;
+    if (!solid) surface.add(contours(X, Y));
+    if (S.showPool) surface.add(poolMarkers(X, Y));
+    world.add(surface);
+    axisLabels(X, Y);
+    drawSlice(null);
+    dirty = true;
+  }
+  function contours(X, Y) {
+    const pts = [], nx = X.segs[0].length, ny = Y.segs[0].length, every = Math.max(1, Math.round(nx / 7));
+    const P = (a, b) => { const y = yieldAt(design(X.segs[0][a].i, Y.segs[0][b].i)); return [X.segs[0][a].p, y / 100 * H + 0.01, Y.segs[0][b].p]; };
+    for (let a = 0; a < nx; a += every) for (let b = 0; b < ny - 1; b++) pts.push(...P(a, b), ...P(a, b + 1));
+    for (let b = 0; b < ny; b += every) for (let a = 0; a < nx - 1; a++) pts.push(...P(a, b), ...P(a + 1, b));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x0b1020, transparent: true, opacity: 0.35 }));
+  }
+  function poolMarkers(X, Y) {
+    const fx = S.ax[0], fy = S.ax[1];
+    const heldReal = F().every((f, i) => S.ax.includes(i) || isPool(i, S.fixed[i]));
+    const g = new THREE.Group();
+    if (!heldReal) return g; // held at a level no experiment uses: no real point in this slice
+    const xs = F()[fx].levels.map((_, i) => i).filter((i) => isPool(fx, i));
+    const ys = F()[fy].levels.map((_, i) => i).filter((i) => isPool(fy, i));
+    const inst = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), xs.length * ys.length);
+    const m = new THREE.Matrix4();
+    let k = 0;
+    for (const a of xs) for (const b of ys) {
+      m.makeTranslation(X.centre(a), yieldAt(design(a, b)) / 100 * H + 0.07, Y.centre(b));
+      inst.setMatrixAt(k++, m);
+    }
+    g.add(inst);
+    return g;
+  }
+
+  // ---- labels -----------------------------------------------------------------------------------
+  function sprite(text, colour, size, w = 3.2) {
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 128;
+    const g = c.getContext("2d");
+    g.font = `600 ${size}px "Segoe UI", system-ui, sans-serif`;
+    g.fillStyle = colour; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText(text, 256, 64);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    s.scale.set(w, w / 4, 1);
+    return s;
+  }
+  function axisLabels(X, Y) {
+    scene.remove(labels);
+    labels.traverse((o) => { if (o.material) { o.material.map.dispose(); o.material.dispose(); } });
+    labels = new THREE.Group();
+    const half = SIZE / 2, fx = F()[S.ax[0]], fy = F()[S.ax[1]];
+    const title = (f) => label(f);
+    const tx = sprite(title(fx), "#f1f5f9", 44); tx.position.set(0, -0.5, half + 1.35); labels.add(tx);
+    const ty = sprite(title(fy), "#f1f5f9", 44); ty.position.set(half + 0.9, -0.5, -half * 0.45); labels.add(ty);
+    const tz = sprite("Yield (%)", "#f1f5f9", 44); tz.position.set(-half - 0.6, H + 0.5, -half); labels.add(tz);
+    const ticks = (A, f, place) => {
+      const idx = A.kind === "k" ? A.order : [0, Math.floor((f.levels.length - 1) / 2), f.levels.length - 1];
+      const many = idx.length > 6;
+      idx.forEach((i) => {
+        const txt = f.kind === "component" ? String(f.levels[i]).slice(0, 11) : `${+(+f.levels[i]).toPrecision(3)}`;
+        const s = sprite(txt, "#9aa5bd", many ? 34 : 30, many ? 2.2 : 2.6);
+        place(s, A.centre(i));
+        labels.add(s);
+      });
+    };
+    ticks(X, fx, (s, p) => s.position.set(p, -0.2, half + 0.55));
+    ticks(Y, fy, (s, p) => s.position.set(half + 0.7, -0.2, p));
+    [0, 50, 100].forEach((v) => { const s = sprite(String(v), "#b8c1d6", 44, 2.6); s.position.set(-half - 0.5, v / 100 * H, -half); labels.add(s); });
+    scene.add(labels);
+  }
+
+  // ---- hover readout and the 2D slice ---------------------------------------------------------------
+  const ray = new THREE.Raycaster(), mouse = new THREE.Vector2(), tip = $("tooltip");
+  function locate(A, fi, p) {
+    if (A.kind === "c") {
+      const seg = A.segs[0];
+      return seg.reduce((best, s) => (Math.abs(s.p - p) < Math.abs(best.p - p) ? s : best)).i;
+    }
+    return A.order.reduce((best, i) => (Math.abs(A.centre(i) - p) < Math.abs(A.centre(best) - p) ? i : best), A.order[0]);
+  }
+  function hover(e) {
+    if (!surface) return;
+    const r = cv.getBoundingClientRect();
+    mouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    ray.setFromCamera(mouse, camera);
+    const hit = ray.intersectObject(surface.userData.mesh)[0];
+    if (!hit) { hideHover(); return; }
+    const X = layout(S.ax[0]), Y = layout(S.ax[1]);
+    const ix = locate(X, S.ax[0], hit.point.x), iy = locate(Y, S.ax[1], hit.point.z);
+    const idx = design(ix, iy), y = yieldAt(idx);
+    marker.position.set(X.centre(ix), y / 100 * H, Y.centre(iy));
+    marker.visible = true;
+    const real = F().every((_, i) => isPool(i, idx[i]));
+    tip.innerHTML = `<div class="y">${y.toFixed(1)}% yield</div>` +
+      F().map((f, i) => `${S.ax.includes(i) ? "<b>" : ""}${f.name}: ${fmt(i, idx[i])}${S.ax.includes(i) ? "</b>" : ""}`).join("<br>") +
+      `<br><span class="small">${real ? "A real experiment an agent can run." : "Between real grid levels."}</span>`;
+    tip.hidden = false;
+    const vr = view.getBoundingClientRect();
+    tip.style.left = Math.min(e.clientX - vr.left + 16, vr.width - 290) + "px";
+    tip.style.top = Math.min(e.clientY - vr.top + 16, vr.height - 170) + "px";
+    drawSlice({ ix, iy });
+    dirty = true;
+  }
+  function hideHover() { tip.hidden = true; if (marker.visible) { marker.visible = false; dirty = true; } }
+  function drawSlice(h) {
+    const c = $("slice"), g = c.getContext("2d"), W = c.width, Hh = c.height;
+    g.clearRect(0, 0, W, Hh);
+    const fx = S.ax[0], fy = S.ax[1], X = layout(fx);
+    const iy = h ? h.iy : (S.fixed[fy] || 0);
+    $("slice-title").textContent = `Yield across ${F()[fx].name}, at ${F()[fy].name} = ${fmt(fy, iy)}`;
+    $("slice-note").textContent = h ? `Highlighted: ${fmt(fx, h.ix)}` : "Hover the landscape to slice it.";
+    const pad = 8, pw = W - 2 * pad, ph = Hh - 2 * pad;
+    g.strokeStyle = "rgba(148,163,184,0.25)"; g.lineWidth = 1;
+    [0, 0.5, 1].forEach((t) => { g.beginPath(); g.moveTo(pad, pad + ph * (1 - t)); g.lineTo(pad + pw, pad + ph * (1 - t)); g.stroke(); });
+    const xpos = (p) => pad + (p + SIZE / 2) / SIZE * pw, ypos = (y) => pad + ph * (1 - y / 100);
+    if (X.kind === "c") {
+      g.beginPath();
+      X.segs[0].forEach((s, k) => { const y = yieldAt(design(s.i, iy)); k ? g.lineTo(xpos(s.p), ypos(y)) : g.moveTo(xpos(s.p), ypos(y)); });
+      g.strokeStyle = "#a78bfa"; g.lineWidth = 2.5; g.stroke();
+      g.lineTo(pad + pw, pad + ph); g.lineTo(pad, pad + ph); g.closePath(); g.fillStyle = "rgba(167,139,250,0.16)"; g.fill();
+    } else {
+      X.order.forEach((i) => {
+        const y = yieldAt(design(i, iy)), cx = xpos(X.centre(i)), bw = X.slot / SIZE * pw * 0.7;
+        g.fillStyle = h && h.ix === i ? "#4ade80" : cssColour(y / cmax());
+        g.fillRect(cx - bw / 2, ypos(y), bw, pad + ph - ypos(y));
+      });
+    }
+    if (h && X.kind === "c") {
+      const y = yieldAt(design(h.ix, iy));
+      g.fillStyle = "#4ade80"; g.beginPath(); g.arc(xpos(X.centre(h.ix)), ypos(y), 4, 0, 7); g.fill();
+    }
+  }
+
+  placeCamera();
+  resize();
+  load();
+})();

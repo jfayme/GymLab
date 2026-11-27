@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPORTS = ROOT / "reports"
 DOCS = ROOT / "docs"
 
-COLOURS = {"grey": "#3d2c7d", "gp_descriptors": "#12806f", "gp_onehot": "#e27b35"}
+COLOURS = {"grey": "#a78bfa", "gp_descriptors": "#2dd4bf", "gp_onehot": "#f59e5b"}  # dark theme
 LABELS = {
     "grey": "Grey box (GymLab)",
     "gp_descriptors": "GP, descriptors",
@@ -71,13 +71,27 @@ def task_status() -> list[dict[str, str]]:
     return rows
 
 
-def headline() -> dict[str, str]:
-    p = REPORTS / "phase1_validation.md"
-    out = {"verdict": "not run"}
-    if p.exists():
+def latest(prefix: str, folder: Path = REPORTS, suffix: str = ".md") -> tuple[int, Path] | None:
+    """The highest-version file ``<prefix>.md`` (version 1) or ``<prefix>_v<N>.md``."""
+    found = []
+    for p in folder.glob(f"{prefix}*{suffix}"):
+        m = re.fullmatch(rf"{re.escape(prefix)}(?:_v(\d+))?", p.name[: -len(suffix)])
+        if m:
+            found.append((int(m.group(1) or 1), p))
+    return max(found) if found else None
+
+
+def headline() -> dict[str, Any]:
+    """The latest validation version's verdict, for the overview."""
+    out: dict[str, Any] = {"verdict": "not run", "version": None, "report": None}
+    hit = latest("phase1_validation")
+    if hit:
+        _, p = hit
         m = re.search(r"Pass levels M1–M8 for version (\d+): \*\*(\w+)\*\*", p.read_text("utf-8"))
         if m:
-            out = {"verdict": m.group(2), "version": m.group(1)}
+            out = {"verdict": m.group(2), "version": int(m.group(1)), "report": p.stem}
+    sbc = latest("phase1_sbc")
+    out["sbc_report"] = sbc[1].stem if sbc else None
     return out
 
 
@@ -86,8 +100,11 @@ def headline() -> dict[str, str]:
 
 @lru_cache(maxsize=1)
 def validation_data() -> dict[str, Any]:
-    p = REPORTS / "data" / "validation_v1.json"
-    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else {"subsamples": []}
+    """Per-subsample metrics of the latest exported validation version (export_results)."""
+    hit = latest("validation", REPORTS / "data", ".json")
+    if hit is None:
+        return {"version": None, "subsamples": []}
+    return dict(json.loads(hit[1].read_text(encoding="utf-8")))
 
 
 @lru_cache(maxsize=1)
@@ -227,10 +244,20 @@ def sbc_grid() -> str:
 
 
 def summary_numbers() -> dict[str, Any]:
-    subs = validation_data()["subsamples"]
+    data = validation_data()
+    subs = data["subsamples"]
     main = [s for s in subs if s["n_cal"] == 50]
+    used = [s["grey"] for s in main if s["accepted"] and "grey" in s]
     sbc = sbc_data()
+
+    def med(k: str) -> float | None:
+        vals = [g[k] for g in used if k in g]
+        return round(float(np.median(vals)), 2) if vals else None
+
     return {
+        "version": data.get("version"),
+        "rho": med("M1_spearman"),
+        "recall": med("M2_top5_recall"),
         "subsamples": len(subs),
         "n50": len(main),
         "n50_accepted": sum(1 for s in main if s["accepted"]),

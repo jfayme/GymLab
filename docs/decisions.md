@@ -510,3 +510,22 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - measure how much of a world's top region is a broad plateau in the prior predictive worlds, which use no validation data.
 
 *Claude Code (report); PI to decide.*
+**D-065 (27 Nov 2026). The website redesigned: dark theme, a one-page 3D world explorer, a simpler home page, and current results.** The PI found the site out of step with the project, hard to navigate and too bright. They asked for a dark mode keeping the purple and green, a worlds page where everything opens on one page, dials to change the world, and a display like a Gemini-made example (a full-screen three.js landscape with sliders, hover readout and a 2D slice).
+- **Why the first site looked different.** Three reasons, stated plainly:
+  1. The viewer followed the plan's Section 10 literally: a self-contained analysis report per world (surface, heat maps, optima, parity, fingerprint), built once as a static file. Hence one page per world.
+  2. The example computes an invented formula in the browser, so its sliders are instant. GymLab's worlds come from the Python/JAX engine, and porting the engine to JavaScript would risk the viewer disagreeing with `truth()`. The first viewer therefore shipped precomputed data with no live controls.
+  3. The site copied the light colours of the project figure.
+  The first two were design choices; their effect on the visitor was a misjudgement of what the site was for.
+- **What changed.**
+  - **Explorer** (`/worlds`, `web/static/worlds.js`, `viz/landscape.py`). Each showcase world's true yield is computed once per world and dial setting, on every ligand × base × solvent combination × a fine concentration × temperature grid. The grid is 21 points per factor, plus the real levels, so the real experiment grid lies on the surface. It is about 85,000 values, sent as 0.24 MB, and the browser slices it, so axes, held factors and hover respond instantly.
+  - Continuous factors are drawn as smooth surfaces. Ligands, bases and solvents get separate slabs or blocks, with nothing drawn between two chemicals (Section 10), and can be ordered by any descriptor.
+  - White dots mark the real experiment grid. The hover readout gives the full design and yield, and a 2D slice follows the cursor. Colour spans 0 to the world's best yield; height stays on the absolute 0–100% axis. Orbit, zoom and pan work by mouse and touch.
+  - World tabs switch inline, and the old `/worlds/<n>` redirects to the explorer. Landscapes are cached per world, descriptor mode and dial setting (0.05 steps). `test_explorer_is_one_page_and_serves_the_true_landscape` checks the served values against `truth()`.
+  - **Dials.** Sparsity is live (D-048). Roughness, noise, alignment and hidden phenomenon are shown disabled and labelled Phase 3, because they are P3.1 and not yet built. Building them early is the PI's call.
+  - **Theme and pages.** Dark throughout, the guide included. The home page has the two main actions, four tiles, three steps, the equations in a fold-out and four headline numbers. The task table moved to Reports. The navigation shows where you are.
+  - **Current results.** The home verdict, results charts and links follow the latest validation version (version 2) instead of being fixed to version 1. `export_results` exports the current version's validation and SBC.
+  - Three.js is served same-origin from the checksummed copy (`/vendor/three.min.js`), so no inline script is needed.
+- **Checked.** Headless Edge screenshots of the explorer (worlds 1–3), the home page, the results page and a 600 px layout; the script ran end to end. The Railway rehearsal passes: web dependencies only, no data folder, synthetic descriptors (D-062). All 256 tests pass.
+- **Not done.** By-product and starting-material overlays need a species output from the engine for every structure. A formulation tab needs a formulation world on the site (Phase 2).
+
+*PI request; Claude Code (design and build).*

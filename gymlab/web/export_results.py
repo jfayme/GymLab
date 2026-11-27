@@ -29,7 +29,14 @@ METRICS = (
 )
 
 
-def export_validation(version: int = 1) -> Path:
+def current_version() -> int:
+    from gymlab.config import load_config
+
+    return load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml").version
+
+
+def export_validation(version: int | None = None) -> Path:
+    version = current_version() if version is None else version
     folder = ROOT / "data" / "processed" / "validation" / f"v{version}"
     rows = []
     for p in sorted(folder.glob("n*.json")):
@@ -55,12 +62,14 @@ def export_validation(version: int = 1) -> Path:
 
 
 def export_sbc() -> Path:
+    from gymlab.calibrate.sbc import results_path
     from gymlab.calibrate.sbc_report import summarise
 
-    src = ROOT / "data" / "processed" / "sbc" / "shields_direct_arylation_ncal50.jsonl"
+    src = results_path("shields_direct_arylation", 50)  # the current model version's SBC
     recs = [json.loads(x) for x in src.read_text(encoding="utf-8").splitlines() if x.strip()]
     rows = summarise(recs)
-    payload = {"n": len(recs), "accepted": sum(r["accepted"] for r in recs), "parameters": rows}
+    payload = {"version": current_version(), "n": len(recs),
+               "accepted": sum(r["accepted"] for r in recs), "parameters": rows}  # fmt: skip
     path = OUT / "sbc_shields.json"
     path.write_text(json.dumps(payload, indent=1, default=float), encoding="utf-8")
     return path

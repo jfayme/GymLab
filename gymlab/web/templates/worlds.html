@@ -1,15 +1,91 @@
 {% extends "base.html" %}
-{% block title %}Worlds{% endblock %}
+{% block title %}World explorer{% endblock %}
+{% block main_class %}explorer-main{% endblock %}
 {% block content %}
-<h1>World viewer</h1>
-<p class="lead">Each viewer shows one world's noise-free landscape: a 3D surface over concentration and temperature,
-heat maps of ligand × base for each solvent, the local optima, and a readout of every rate constant.</p>
-<p class="small">These showcase worlds are drawn from the priors of the catalysis model. Episodes never use them:
-the worlds you play have random seeds that the site does not reveal. The first view of a world takes a few seconds to build.</p>
-{% if synthetic_descriptors %}<p class="small"><b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries seeded synthetic descriptor values, not the catalogue's: the phosphine descriptors come from kraken, whose terms of reuse are not yet confirmed. The kinetic model and its priors are the real ones.</p>{% endif %}
-<div class="cards three">
-{% for seed, name in showcase.items() %}
-  <a class="card teal link" href="{{ url_for('world_view', seed=seed) }}"><h3>{{ name }}</h3><p class="sub">Shields direct arylation · prior draw, seed {{ seed }}</p><span class="more">Open viewer</span></a>
-{% endfor %}
-</div>
+<section class="explorer" id="explorer"
+  data-api="{{ url_for('world_landscape', seed=0) }}" data-initial="{{ initial }}"
+  data-live-dials="{{ live_dials | join(',') }}">
+  <div class="viewport" id="viewport" aria-label="3D view of the world's yield landscape">
+    <div class="loading" id="loading"><span>Building the world…</span></div>
+    <div class="hint">Drag: rotate · Scroll: zoom · Right-drag: pan · Hover: inspect</div>
+    <div class="tooltip" id="tooltip" hidden></div>
+  </div>
+
+  <aside class="panel" aria-label="Explorer controls">
+    <h1>World explorer</h1>
+    <p class="sub">A hidden catalysis world drawn from the model. Height and colour show the true yield, without measurement noise.</p>
+
+    <div class="seg" role="tablist" aria-label="World">
+      {% for seed, name in showcase.items() %}
+      <button type="button" role="tab" data-world="{{ seed }}" aria-selected="{{ 'true' if seed == initial else 'false' }}">World {{ seed }}</button>
+      {% endfor %}
+    </div>
+
+    <h2 class="panel-h">Axes</h2>
+    <label class="field">Across <select id="ax-x" aria-label="Factor across"></select></label>
+    <label class="field">Depth <select id="ax-y" aria-label="Factor in depth"></select></label>
+    <div id="order-box"></div>
+
+    <h2 class="panel-h">Held fixed</h2>
+    <div id="fixed"></div>
+
+    <h2 class="panel-h">Difficulty dials</h2>
+    <p class="small" style="margin:-4px 0 6px">Dials change the world itself, not just how you see it.</p>
+    <div class="ctl" id="dial-sparsity">
+      <div class="ctl-head"><span>Sparsity</span><span class="ctl-val" id="v-sparsity">0.00</span></div>
+      <input type="range" id="sparsity" min="0" max="1" step="0.05" value="0" aria-describedby="d-sparsity">
+      <p id="d-sparsity">More reactions fail: at 1, about 90% of designs fall below 10% yield.</p>
+    </div>
+    <div class="ctl off">
+      <div class="ctl-head"><span>Roughness</span><span class="tag soon">Phase 3</span></div>
+      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Roughness (Phase 3)">
+      <p>Adds hills and dips to the landscape: more local optima to get stuck in.</p>
+    </div>
+    <div class="ctl off">
+      <div class="ctl-head"><span>Noise</span><span class="tag soon">Phase 3</span></div>
+      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Noise (Phase 3)">
+      <p>Noisier measurements, drift between rounds, more failed runs. The true landscape shown here would not change.</p>
+    </div>
+    <div class="ctl off">
+      <div class="ctl-head"><span>Alignment</span><span class="tag soon">Phase 3</span></div>
+      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Alignment (Phase 3)">
+      <p>Makes chemical intuition less reliable: some trends flip, names are hidden.</p>
+    </div>
+    <div class="ctl off">
+      <div class="ctl-head"><span>Hidden phenomenon</span><span class="tag soon">Phase 3</span></div>
+      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Hidden phenomenon (Phase 3)">
+      <p>Switches on a mechanism the card never mentions, such as a second pathway.</p>
+    </div>
+
+    <label class="check"><input type="checkbox" id="show-pool" checked> Mark the real experiment grid</label>
+    <div class="colorbar" aria-hidden="true"></div>
+    <div class="colorbar-labels"><span>0%</span><span>50%</span><span id="cb-max">100%</span></div>
+    <div class="summary" id="summary" aria-live="polite"></div>
+  </aside>
+
+  <div class="hud" aria-hidden="true">
+    <h2 id="slice-title">Slice</h2>
+    <canvas id="slice" width="276" height="130"></canvas>
+    <p id="slice-note">Hover the landscape to slice it.</p>
+  </div>
+</section>
+
+<section class="wrap below">
+  <h2>What you are looking at</h2>
+  <ul>
+    <li><b>One hidden world.</b> Each world is one draw of the catalysis model: one set of rate constants for the
+    catalytic cycle, the side reaction and catalyst decomposition. The three showcase worlds are never used for playing.</li>
+    <li><b>Smooth axes and stepped axes.</b> Concentration and temperature can take any value, so they are drawn as smooth
+    surfaces. Ligands, bases and solvents are separate chemicals, so each gets its own strip, with nothing drawn between them.</li>
+    <li><b>White dots</b> mark the real experiment grid: the conditions an agent can actually run.</li>
+    <li><b>Dials</b> change the world itself. Sparsity is live. Roughness, noise, alignment and the hidden phenomenon are planned
+    for Phase 3 and will appear here as they are built.</li>
+    <li id="synthetic-note" hidden><b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries
+    seeded synthetic descriptor values: the catalogue's phosphine descriptors come from kraken, whose terms of reuse are not yet
+    confirmed. The kinetic model and its priors are the real ones.</li>
+  </ul>
+</section>
+<script src="{{ url_for('three_js') }}"></script>
+<script src="{{ url_for('static', filename='worlds.js') }}"></script>
 {% endblock %}
+{% block footer %}{% endblock %}

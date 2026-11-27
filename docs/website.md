@@ -7,7 +7,7 @@ A public site, deployed on Railway from this repository (D-046).
 | `/` | Overview in the style of the project figure: build worlds, play, score; live Phase 1 status |
 | `/reports`, `/decisions`, `/validation-log`, `/guide` | The repository's reports and records, rendered |
 | `/results` | Validation metrics per subsample, learning curve, SBC rank histograms (from `reports/data/`) |
-| `/worlds` | Three prior worlds in the 3D viewer |
+| `/worlds` | The 3D world explorer: three showcase worlds on one page, any two factors as axes, the rest held fixed, the sparsity dial live (D-065) |
 | `/play` | Play a hidden world in the browser |
 | `/api` | The agent API (JSON): create an episode, submit rounds with claims, finish and score |
 
