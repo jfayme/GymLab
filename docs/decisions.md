@@ -697,3 +697,42 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Tests.** `tests/test_substrates.py`: the originals are in the library and a sample of analogues meets each role's SMARTS; same seed, same world; the layer is recorded and marked invented; the card names the analogues and not their effects; the near-best region never grows; similarity falls as the dial rises; the coupling makes the effect differ between ligands. `tests/test_web.py`: the dial through the explorer API, Play and an episode's card.
 
 *PI request; Claude Code (design and build).*
+
+## D-073 (27 Nov 2026). Code review (Gemini), the mechanistic-share gap, the one-hot ablation and the corrected GP-EI
+
+- **The review.** The PI passed on a review by Gemini. Each concrete claim was checked in the code before any change. Confirmed and fixed, with tests in `tests/test_review_fixes.py`:
+  - **Real names leaked from the API.** Above alignment 0.5, `POST /api/v1/episodes/<id>/rounds` returned the round with real names; only `GET` anonymised them. The reply now goes through `shown_rounds`.
+  - **Two simultaneous rounds could overrun the budget.** Load, play and save now run under a lock per episode. The site runs one process with four threads, so a thread lock suffices.
+  - **The Finding score.** It depended on the order of designs within a batch, and averaged regret over the experiments run instead of over the budget (Section 11.2 says "the area under r_n over the budget"). Hits did not merge near-duplicates (Section 11.2: one grid step). An empty episode returned no best. Each experiment now gets its batch's best; the area runs over the budget, with the last regret carried to unused experiments; hits merge within one grid step; an empty episode reports `None`.
+  - **The card carried no descriptors.** Section 9.1 says descriptors "stay available" above alignment 0.5. Each level's standardised descriptors are now on the card, under the names the card shows.
+  - **M9 and P1.9 dropped screened gates** when rebuilding a structure (`sensitivity.structure_of` is now used). No version 2 fit kept a gate, so no result changes.
+  - **The dial study read noise in one round** (D-068), so drift and round offsets never acted. GP-EI now reads each batch in its own round.
+  - **The site.**
+    - The home page now states M9's failure beside M1–M8's pass (CLAUDE.md: never soften a failed result).
+    - Play no longer calls a prior world "calibrated".
+    - Server error messages are inserted as text.
+    - The viewer cache holds at most 1,500 files.
+    - The guide has a link back to the site.
+    - The STOP 1 summary follows the current version, states M9's verdict and the reference fit's convergence, and no longer reports version 1's partial counts.
+- **Confirmed, left for version 3** (they change the validated procedure; `reports/phase1_version3_proposal.md`, change 7):
+  - k-fold scoring for gates the screen proposes;
+  - M3 on validation rows beside the full-grid M3;
+  - censoring that matches the readings;
+  - one mechanistic-share definition.
+- **Partly outdated.** The viewer cache was already capped (D-069). The gate-scoring flaw is optimism within the calibration data, not a leak of validation data.
+- **The mechanistic-share gap (the review's main point), confirmed.** Three definitions exist; under each, calibrated version 2 worlds sit far below the plan's 0.5 and far below the prior worlds the site uses:
+  - including temperature and concentration: 0.33 against 0.75;
+  - descriptors only: 0.19 against 0.59;
+  - on ln yield: 0.24 against 0.60.
+
+  Decomposition over the 38 accepted fits, from fitted parameters and the design grid only:
+  - the ligand's own correction carries 53% (one draw) to 68% (posterior mean) of ln k′_cat's variation;
+  - within the ligand effect, vbur_min and vmin explain 7–13%;
+  - base and solvent effects are 72–88% descriptor-explained, but with four levels each that is nearly automatic.
+
+  The PI made the ligand description the central aim of version 3 (change 6: a descriptor-structured ligand correction over a richer pre-registered kraken set, and richer slopes offered to each subsample's selection under shrinkage).
+- **One-hot ablation (D-049's control),** run as the sensitivity variant `no_descriptors` on the 20 P1.8 subsamples, logged before it ran. All descriptors removed: 17 of 20 fits accepted. M1 0.73 (version 2: 0.72), M2 0.40 (0.42), M5 0.90 (0.89), M6 0.91 (0.91), M4 13.4 (13.8), M3 in the top 5% 53% (58%). At 50 experiments the descriptors add nothing measurable to the predictions. Because it reads validation scores, it is reported and not used to justify version 3's change; the design argument and the decomposition do that.
+- **GP-EI corrected.** The old model was a bare Matérn 5/2 ARD kernel without priors on unscaled inputs, with failed fits silently kept. It is replaced by BoTorch's standard SingleTaskGP: dimension-scaled lengthscale priors, inputs scaled to [0, 1] over the pool, failed fits counted. The old model stays available as `legacy`, for the D-064 and D-068 numbers. M9 was rerun with it (logged before it ran; `m9_runs_default.jsonl`, `m9_default.md`): real grid 30 experiments (legacy 32.5), worlds 15 (15), random search 68 against 20; 0 failed fits in 650. M9 still fails, so the optimiser was not the cause; the worlds' broad best region is. The version 2 report's M9 stands as run.
+- **P1.9 not run.** The PI asked for it, but it is built on the reference fit, which did not converge (D-069). It is also the one-time test of the ligand extrapolation version 3 will change, so running it now would let test data shape version 3. The proposal asks the PI to confirm that it waits for the final model.
+
+*Gemini review via the PI; PI requests; Claude Code (checks, fixes, runs and proposal).*
