@@ -193,18 +193,24 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     records = [r for r in records if not r.get("skipped")]
     gated = [r for r in records if r["arm"] == "gated"]
     null = [r for r in records if r["arm"] == "null"]
+    # selection screens only after the base fit passes its checks (calibrate/select.py), so
+    # the screen's share is over those worlds; "kept" stays over all, as validation would see it
+    screened = [r for r in gated if r["base_accepted"]]
 
     def share(rs: list[dict[str, Any]], key: Any) -> float:
         return float(np.mean([key(r) for r in rs])) if rs else float("nan")
 
+    def planted_label(r: dict[str, Any]) -> str:
+        return f"gate:{r['planted']['descriptor']}{'+' if r['planted']['sign'] > 0 else '-'}"
+
+    nominated = [r for r in screened if planted_label(r) in r["nominated"]]
     deltas = [c["delta"] for r in gated for c in r["comparisons"]
-              if c["candidate"] == f"gate:{r['planted']['descriptor']}"
-              f"{'+' if r['planted']['sign'] > 0 else '-'}"]  # fmt: skip
+              if c["candidate"] == planted_label(r)]  # fmt: skip
     return {
-        "n_gated": len(gated), "n_null": len(null),
-        "nominated": share(gated, lambda r: any(
-            n == f"gate:{r['planted']['descriptor']}{'+' if r['planted']['sign'] > 0 else '-'}"
-            for n in r["nominated"])),
+        "n_gated": len(gated), "n_null": len(null), "n_screened": len(screened),
+        "nominated": share(screened, lambda r: r in nominated),
+        "n_nominated": len(nominated),
+        "kept_if_nominated": share(nominated, lambda r: r["kept_planted"]),
         "kept": share(gated, lambda r: r["kept_planted"]),
         "false_kept": share(null, lambda r: bool(r["kept_gates"])),
         "base_accepted": share(records, lambda r: r["base_accepted"]),
@@ -239,7 +245,10 @@ def report(chemistry: str, version: int) -> str:
             "",
             "| Measure | Result |",
             "| --- | --- |",
-            f"| The screen nominated the planted gate | {pct(s['nominated'])} of gated worlds |",
+            f"| The screen nominated the planted gate | {pct(s['nominated'])} of the "
+            f"{s['n_screened']} gated worlds whose base fit passed (the screen runs only then) |",
+            f"| The elpd rule kept it, when nominated | {pct(s['kept_if_nominated'])} of "
+            f"{s['n_nominated']} |",
             f"| **The elpd rule kept it** | **{pct(s['kept'])}** of gated worlds (95% interval "
             f"{pct(s['kept_ci'][0])}–{pct(s['kept_ci'][1])}) |",
             f"| A gate was kept in a world without one | {pct(s['false_kept'])} of null worlds "

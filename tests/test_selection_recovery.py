@@ -64,6 +64,12 @@ def test_summary_counts(arm: str) -> None:
     s = sr.summary([rec])
     if arm == "gated":
         assert s["kept"] == 1.0 and s["nominated"] == 1.0 and s["delta_median"] == 6.0
+        assert s["kept_if_nominated"] == 1.0 and s["n_screened"] == 1
+        # a world whose base fit failed was never screened: not counted as a miss
+        failed = {**rec, "world": 1, "base_accepted": False, "nominated": [],
+                  "kept_gates": [], "kept_planted": False, "comparisons": []}  # fmt: skip
+        s = sr.summary([rec, failed])
+        assert s["nominated"] == 1.0 and s["n_screened"] == 1 and s["kept"] == 0.5
     else:
         assert s["false_kept"] == 1.0
 
