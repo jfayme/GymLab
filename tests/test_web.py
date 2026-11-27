@@ -365,3 +365,20 @@ def test_installing_the_table_switches_new_worlds_but_not_running_episodes(
     assert fresh.descriptors == runner.REAL
     assert c.get("/api/v1/ligands").status_code == 200
     runner._world.cache_clear()
+
+
+def test_substrate_dial_on_the_site(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-072: the explorer shows the invented layer; an episode's card names the analogues."""
+    from gymlab.episode import runner
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    body = client.get("/api/v1/worlds/3/landscape?substrate=0.5").get_json()
+    layer = next(x for x in body["layers"] if x["operator"] == "substrate_analogues")
+    assert layer["invented"] is True and set(layer["substrates"]) == {"aryl_bromide", "heteroarene"}
+    r = client.post("/api/v1/episodes", json={"dials": {"substrate": 1}})
+    assert r.status_code == 201
+    card = r.get_json()["card"]
+    assert card["fixed"]["limiting_reagent"] != "1-bromo-2-fluorobenzene"
+    assert "invented" not in str(card) and "slopes" not in str(card)
+    assert 'name="substrate"' in client.get("/play").get_data(as_text=True)
+    runner._world.cache_clear()

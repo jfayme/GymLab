@@ -7,7 +7,7 @@ A public site, deployed on Railway from this repository (D-046).
 | `/` | Overview in the style of the project figure: build worlds, play, score; live Phase 1 status |
 | `/reports`, `/decisions`, `/validation-log`, `/guide` | The repository's reports and records, rendered |
 | `/results` | Validation metrics per subsample, learning curve, SBC rank histograms (from `reports/data/`) |
-| `/worlds` | The 3D world explorer: any seed below 1,000,000 opens a core world (episodes use the seeds above), any two factors as axes, the rest held fixed, all five dials and what-if parameters with Compute, below the landscape the core world against the real Shields grid, and a ligand picker that swaps any ligand for one of kraken's 1,558 phosphines (D-065, D-066, D-069, D-070) |
+| `/worlds` | The 3D world explorer: any seed below 1,000,000 opens a core world (episodes use the seeds above), any two factors as axes, the rest held fixed, all five dials and what-if parameters with Compute, below the landscape the core world against the real Shields grid, a ligand picker that swaps any ligand for one of kraken's 1,558 phosphines, and a substrate dial with analogue substrates whose effects are invented (D-065, D-066, D-069, D-070, D-072) |
 | `/play` | Play a hidden world in the browser |
 | `/api` | The agent API (JSON): create an episode, submit rounds with claims, finish and score |
 

@@ -67,6 +67,16 @@ class ParallelPathway:
 
 
 @dataclass(frozen=True)
+class SubstrateShift:
+    """The substrate dial's invented layer (D-072): a constant shift of ln k′ per process, and
+    a coupling to one descriptor (the catalyst's first) per process."""
+
+    delta: np.ndarray  # (P,)
+    coupling_ref: str | None  # "factor.descriptor", or None
+    coupling: np.ndarray  # (P,)
+
+
+@dataclass(frozen=True)
 class WorldParams:
     processes: tuple[str, ...]
     lfer: LFER  # alpha (P,), beta (P, M), gamma (P, Q), order (P,), energy (P,)
@@ -94,6 +104,7 @@ class WorldParams:
     loading_ref: float = 1.0  # mol%: k' scales with loading / loading_ref when loading varies
     roughness: RoughField | None = None  # roughness dial (D-067)
     parallel: ParallelPathway | None = None  # hidden-phenomenon dial (D-067)
+    substrate: SubstrateShift | None = None  # substrate dial, invented layer (D-072)
     # scale (τ) of each structured residual, keyed by factor or "a×b": a new level (a kraken
     # ligand swapped in, D-070) draws its own effect at this scale
     residual_tau: dict[str, float] = field(default_factory=dict)

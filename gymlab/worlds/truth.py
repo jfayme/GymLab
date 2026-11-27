@@ -50,6 +50,12 @@ def log_rate_constants(params: WorldParams, enc: Encoded) -> np.ndarray:
     lk: np.ndarray = np.asarray(out)
     if params.roughness is not None:  # roughness dial (D-067)
         lk = lk + rough_field(params, enc)
+    if params.substrate is not None:  # substrate dial, invented layer (D-072)
+        sub = params.substrate
+        lk = lk + sub.delta[None, :]
+        if sub.coupling_ref is not None:
+            z = enc.z[:, enc.descriptor_names.index(sub.coupling_ref)]
+            lk = lk + np.outer(z, sub.coupling)
     return lk
 
 

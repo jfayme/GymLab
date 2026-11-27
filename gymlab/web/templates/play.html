@@ -14,7 +14,8 @@ the occasional failed run. When you finish, the evaluator scores how close you c
     ("roughness", "Roughness", "many local optima"),
     ("noise", "Noise", "noisier measurements, drift, failed runs"),
     ("alignment", "Alignment", "chemical trends reversed; names hidden above 0.5"),
-    ("hidden", "Hidden phenomenon", "an unannounced second pathway")] %}
+    ("hidden", "Hidden phenomenon", "an unannounced second pathway"),
+    ("substrate", "Substrates", "analogue substrates with invented effects, so the published answer cannot be recalled")] %}
   {% for key, name, what in dials %}
   <label for="{{ key }}">{{ name }} <span class="small">({{ what }})</span></label>
   <select id="{{ key }}" name="{{ key }}">

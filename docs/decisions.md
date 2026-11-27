@@ -677,3 +677,23 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Lapkin coverage, checked.** The four Shields solvents are in the Lapkin set by CAS number. On the 22 catalogue solvents present in both, HBA and β have rank correlation 0.71 (dioxane: high HBA, low β; alcohols the reverse). On the Shields four the order is the same, but butyl acetate and DMAc become nearly equal (1.78 against 1.84).
 
 *Claude Code (proposal); PI sign-off pending.*
+
+## D-072 (27 Nov 2026). The substrate dial: real analogues, invented effects
+
+- **PI request (D-069).** Substrates enter as a labelled invented layer, with a dial for Tanimoto proximity limited to close analogues, so that a language-model agent cannot recognise the published reaction (plan, R4) while the world still behaves much like the original.
+- **Analogues** (`configs/chemistry/substrates/shields_direct_arylation.yaml`, `gymlab/worlds/substrates.py`). Each role names the original molecule, the card entry it replaces, a reaction SMARTS and forbidden patterns:
+  - **Aryl bromide** (original 1-bromo-2-fluorobenzene, `limiting_reagent`): exactly one aryl C–Br; no other C–Cl or C–I (a second oxidative-addition site), no free O–H, N–H or S–H, no aldehyde.
+  - **Heteroarene** (original 1-methyl-1H-imidazole-4-carbonitrile, `coupling_partner`): an N1-alkyl imidazole with a free C5–H, the arylated site; no C–Br or C–I (self-coupling), no N-fluoroalkyl, no free O–H, N–H or S–H, no aldehyde.
+  - **Enumeration:** up to two edits of the original, with RDKit, from 14 common substituents. An edit adds a substituent to an aromatic C–H, or replaces or removes a substituent branch in one step, so an N-alkyl stays an N-alkyl. Atoms carrying a map number in the SMARTS (the reacting atom; the C–Br) are never edited, and an analogue may have at most 6 more heavy atoms.
+  - **Result:** 1,272 aryl bromides and 328 imidazoles, with Morgan (radius 2, 2,048 bits) Tanimoto similarity to the original. The library is GymLab's own enumeration, so it is committed (`…_library.csv`) and the website reads it without RDKit.
+- **Similarity scale.** On molecules this small one extra substituent already gives about 0.5–0.6 (for example 1-bromo-2,3-difluorobenzene 0.60; N-ethyl, N-isopropyl and N-tert-butyl imidazoles 0.55), and most two-edit analogues fall below 0.3. The dial therefore targets 0.60 just above 0 and 0.35 at 1. A world draws one analogue per role within ±0.05 of the target, or among the 3 nearest if the band holds fewer, seeded by the world seed.
+- **Invented effects** (recorded in the layer; never on the card):
+  - Two computed descriptors per role at the reacting atom, standardised over the role's library (median, IQR): the Gasteiger charge (electronic) and the heavy atoms of the substituents on its ring neighbours (steric).
+  - Turnover's ln k′ shifts by Σ b·Δd (b ~ Normal(0, 0.5)) plus a residual Normal(0, 1.0·(1 − T̄)), T̄ being the pair's mean similarity. The side reaction gets its own residual Normal(0, 0.5·(1 − T̄)).
+  - The aryl bromide's steric change couples to the catalyst component's first descriptor (here `ligand.vbur_min`), c ~ Normal(0, 0.4), so the best ligand can move with the substrate.
+  - The effect sizes are conventions chosen for this layer, not estimates. The layer passes through `keep_top`, as the structural dials do (D-067), so it never enlarges the near-best region.
+- **The agent's view.** The card's `limiting_reagent` and `coupling_partner` become the analogues' SMILES: the agent knows its substrates, as a chemist would, but not their effects. The explorer's summary shows the layer as "invented" with its effect sizes (evaluator's view). The dial is applied first, before alignment, because it changes the chemistry itself. It works in the explorer, Play and the API.
+- **What it does, on prior worlds 1–3.** Rank correlation with the dial-0 world 0.94–1.0; the best ligand moved in one of six cases; the near-best count fell or stayed (10 → 2 in one world, where turnover slowed). Close analogues behave much like the original, as asked.
+- **Tests.** `tests/test_substrates.py`: the originals are in the library and a sample of analogues meets each role's SMARTS; same seed, same world; the layer is recorded and marked invented; the card names the analogues and not their effects; the near-best region never grows; similarity falls as the dial rises; the coupling makes the effect differ between ligands. `tests/test_web.py`: the dial through the explorer API, Play and an episode's card.
+
+*PI request; Claude Code (design and build).*

@@ -1,0 +1,38 @@
+# Substrate analogues for the substrate dial (D-072): an invented layer, labelled as such.
+#
+# The Shields data have one substrate pair, so nothing about substrates is learnt. The dial swaps
+# in real analogues so that a language-model agent cannot recognise the published reaction
+# (plan, R4). Their effects are drawn from priors (gymlab/worlds/substrates.py).
+#
+# Each role names the card entry it replaces, the original molecule, the reaction SMARTS that
+# must match exactly once (atom map 1 marks the reacting atom, where the descriptors are taken;
+# atoms with any map number are never edited) and patterns that must not occur. Analogues come
+# from up to two edits of the original: a substituent added to an aromatic C-H, or a substituent
+# branch replaced or removed.
+reaction: "Pd-catalysed C-H arylation: aryl bromide + 1-alkylimidazole (C5-H), Shields et al. 2021, reaction 3 (SI p. 57)"
+fingerprint: {kind: morgan, radius: 2, bits: 2048}
+substituents: [F, Cl, C, CC, "C(C)C", "C(C)(C)C", OC, "C(F)(F)F", "OC(F)(F)F", "C#N", "C(=O)OC", "C(C)=O", SC, "C1CC1"]
+max_extra_heavy_atoms: 6
+roles:
+  aryl_bromide:
+    card_key: limiting_reagent
+    original: "Brc1ccccc1F"
+    require: "[c:1]-[Br:2]"
+    forbid:
+      - "[#6]-[I]"
+      - "[#6]-[Cl]"  # a second, slower oxidative-addition site
+      - "[OX2H]"
+      - "[NX3;H1,H2]"
+      - "[SX2H]"
+      - "[CX3H1]=O"
+  heteroarene:
+    card_key: coupling_partner
+    original: "Cn1cnc(C#N)c1"
+    require: "[CX4]-n1:c:n:c:[cH:1]:1"  # N1-alkyl imidazole with a free C5-H, the arylated site
+    forbid:
+      - "[#6]-[Br,I]"  # would couple with itself
+      - "n-[CX4]F"  # N-fluoroalkyl azoles: exotic, not a close analogue
+      - "[OX2H]"
+      - "[NX3;H1,H2]"
+      - "[SX2H]"
+      - "[CX3H1]=O"

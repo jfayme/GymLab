@@ -8,7 +8,7 @@ and finishes to be scored. The runner enforces the batch size, the budget and th
 <div class="table-scroll"><table>
 <thead><tr><th>Method</th><th>Path</th><th>Body</th><th>Returns</th></tr></thead>
 <tbody>
-<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes</td><td class="mono">{"config": "{{ playable[0] }}", "dials": {"roughness": 0.5}}</td><td>episode_id and the experiment card. Optional dials, each 0–1: sparsity, roughness, noise, alignment, hidden</td></tr>
+<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes</td><td class="mono">{"config": "{{ playable[0] }}", "dials": {"roughness": 0.5}}</td><td>episode_id and the experiment card. Optional dials, each 0–1: sparsity, roughness, noise, alignment, hidden, substrate (analogue substrates, named on the card; their effects are invented)</td></tr>
 <tr><td class="mono">GET</td><td class="mono">/api/v1/episodes/&lt;id&gt;</td><td></td><td>the card and the record so far</td></tr>
 <tr><td class="mono">POST</td><td class="mono">/api/v1/episodes/&lt;id&gt;/rounds</td><td class="mono">{"designs": [...], "claims": {...}}</td><td>one observation per design: a value, "&lt; LOD" or "failed"</td></tr>
 <tr><td class="mono">POST</td><td class="mono">/api/v1/episodes/&lt;id&gt;/finish</td><td></td><td>the score (Finding: regret curve, area, hits)</td></tr>

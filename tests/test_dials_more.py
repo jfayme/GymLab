@@ -36,7 +36,7 @@ def world(seed: int, **dials: float):  # type: ignore[no-untyped-def]
 
 
 def test_all_plan_dials_exist() -> None:
-    assert set(KNOWN) == {"sparsity", "noise", "roughness", "alignment", "hidden"}
+    assert set(KNOWN) == {"sparsity", "noise", "roughness", "alignment", "hidden", "substrate"}
 
 
 @pytest.mark.parametrize("dial", ["noise", "roughness", "alignment", "hidden"])

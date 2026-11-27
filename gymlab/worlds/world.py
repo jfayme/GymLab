@@ -51,7 +51,11 @@ class World:
 
     @property
     def card(self) -> ExperimentCard:
-        return build_card(self.config, self.world_id, rename=self.name_map())
+        override: dict[str, str] = {}
+        for layer in self.layers:  # the substrate dial's analogues are the agent's to know
+            override.update(layer.get("card", {}))
+        return build_card(self.config, self.world_id, rename=self.name_map(),
+                          fixed_override=override)  # fmt: skip
 
     def measure(self, designs: pd.DataFrame, round_index: int) -> Observations:
         """Noisy observations of a batch. Seeded by (world seed, round), so a replay of the

@@ -544,6 +544,18 @@
   DIALS.forEach((k) => $(k).addEventListener("input", () => { $(`v-${k}`).textContent = (+$(k).value).toFixed(2); pending(); }));
   $("show-pool").addEventListener("change", (e) => { S.showPool = e.target.checked; rebuild(); });
 
+  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  function layerText(l) {
+    if (l.operator === "substrate_analogues") {
+      const subs = Object.entries(l.substrates).map(([role, x]) => `${esc(role.replace("_", " "))} <code>${esc(x.smiles)}</code> (Tanimoto ${(+x.similarity).toFixed(2)})`).join("; ");
+      const d = l.delta_ln_k || {};
+      return `<div class="small" style="color:var(--orange)">Substrates (invented layer): ${subs}. Their effects are drawn from priors: ln k turnover ${(+(d.cat || 0)).toFixed(2)}, side reaction ${(+(d.side || 0)).toFixed(2)}${l.coupling && l.coupling.descriptor ? `, coupled to ${esc(l.coupling.descriptor)} (${(+l.coupling.per_unit).toFixed(2)} per unit of steric change)` : ""}. The agent sees the substrates on its card, not their effects.</div>`;
+    }
+    if (l.operator === "parallel_pathway") {
+      return `<div class="small" style="color:var(--teal)">Hidden: a second pathway (${Math.round(100 * l.share_at_centre)}% of turnover at the centre) driven by ${Object.entries(l.beta).map(([d, b]) => `${esc(d)} ${b > 0 ? "+" : "−"}`).join(", ")}; the agent is not told.</div>`;
+    }
+    return `<div class="small">Layer: ${esc(l.operator || "unknown")}</div>`;
+  }
   function summary() {
     const p = S.d.pool, b = p.best;
     const design = F().map((f) => (f.kind === "component" ? b[f.name] : `${b[f.name]}${f.unit ? " " + unit(f.unit) : ""}`)).join(" · ");
@@ -553,7 +565,7 @@
       `<div>Reactions below ${p.y_cut.toFixed(0)}% yield: <b>${(100 * p.inactive_share).toFixed(0)}%</b> · median <b>${p.median.toFixed(1)}%</b></div>` +
       `<div class="small">World <span class="mono">${S.d.world_id}</span>${Object.keys(S.dials).length ? " · " + Object.entries(S.dials).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ") : ""}</div>` +
       `<div class="small">Mechanistic share ${(100 * S.d.mechanistic_share).toFixed(0)}%${S.d.mechanistic_share < 0.5 ? " (below the plan's 50% floor)" : ""}${S.d.names_hidden ? " · names hidden from the agent" : ""}</div>` +
-      (S.d.layers || []).map((l) => `<div class="small" style="color:var(--teal)">Hidden: a second pathway (${Math.round(100 * l.share_at_centre)}% of turnover at the centre) driven by ${Object.entries(l.beta).map(([d, b]) => `${d} ${b > 0 ? "+" : "−"}`).join(", ")}; the agent is not told.</div>`).join("") +
+      (S.d.layers || []).map(layerText).join("") +
       (Object.keys(S.edits).length ? `<div class="small" style="color:var(--orange)">What-if world: ${Object.keys(S.edits).filter((k) => !k.startsWith("gate_")).map((k) => (PARAMS.find((p) => p.key === k) || { label: "steric gate" }).label.toLowerCase()).join(", ")} changed</div>` : "");
     $("synthetic-note").hidden = !S.d.synthetic_descriptors;
     const labs = document.querySelectorAll(".colorbar-labels span");

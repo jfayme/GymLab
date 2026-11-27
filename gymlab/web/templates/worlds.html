@@ -69,6 +69,7 @@
       "noise": ("Noise", "Noisier, drifting measurements, more failed runs, a detector ceiling above 0.5. Shows in the measured view."),
       "alignment": ("Alignment", "Chemical trends reversed or swapped between descriptors; above 0.5 the agent sees anonymous names."),
       "hidden": ("Hidden phenomenon", "A second reaction pathway the card never mentions, with its own descriptor trends."),
+      "substrate": ("Substrates (invented)", "Swaps in real analogues of the Shields substrates, less similar as the dial rises (Tanimoto 0.60 to 0.35). Their effects are invented, so an agent cannot recall the published answer."),
     } %}
     {% for key in live_dials %}
     <div class="ctl" id="dial-{{ key }}">

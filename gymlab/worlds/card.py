@@ -39,9 +39,11 @@ class ExperimentCard:
 
 
 def build_card(config: ChemistryConfig, world_id: str,
-               rename: dict[str, dict[str, str]] | None = None) -> ExperimentCard:  # fmt: skip
+               rename: dict[str, dict[str, str]] | None = None,
+               fixed_override: dict[str, str] | None = None) -> ExperimentCard:  # fmt: skip
     """``rename`` (alignment dial above 0.5, D-067) replaces component level names with
-    anonymous IDs; descriptors stay available through the configuration's resources."""
+    anonymous IDs; descriptors stay available through the configuration's resources.
+    ``fixed_override`` replaces fixed entries: the substrate dial's analogues (D-072)."""
     factors = []
     for name, f in config.factors.items():
         levels = f.levels if isinstance(f.levels, list) else None
@@ -49,6 +51,7 @@ def build_card(config: ChemistryConfig, world_id: str,
             levels = sorted(rename[name][str(v)] for v in levels)
         factors.append(CardFactor(name=name, role=f.role, levels=levels, unit=f.unit))
     fixed = {k: f"{v.value}{' ' + v.unit if v.unit else ''}" for k, v in config.fixed.items()}
+    fixed.update(fixed_override or {})
     return ExperimentCard(
         world_id=world_id,
         chemistry=config.chemistry,

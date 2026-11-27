@@ -51,7 +51,7 @@ S_MAX = 4.0
 BISECTIONS = 30
 # The plan's dials (Section 9.1), brought forward from Phase 3 at the PI's request (D-067), and
 # sparsity (D-048). Applied in this order; each draws from its own seeded stream.
-KNOWN = ("sparsity", "noise", "roughness", "alignment", "hidden")
+KNOWN = ("sparsity", "noise", "roughness", "alignment", "hidden", "substrate")
 
 # Noise (Section 9.1; constants the plan leaves open are recorded in D-067)
 T_DF = 3.0  # Student-t₃ relative errors
@@ -302,10 +302,12 @@ Layers = list[dict[str, Any]]
 
 
 def apply_dials(params: WorldParams, pool: Encoded, dials: dict[str, float],
-                y_cut: float = Y_CUT, seed: int = 0) -> tuple[WorldParams, Layers]:  # fmt: skip
-    """Apply dials in a fixed order: alignment, hidden phenomenon, roughness, sparsity (which
-    targets an inactive share, so it acts on the final landscape), noise. Returns the new
-    parameters and the layer specs that join the world's identity."""
+                y_cut: float = Y_CUT, seed: int = 0,
+                config: Any = None) -> tuple[WorldParams, Layers]:  # fmt: skip
+    """Apply dials in a fixed order: substrate (the chemistry itself; needs ``config``),
+    alignment, hidden phenomenon, roughness, sparsity (which targets an inactive share, so it
+    acts on the final landscape), noise. Returns the new parameters and the layer specs that
+    join the world's identity."""
     unknown = set(dials) - set(KNOWN)
     if unknown:
         raise ValueError(f"unknown dials {sorted(unknown)}; implemented: {list(KNOWN)}")
@@ -313,6 +315,15 @@ def apply_dials(params: WorldParams, pool: Encoded, dials: dict[str, float],
         if not 0.0 <= float(v) <= 1.0:
             raise ValueError(f"{k} dial must be in [0, 1], got {v}")
     layers: Layers = []
+    if dials.get("substrate", 0.0):  # invented layer (D-072); guarded like the structural dials
+        from gymlab.worlds.substrates import apply_substrate
+
+        if config is None:
+            raise ValueError("the substrate dial needs the configuration")
+        before = params
+        params, layer = apply_substrate(params, pool, float(dials["substrate"]), seed, config)
+        params, layer["shift_ln_k_cat"] = keep_top(before, params, pool)
+        layers.append(layer)
     if dials.get("alignment", 0.0):  # guarded too: flips widened the top in a preview (D-068)
         before = params
         params = apply_alignment(params, float(dials["alignment"]), seed)
