@@ -261,3 +261,27 @@ main.explorer-main { padding: 0; }
 .core-table td:nth-child(2), .core-table td:nth-child(3) { font-family: var(--mono); white-space: nowrap; color: var(--green); }
 .core-table td:nth-child(3) { color: #cfd5e4; }
 .core-table td.wrap-ok { color: var(--muted); font-size: 0.84rem; min-width: 16ch; }
+
+/* explorer: the kraken ligand picker (D-070) */
+#lig-map { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); cursor: crosshair; display: block; }
+.lig-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 6px 0; color: var(--muted); }
+.lig-legend > span { white-space: nowrap; }
+.lig-legend .sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.sw.world { background: #34d399; }
+.sw.shields { border: 2px solid #a78bfa; }
+.sw.in { background: rgba(150, 160, 196, 0.8); border-radius: 2px; }
+.sw.out { background: rgba(246, 150, 88, 0.8); border-radius: 2px; }
+.lig-pick { min-height: 2.6em; color: #cfd5e4; }
+.lig-pick code { display: block; font-family: var(--mono); font-size: 0.72rem; color: var(--muted); word-break: break-all; margin-top: 3px; }
+.lig-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.lig-actions .button { margin: 0; padding: 5px 10px; font-size: 0.8rem; }
+.lig-actions .button[disabled] { opacity: 0.45; cursor: not-allowed; }
+.lig-list { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 3px; max-height: 220px; overflow-y: auto; }
+.lig-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; font-size: 0.82rem; }
+.lig-name { background: none; border: 0; color: var(--ink); text-align: left; padding: 2px 0; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lig-name:hover { color: var(--green); }
+.lig-rm { background: none; border: 1px solid var(--line-2); color: var(--muted); border-radius: 6px; width: 22px; height: 22px; line-height: 1; cursor: pointer; }
+.lig-rm[disabled] { opacity: 0.35; cursor: not-allowed; }
+#lig-box .tag, .lig-pick .tag { font-size: 0.7rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; }
+.tag.in { background: rgba(150, 160, 196, 0.18); color: #c3cae0; }
+.tag.out { background: rgba(246, 150, 88, 0.18); color: #f6a35f; }

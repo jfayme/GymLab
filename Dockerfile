@@ -10,10 +10,12 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONPATH=/app \
     GYMLAB_DATA=/app/data \
-    GYMLAB_SYNTHETIC_DESCRIPTORS=1 \
+    GYMLAB_SYNTHETIC_DESCRIPTORS=auto \
+    GYMLAB_PHOSPHINES=/app/data/descriptors/phosphines_v0.csv \
     JAX_PLATFORMS=cpu
-# GYMLAB_SYNTHETIC_DESCRIPTORS: the kraken-derived phosphine table is git-ignored and never in
-# this image (D-021), so public worlds use seeded synthetic descriptor tables (D-062).
+# The kraken-derived phosphine table is git-ignored and never in this image (D-021). It is
+# installed once on the data volume (python -m gymlab.web.upload_phosphines; D-070). "auto":
+# worlds use the real descriptors once it is there, seeded synthetic ones until then (D-062).
 
 WORKDIR /app
 

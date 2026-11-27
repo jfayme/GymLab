@@ -44,3 +44,5 @@ All **12** Shields ligands, and both ligands of the extended set, are in `DFT_da
 ## Terms
 
 The paper, SI and archive state no licence for the descriptor data. The paper is © American Chemical Society. Use inside GymLab is not in question, but publishing worlds or tables that contain kraken values needs the terms confirmed with the authors (plan, Sections 3.4 and 4.4). This is an open question for STOP 0.
+
+**PI decision, 27 November 2026 (D-069).** The descriptor table is published with the paper (SI archive above), so the website may use it: worlds built on kraken values, and the explorer's ligand picker, which shows each phosphine's two model descriptors. The repository rule is unchanged: kraken-derived tables are never committed. The site receives `phosphines_v0.csv` once on its data volume (D-070); it accepts only the table with SHA-256 `50f7f09dfa1288c1ce345a58df13e9c724685e4aad87693cf7d4bb3bff10b41c` (line endings normalised), pinned in `gymlab/descriptors/lookup.py`.

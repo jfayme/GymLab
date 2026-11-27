@@ -37,7 +37,9 @@ def explorer_seed(seed: int) -> bool:
 
 
 # (count, seconds); "viewer" counts only worlds not yet computed (each takes about a second)
-LIMITS = {"episode": (30, 3600), "round": (900, 3600), "viewer": (150, 3600)}
+LIMITS = {"episode": (30, 3600), "round": (900, 3600), "viewer": (150, 3600),
+          "admin": (10, 3600)}  # fmt: skip
+UPLOAD_MAX = 4 * 1024 * 1024  # the phosphine table is about 0.3 MB
 
 
 class Limiter:
@@ -202,6 +204,91 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             abort(404)
         return redirect(url_for("worlds", world=seed))
 
+    def ligand_entries(cfg: Any) -> list[str] | None:
+        """The explorer's ligand set (?ligands=kraken:1,kraken:2,...; D-070), or None."""
+        arg = request.args.get("ligands", "")
+        if not arg:
+            return None
+        if runner.synthetic_descriptors():
+            raise ValueError("kraken ligands need the real descriptor table, which this site "
+                             "has not installed yet")  # fmt: skip
+        from gymlab.worlds.ligands import catalogue, check_entries
+
+        return check_entries(catalogue(cfg), arg.split(","))
+
+    def explorer_parts(seed: int, entries: list[str] | None) -> tuple[Any, Any, Any]:
+        """(configuration, encoder, core parameters) of an explorer world, ligands swapped."""
+        from gymlab.worlds.ligands import ligand_world
+        from gymlab.worlds.sampler import sample_prior_params, shields_encoder
+
+        cfg, _ = runner.config_and_pool("shields_direct_arylation")
+        enc = runner.site_encoder(cfg) or shields_encoder(cfg)
+        params = sample_prior_params(cfg, enc, seed)
+        if entries:
+            cfg, enc, params = ligand_world(cfg, enc, params, entries, seed)
+        return cfg, enc, params
+
+    def ligand_tag(entries: list[str] | None) -> str:
+        import hashlib
+
+        if not entries:
+            return ""
+        return "_L" + hashlib.sha256(",".join(entries).encode()).hexdigest()[:16]
+
+    def ligand_info(cfg: Any, entries: list[str] | None) -> list[dict[str, Any]] | None:
+        if not entries:
+            return None
+        from gymlab.worlds.ligands import catalogue
+
+        cat = catalogue(cfg)
+        return [{"name": cat.name_of(e), "entry": e, "inside": bool(cat.inside[e])}
+                for e in entries]  # fmt: skip
+
+    @app.get("/api/v1/ligands")
+    def ligands() -> Response | tuple[Response, int]:
+        """Every kraken phosphine in the model's ligand-descriptor space, for the explorer's
+        ligand picker (D-070). Published with the PI's agreement (D-069)."""
+        import json
+
+        from gymlab.worlds.ligands import catalogue, catalogue_json
+
+        if runner.synthetic_descriptors():
+            return jsonify(error="the kraken descriptor table is not installed on this site",
+                           installed=False), 404  # fmt: skip
+        cfg, _ = runner.config_and_pool("shields_direct_arylation")
+        body = json.dumps(catalogue_json(catalogue(cfg)), separators=(",", ":"))
+        resp = Response(body, mimetype="application/json")
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+    @app.post("/admin/phosphines")
+    def install_phosphines() -> tuple[Response, int]:
+        """Install the kraken-derived phosphine table on the data volume (D-070). Off unless
+        GYMLAB_ADMIN_TOKEN is set; accepts only the exact table whose SHA-256 is pinned in
+        descriptors/lookup.py, so even a leaked token cannot install anything else."""
+        import hmac
+
+        from gymlab.descriptors import lookup
+
+        token = os.environ.get("GYMLAB_ADMIN_TOKEN", "")
+        if not token:
+            abort(404)
+        if not limiter.allow("admin", client()):
+            return jsonify(error="too many attempts; try later"), 429
+        given = request.headers.get("Authorization", "")
+        if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+            return jsonify(error="not authorised"), 403
+        request.max_content_length = UPLOAD_MAX
+        data = request.get_data(cache=False)
+        if lookup.table_sha256(data) != lookup.PHOSPHINES_SHA256:
+            return jsonify(error="not the pinned phosphine table (SHA-256 differs)"), 400
+        target = lookup.PHOSPHINES
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".upload")
+        tmp.write_bytes(data)
+        tmp.replace(target)
+        return jsonify(installed=target.name, descriptors=runner.descriptor_mode()), 201
+
     @app.get("/api/v1/worlds/<int:seed>/landscape")
     def world_landscape(seed: int) -> Response | tuple[Response, int]:
         """An explorer world's true yield on a fine grid, for the explorer (viz.landscape), with
@@ -213,16 +300,17 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
         from gymlab.viz.landscape import EDIT_TEXT, EDITS, apply_edits, check_edits, landscape
         from gymlab.worlds.dials import KNOWN
-        from gymlab.worlds.sampler import make_world, sample_prior_params, shields_encoder
+        from gymlab.worlds.sampler import make_world, shields_encoder
 
         if not explorer_seed(seed):
             abort(404)
         args = dict(request.args)
         dial_args = {k: v for k, v in args.items() if k in KNOWN}
-        edit_args = {k: v for k, v in args.items() if k not in KNOWN}
+        edit_args = {k: v for k, v in args.items() if k not in KNOWN and k != "ligands"}
         cfg, _ = runner.config_and_pool("shields_direct_arylation")
         enc = runner.site_encoder(cfg) or shields_encoder(cfg)
         try:
+            entries = ligand_entries(cfg)
             dials = runner.check_dials(dial_args or None)
             edits = check_edits(edit_args, tuple(enc.descriptor_names))
         except (runner.EpisodeError, ValueError) as e:
@@ -230,17 +318,18 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         dials = {k: round(round(v / 0.05) * 0.05, 2) for k, v in dials.items()}
         dials = {k: v for k, v in dials.items() if v}
         mode = "_synthetic" if runner.synthetic_descriptors() else ""  # never mix the two (D-062)
-        tag = "".join(f"_{k}{v:.2f}" for k, v in sorted(dials.items()))
+        tag = ligand_tag(entries) + "".join(f"_{k}{v:.2f}" for k, v in sorted(dials.items()))
         if edits:
             key = json.dumps(edits, sort_keys=True).encode()
             tag += "_e" + hashlib.sha256(key).hexdigest()[:16]
         path = viewer_cache / f"landscape_{seed}{mode}{tag}.json"
 
         def build() -> dict[str, Any]:
-            params = apply_edits(sample_prior_params(cfg, enc, seed), edits)
-            world = make_world(cfg, params, enc, draw_index=-1, seed=seed, dials=dials)
+            wcfg, wenc, params = explorer_parts(seed, entries)
+            world = make_world(wcfg, apply_edits(params, edits), wenc, draw_index=-1, seed=seed,
+                               dials=dials)  # fmt: skip
             data: dict[str, Any] = landscape(world)
-            data.update(seed=seed, dials=dials, edits=edits,
+            data.update(seed=seed, dials=dials, edits=edits, ligands=ligand_info(cfg, entries),
                         synthetic_descriptors=runner.synthetic_descriptors())  # fmt: skip
             return data
 
@@ -251,24 +340,29 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         """The core world's credentials (viz.core, D-069): the dial-0 world of this seed against
         the real Shields grid, on the statistics M9 and M10 use."""
         from gymlab.viz.core import core_metrics, real_grid
-        from gymlab.worlds.sampler import make_world, sample_prior_params, shields_encoder
+        from gymlab.worlds.design import candidate_pool
+        from gymlab.worlds.sampler import make_world
 
         if not explorer_seed(seed):
             abort(404)
-        cfg, designs = runner.config_and_pool("shields_direct_arylation")
-        enc = runner.site_encoder(cfg) or shields_encoder(cfg)
+        cfg, _ = runner.config_and_pool("shields_direct_arylation")
+        try:
+            entries = ligand_entries(cfg)
+        except ValueError as e:
+            return jsonify(error=str(e)), 400
         mode = "_synthetic" if runner.synthetic_descriptors() else ""
 
         def build() -> dict[str, Any]:
-            world = make_world(cfg, sample_prior_params(cfg, enc, seed), enc, draw_index=-1,
-                               seed=seed)  # fmt: skip
-            comps = [f for f, x in cfg.factors.items() if x.role == "component"]
-            conds = [f for f, x in cfg.factors.items() if x.role != "component"]
-            return {"seed": seed, "source": "prior", "world": core_metrics(world, designs, comps,
-                    conds), "real": real_grid(),
+            wcfg, wenc, params = explorer_parts(seed, entries)
+            world = make_world(wcfg, params, wenc, draw_index=-1, seed=seed)
+            comps = [f for f, x in wcfg.factors.items() if x.role == "component"]
+            conds = [f for f, x in wcfg.factors.items() if x.role != "component"]
+            metrics = core_metrics(world, candidate_pool(wcfg), comps, conds)
+            return {"seed": seed, "source": "prior", "world": metrics, "real": real_grid(),
+                    "ligands": ligand_info(cfg, entries),
                     "synthetic_descriptors": runner.synthetic_descriptors()}  # fmt: skip
 
-        return cached(viewer_cache / f"core_{seed}{mode}.json", build)
+        return cached(viewer_cache / f"core_{seed}{mode}{ligand_tag(entries)}.json", build)
 
     @app.get("/vendor/three.min.js")
     def three_js() -> Response:

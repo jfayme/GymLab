@@ -1,0 +1,197 @@
+"""Kraken ligands in a world (D-070): swap a configuration's ligands for kraken phosphines.
+
+The model sees a ligand only through its descriptors (z, standardised with the catalogue-wide
+median and IQR, Section 4.3) and its own structured residual. A world with a new ligand set
+keeps everything else: the shared parameters, the other factors' residuals, and the residual of
+every original ligand it keeps. A new ligand's residual (and its row of any ligand × other-factor
+residual) is drawn at the world's own scale τ, seeded by the world seed and the kraken entry, so
+the same ligand in the same world behaves the same whatever set it joins. The roughness dial's
+per-level terms follow the slot, not the ligand (a limitation, D-070).
+
+Inside or outside: a ligand inside the convex hull of the original ligands' descriptors, in the
+model's ligand-descriptor space, is an interpolation. Outside it, the linear free-energy terms
+extrapolate, and the explorer says so.
+"""
+
+from __future__ import annotations
+
+import csv
+import zlib
+from dataclasses import dataclass, replace
+from typing import Any
+
+import numpy as np
+import pandas as pd
+
+from gymlab.config.schema import ChemistryConfig
+from gymlab.worlds.design import DesignEncoder, component_levels
+from gymlab.worlds.params import WorldParams
+
+LIGAND_CLASS = "phosphine"
+MIN_LIGANDS, MAX_LIGANDS = 2, 16
+_STREAM_LEVEL, _STREAM_PAIR = 0x1164, 0x1165
+
+
+@dataclass(frozen=True)
+class LigandCatalogue:
+    factor: str  # the configuration's ligand factor
+    descriptors: tuple[str, ...]  # the model's ligand descriptors
+    z: pd.DataFrame  # entry -> standardised descriptors, every kraken phosphine
+    raw: pd.DataFrame  # entry -> descriptor values in their own units
+    smiles: pd.Series
+    original: dict[str, str]  # the configuration's ligand name -> kraken entry
+    inside: pd.Series  # entry -> inside the original ligands' descriptor hull
+
+    def name_of(self, entry: str) -> str:
+        """The level name a ligand gets: its own name if it is an original ligand, else its
+        kraken entry (which reveals nothing about the published reaction)."""
+        back = {e: n for n, e in self.original.items()}
+        return back.get(entry, entry)
+
+
+_CACHE: dict[tuple[str, float], LigandCatalogue] = {}
+
+
+def catalogue(config: ChemistryConfig) -> LigandCatalogue:
+    """Every kraken phosphine, placed in the configuration's ligand-descriptor space."""
+    from gymlab.descriptors import lookup
+    from gymlab.descriptors.catalogue import TABLES
+    from gymlab.descriptors.scaling import read_scaling
+
+    key = (config.chemistry, lookup.PHOSPHINES.stat().st_mtime)  # FileNotFoundError if absent
+    if key in _CACHE:
+        return _CACHE[key]
+    version = config.catalogue
+    path = TABLES / f"{config.chemistry.split('_')[0]}_levels_{version}.csv"
+    with open(path, encoding="utf-8") as handle:
+        rows = [r for r in csv.DictReader(handle) if r["class"] == LIGAND_CLASS]
+    if not rows:
+        raise ValueError(f"{config.chemistry}: no factor maps to the {LIGAND_CLASS} catalogue")
+    factor = rows[0]["factor"]
+    descs = tuple(config.factors[factor].descriptors or ())
+    table = lookup.phosphine_table()
+    scale = read_scaling(TABLES / f"scaling_{version}.json")[LIGAND_CLASS]
+    raw = table[list(descs)].astype(float)
+    z = pd.DataFrame({d: (raw[d] - scale[d].median) / scale[d].iqr for d in descs})
+    original = {r["level"]: r["entry"] for r in rows}
+    inside = pd.Series(inside_hull(z.to_numpy(), z.loc[list(original.values())].to_numpy()),
+                       index=z.index)  # fmt: skip
+    cat = LigandCatalogue(factor, descs, z, raw, table["smiles"].astype(str), original, inside)
+    _CACHE.clear()
+    _CACHE[key] = cat
+    return cat
+
+
+def inside_hull(points: np.ndarray, reference: np.ndarray) -> np.ndarray:
+    """Whether each point lies in the convex hull of ``reference`` (an interval in one
+    dimension)."""
+    if reference.shape[1] == 1:
+        lo, hi = reference.min(), reference.max()
+        return np.asarray((points[:, 0] >= lo) & (points[:, 0] <= hi))
+    from scipy.spatial import Delaunay
+
+    return np.asarray(Delaunay(reference).find_simplex(points) >= 0)
+
+
+def check_entries(cat: LigandCatalogue, entries: list[str]) -> list[str]:
+    """A ligand set the explorer accepts: known kraken entries, no repeats, 2 to 16."""
+    entries = [e.strip() for e in entries if e.strip()]
+    if not MIN_LIGANDS <= len(entries) <= MAX_LIGANDS:
+        raise ValueError(f"choose {MIN_LIGANDS} to {MAX_LIGANDS} ligands, got {len(entries)}")
+    if len(set(entries)) != len(entries):
+        raise ValueError("a ligand appears twice")
+    unknown = [e for e in entries if e not in cat.z.index]
+    if unknown:
+        raise ValueError(f"not kraken entries: {unknown[:5]}")
+    return entries
+
+
+def _entry_number(entry: str) -> int:
+    tail = entry.rsplit(":", 1)[-1]
+    return int(tail) if tail.isdigit() else zlib.crc32(entry.encode())
+
+
+def _new_effect(template: np.ndarray, tau: float, rng: np.random.Generator,
+                size: tuple[int, ...]) -> np.ndarray:  # fmt: skip
+    """A fresh residual shaped like ``template``'s rows: one draw per row, copied into every
+    process the template's residual acts on (turnover, and the side reaction if it shares it)."""
+    targets = np.flatnonzero(np.any(template.reshape(-1, template.shape[-1]) != 0, axis=0))
+    out = np.zeros((*size, template.shape[-1]))
+    draw = rng.normal(0.0, tau, size=size)
+    for j in targets:
+        out[..., j] = draw
+    return out
+
+
+def _tau(params: WorldParams, key: str, eff: np.ndarray) -> float:
+    """The world's own residual scale; estimated from its effects if it was not recorded."""
+    if key in params.residual_tau:
+        return float(params.residual_tau[key])
+    v = eff[np.nonzero(eff)]
+    return float(np.std(v, ddof=1)) if v.size > 1 else 0.0
+
+
+def swap_residuals(params: WorldParams, factor: str, old: list[str], names: list[str],
+                   entries: list[str], seed: int) -> WorldParams:  # fmt: skip
+    """Residuals for a new ligand list: kept ligands keep theirs, new ones draw their own."""
+
+    def rng(stream: int, entry: str) -> np.random.Generator:
+        return np.random.default_rng(np.random.SeedSequence([seed, stream, _entry_number(entry)]))
+
+    level = dict(params.level_effects)
+    if factor in level:
+        eff, tau = level[factor], _tau(params, factor, level[factor])
+        rows = [
+            eff[old.index(n)] if n in old else _new_effect(eff, tau, rng(_STREAM_LEVEL, e), ())
+            for n, e in zip(names, entries, strict=True)
+        ]
+        level[factor] = np.stack(rows)
+    pair = dict(params.pair_effects)
+    for (a, b), eff in params.pair_effects.items():
+        if factor not in (a, b):
+            continue
+        tau = _tau(params, f"{a}×{b}", eff)
+        m = eff if a == factor else np.swapaxes(eff, 0, 1)  # ligand first
+        rows = [
+            m[old.index(n)]
+            if n in old
+            else _new_effect(m, tau, rng(_STREAM_PAIR, e), (m.shape[1],))
+            for n, e in zip(names, entries, strict=True)
+        ]
+        new = np.stack(rows)
+        pair[(a, b)] = new if a == factor else np.swapaxes(new, 0, 1)
+    return replace(params, level_effects=level, pair_effects=pair)
+
+
+def ligand_world(config: ChemistryConfig, encoder: DesignEncoder, params: WorldParams,
+                 entries: list[str], seed: int) -> tuple[ChemistryConfig, DesignEncoder,
+                                                          WorldParams]:  # fmt: skip
+    """The configuration, encoder and parameters of ``params``'s world with its ligands
+    replaced by ``entries`` (kraken entries, in order)."""
+    cat = catalogue(config)
+    entries = check_entries(cat, entries)
+    f = cat.factor
+    old = component_levels(config)[f]
+    names = [cat.name_of(e) for e in entries]
+    factors = dict(config.factors)
+    factors[f] = factors[f].model_copy(update={"levels": names})
+    cfg = config.model_copy(update={"factors": factors})
+    z_tables = dict(encoder.z_tables)
+    z_tables[f] = cat.z.loc[entries, list(cat.descriptors)].set_axis(names)
+    enc = DesignEncoder(cfg, z_tables, c_ref=encoder.c_ref, t_ref=encoder.t_ref)
+    return cfg, enc, swap_residuals(params, f, old, names, entries, seed)
+
+
+def catalogue_json(cat: LigandCatalogue) -> dict[str, Any]:
+    """The explorer's ligand picker: every kraken phosphine, columnar to keep it small."""
+    return {
+        "factor": cat.factor,
+        "descriptors": list(cat.descriptors),
+        "original": [{"name": n, "entry": e} for n, e in cat.original.items()],
+        "entry": cat.z.index.tolist(),
+        "smiles": cat.smiles.reindex(cat.z.index).tolist(),
+        "z": [[round(float(x), 4) for x in cat.z[d]] for d in cat.descriptors],
+        "raw": [[round(float(x), 5) for x in cat.raw[d]] for d in cat.descriptors],
+        "inside": [bool(x) for x in cat.inside],
+        "n_inside": int(cat.inside.sum()),
+    }

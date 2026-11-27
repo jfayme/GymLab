@@ -8,6 +8,7 @@ is the z matrix the rate constants read: one row per level, one column per ``fac
 from __future__ import annotations
 
 import csv
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -17,7 +18,25 @@ from gymlab.descriptors.catalogue import TABLES, load_catalogue
 from gymlab.descriptors.scaling import Scale, read_scaling, standardise
 
 ROOT = Path(__file__).resolve().parents[2]
-PHOSPHINES = ROOT / "data" / "processed" / "descriptors" / "phosphines_v0.csv"
+# kraken-derived (D-021): git-ignored; the website keeps it on its data volume (D-070)
+PHOSPHINES = Path(
+    os.environ.get("GYMLAB_PHOSPHINES")
+    or ROOT / "data" / "processed" / "descriptors" / "phosphines_v0.csv"
+)
+# the table `python -m gymlab.descriptors.build` writes from the pinned kraken archive (data card)
+PHOSPHINES_SHA256 = "50f7f09dfa1288c1ce345a58df13e9c724685e4aad87693cf7d4bb3bff10b41c"
+
+
+def table_sha256(data: bytes) -> str:
+    """SHA-256 of a text table, line endings normalised (Windows and Linux builds agree)."""
+    import hashlib
+
+    return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
+
+
+def phosphine_table() -> pd.DataFrame:
+    """The kraken-derived phosphine table (entry -> smiles and descriptors)."""
+    return _class_values("phosphine", "v0")
 
 
 def _class_values(cls: str, version: str) -> pd.DataFrame:

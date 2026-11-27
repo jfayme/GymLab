@@ -495,6 +495,13 @@ def log_likelihood(y: np.ndarray, mu: Any, sigma_abs: Any, sigma_rel: Any, lod: 
                                            censor_high=censor_high))  # fmt: skip
 
 
+def _residual_tau(spec: ModelSpec, draw: dict[str, np.ndarray]) -> dict[str, float]:
+    """Each structured residual's scale, keyed by factor or "a×b" (WorldParams.residual_tau)."""
+    out = {f: float(draw[f"tau_{f}"]) for f in spec.residual_levels}
+    out.update({f"{a}×{b}": float(draw[f"tau_{a}_{b}"]) for a, b in spec.residual_pairs})
+    return out
+
+
 def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
     """One draw (variable name -> value) as the parameters a World evaluates."""
     import jax.numpy as jnp
@@ -543,6 +550,7 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
         gate=gate,
         level_effects=level_effects,
         pair_effects=pair_effects,
+        residual_tau=_residual_tau(spec, draw),
         noise=NoiseParams(
             float(draw["sigma_abs"]), float(draw["sigma_rel"]), lod=spec.lod, y_max=spec.y_high
         ),

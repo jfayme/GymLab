@@ -14,12 +14,13 @@
   const SIZE = 8, H = 3.4;
   const $ = (id) => document.getElementById(id);
   const S = { seed: +root.dataset.initial || 1, dials: {}, edits: {}, base: null, touched: new Set(),
-    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth" };
+    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth", ligands: null };
   const DIALS = [...document.querySelectorAll("input.dial")].map((el) => el.dataset.dial);
   const cache = new Map();
   let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
   new URLSearchParams(location.search).forEach((v, k) => {
     if (k === "view") { if (v === "measured") S.view = "measured"; return; }
+    if (k === "ligands") { S.ligands = v.split(",").filter(Boolean); return; }
     if (k !== "world") (startEdits = startEdits || {})[k] = v;
   });
   document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.view === S.view)));
@@ -68,15 +69,16 @@
   };
   const isPool = (f, i) => F()[f].kind === "component" || F()[f].pool_levels.some((p) => Math.abs(p - F()[f].levels[i]) < 1e-6);
 
-  function query(dials, edits) {
+  function query(dials, edits, ligands) {
     const q = new URLSearchParams();
+    if (ligands && ligands.length) q.set("ligands", ligands.join(","));
     Object.keys(dials).sort().forEach((k) => { if (dials[k]) q.set(k, dials[k]); });
     Object.keys(edits).sort().forEach((k) => q.set(k, edits[k]));
     const s = q.toString();
     return s ? `?${s}` : "";
   }
   function syncURL() {
-    const q = query(S.dials, S.edits);
+    const q = query(S.dials, S.edits, S.ligands);
     history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}${S.view === "measured" ? "&view=measured" : ""}`);
   }
   function dialsFromUI() {
@@ -88,7 +90,7 @@
     DIALS.forEach((k) => { $(k).value = values[k] || 0; $(`v-${k}`).textContent = (+$(k).value).toFixed(2); });
   }
   async function load() {
-    const q = query(S.dials, S.edits), key = `${S.seed}${q}`;
+    const q = query(S.dials, S.edits, S.ligands), key = `${S.seed}${q}`;
     showLoading(true);
     try {
       if (!cache.has(key)) {
@@ -97,9 +99,10 @@
         if (!r.ok) throw new Error(body.error || r.statusText);
         cache.set(key, prepare(body));
       }
-      const first = !S.d;
+      const first = !S.d, sig = S.d && levelsSig(S.d);
       S.d = cache.get(key);
-      if (first) initControls(); else refreshFixedFromBest(false);
+      if (first) initControls();
+      else refreshFixedFromBest(sig !== levelsSig(S.d)); // a new ligand set: hold the new best
       if (!S.base && !Object.keys(S.edits).length) {
         S.base = S.d.model;
         initParams();
@@ -216,7 +219,7 @@
     DIALS.forEach((k) => { if (e[k] !== undefined) { $(k).value = e[k]; $(`v-${k}`).textContent = (+e[k]).toFixed(2); } });
   }
   function pending() {
-    const ui = query(dialsFromUI(), editsFromUI()), now = query(S.dials, S.edits);
+    const ui = query(dialsFromUI(), editsFromUI(), ligandsFromUI()), now = query(S.dials, S.edits, S.ligands);
     const waiting = ui !== now;
     $("pending").hidden = !waiting;
     $("compute").classList.toggle("ready", waiting);
@@ -224,6 +227,7 @@
   $("compute").addEventListener("click", () => {
     S.dials = dialsFromUI();
     S.edits = editsFromUI();
+    S.ligands = ligandsFromUI();
     load();
   });
   $("reset").addEventListener("click", () => {
@@ -232,8 +236,138 @@
     if (S.base) initParams();
     S.dials = {};
     S.edits = {};
+    S.ligands = null;
+    if (L.cat) { L.work = originals(); drawLigands(); listLigands(); }
     load();
   });
+  const levelsSig = (d) => d.factors.map((f) => f.levels.join("|")).join("#");
+
+  // ---- ligands: swap in kraken phosphines (worlds/ligands.py, D-070) ------------------------------
+  const L = { cat: null, work: null, sel: -1, idx: new Map(), hull: [], view: null };
+  const LIG_API = API.replace(/worlds$/, "ligands");
+  const originals = () => L.cat.original.map((o) => o.entry);
+  const sameList = (a, b) => a.length === b.length && a.every((e, i) => e === b[i]);
+  function ligandsFromUI() { return L.cat && L.work && !sameList(L.work, originals()) ? L.work.slice() : null; }
+  const nameOf = (e) => (L.cat.original.find((o) => o.entry === e) || { name: e }).name;
+  function hullOf(pts) { // Andrew's monotone chain
+    const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const q of p) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+    for (const q of p.reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  }
+  async function initLigands() {
+    try {
+      const r = await fetch(LIG_API);
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.error || r.statusText);
+      if (body.descriptors.length < 2) throw new Error("the ligand map needs two descriptors");
+      L.cat = body;
+      body.entry.forEach((e, i) => L.idx.set(e, i));
+      L.hull = hullOf(originals().map((e) => L.idx.get(e)).map((i) => [body.z[0][i], body.z[1][i]]));
+      L.work = S.ligands ? S.ligands.filter((e) => L.idx.has(e)) : originals();
+      const [dx, dy] = body.descriptors;
+      $("lig-note").innerHTML = `${body.entry.length.toLocaleString()} phosphines from kraken, placed by the model's ligand descriptors:
+        <b>${dx}</b> across (steric bulk) and <b>${dy}</b> up (electron richness at phosphorus).
+        ${body.n_inside} lie inside the outline of the 12 Shields ligands. Swap any ligand, then press Compute.`;
+      $("lig-ui").hidden = false;
+      drawLigands();
+      listLigands();
+    } catch (e) {
+      $("lig-note").textContent = `Kraken ligands are not available here: ${String(e.message || e)}.`;
+    }
+  }
+  function ligView() {
+    const c = $("lig-map"), pad = 34, xs = L.cat.z[0], ys = L.cat.z[1];
+    const q = (a, f) => { const s = a.slice().sort((u, v) => u - v); return s[Math.floor(f * (s.length - 1))]; };
+    // the bulk of kraken, plus every Shields ligand; far outliers are drawn at the edge
+    const x0 = Math.min(q(xs, 0.02), ...L.hull.map((h) => h[0])), x1 = Math.max(q(xs, 0.98), ...L.hull.map((h) => h[0]));
+    const y0 = Math.min(q(ys, 0.02), ...L.hull.map((h) => h[1])), y1 = Math.max(q(ys, 0.98), ...L.hull.map((h) => h[1]));
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    return {
+      px: (x) => pad + ((clamp(x, x0, x1) - x0) / (x1 - x0)) * (c.width - 1.5 * pad),
+      py: (y) => c.height - pad - ((clamp(y, y0, y1) - y0) / (y1 - y0)) * (c.height - 1.5 * pad),
+    };
+  }
+  function drawLigands() {
+    const c = $("lig-map"), g = c.getContext("2d"), v = (L.view = ligView()), z = L.cat.z;
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = "#0e1424"; g.fillRect(0, 0, c.width, c.height);
+    const inWorld = new Set(L.work), orig = new Set(originals());
+    for (let i = 0; i < L.cat.entry.length; i++) {
+      g.fillStyle = L.cat.inside[i] ? "rgba(150,160,196,0.55)" : "rgba(246,150,88,0.5)";
+      g.fillRect(v.px(z[0][i]) - 1.5, v.py(z[1][i]) - 1.5, 3, 3);
+    }
+    g.setLineDash([6, 5]); g.strokeStyle = "rgba(167,139,250,0.9)"; g.lineWidth = 2;
+    g.beginPath(); L.hull.forEach((h, k) => (k ? g.lineTo(v.px(h[0]), v.py(h[1])) : g.moveTo(v.px(h[0]), v.py(h[1])))); g.closePath(); g.stroke();
+    g.setLineDash([]);
+    orig.forEach((e) => { const i = L.idx.get(e); g.strokeStyle = "#a78bfa"; g.lineWidth = 2; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 6, 0, 7); g.stroke(); });
+    inWorld.forEach((e) => { const i = L.idx.get(e); g.fillStyle = "#34d399"; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 4.5, 0, 7); g.fill(); });
+    if (L.sel >= 0) { g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.arc(v.px(z[0][L.sel]), v.py(z[1][L.sel]), 9, 0, 7); g.stroke(); }
+    g.fillStyle = "#97a0b8"; g.font = "20px system-ui, sans-serif";
+    g.fillText(`${L.cat.descriptors[0]} →`, c.width - 150, c.height - 8);
+    g.save(); g.translate(18, 150); g.rotate(-Math.PI / 2); g.fillText(`${L.cat.descriptors[1]} →`, 0, 0); g.restore();
+    $("lig-count").textContent = `${L.work.length} in this world`;
+  }
+  function pickLigand(i) {
+    L.sel = i;
+    const e = L.cat.entry[i], inside = L.cat.inside[i], d = L.cat.descriptors, raw = L.cat.raw;
+    const el = $("lig-pick");
+    el.innerHTML = "";
+    const head = document.createElement("div");
+    head.innerHTML = `<b></b> · <span class="tag ${inside ? "in" : "out"}">${inside ? "inside the Shields range" : "outside: extrapolation"}</span>
+      · ${d[0]} ${(+raw[0][i]).toFixed(1)} · ${d[1]} ${(+raw[1][i]).toFixed(4)}`;
+    head.querySelector("b").textContent = nameOf(e);
+    const smi = document.createElement("code");
+    smi.textContent = L.cat.smiles[i];
+    el.append(head, smi);
+    $("lig-add").disabled = L.work.includes(e) || L.work.length >= 16;
+    drawLigands();
+  }
+  function listLigands() {
+    const ul = $("lig-list");
+    ul.innerHTML = "";
+    L.work.forEach((e) => {
+      const i = L.idx.get(e), li = document.createElement("li");
+      const name = document.createElement("button");
+      name.type = "button"; name.className = "lig-name"; name.textContent = nameOf(e);
+      name.onclick = () => pickLigand(i);
+      const tag = document.createElement("span");
+      tag.className = `tag ${L.cat.inside[i] ? "in" : "out"}`; tag.textContent = L.cat.inside[i] ? "inside" : "outside";
+      const rm = document.createElement("button");
+      rm.type = "button"; rm.className = "lig-rm"; rm.textContent = "×"; rm.title = "Remove from this world";
+      rm.disabled = L.work.length <= 2;
+      rm.onclick = () => { L.work = L.work.filter((x) => x !== e); changed(); };
+      li.append(name, tag, rm);
+      ul.appendChild(li);
+    });
+  }
+  function changed() { drawLigands(); listLigands(); if (L.sel >= 0) pickLigand(L.sel); pending(); }
+  $("lig-map").addEventListener("click", (ev) => {
+    if (!L.cat) return;
+    const c = $("lig-map"), x = (ev.offsetX * c.width) / c.clientWidth, y = (ev.offsetY * c.height) / c.clientHeight;
+    let best = -1, bd = 14 * 14;
+    for (let i = 0; i < L.cat.entry.length; i++) {
+      const dx = L.view.px(L.cat.z[0][i]) - x, dy = L.view.py(L.cat.z[1][i]) - y, d2 = dx * dx + dy * dy;
+      if (d2 < bd) { bd = d2; best = i; }
+    }
+    if (best >= 0) pickLigand(best);
+  });
+  $("lig-add").addEventListener("click", () => {
+    if (L.sel < 0) return;
+    const e = L.cat.entry[L.sel];
+    if (!L.work.includes(e) && L.work.length < 16) { L.work = [...L.work, e]; changed(); }
+  });
+  $("lig-random").addEventListener("click", () => {
+    const orig = new Set(originals());
+    const pool = L.cat.entry.filter((e, i) => L.cat.inside[i] && !orig.has(e));
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    L.work = pool.slice(0, 12);
+    changed();
+  });
+  $("lig-restore").addEventListener("click", () => { L.work = originals(); changed(); });
+  initLigands();
   document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
     document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
     S.view = b.dataset.view;
@@ -357,21 +491,21 @@
   const pct = (x) => (x == null ? "—" : x > 0 && x < 0.1 ? `${(100 * x).toFixed(1)}%` : `${Math.round(100 * x)}%`);
   const num = (x, d = 2) => (x == null || Number.isNaN(+x) ? "—" : (+x).toFixed(d));
   async function loadCore() {
-    const seed = S.seed;
-    let body = coreCache.get(seed);
+    const seed = S.seed, lq = query({}, {}, S.ligands), ckey = `${seed}${lq}`;
+    let body = coreCache.get(ckey);
     if (!body) {
       $("core-verdict").lastElementChild.textContent = "Measuring this core world…";
       try {
-        const r = await fetch(`${API}/${seed}/core`);
+        const r = await fetch(`${API}/${seed}/core${lq}`);
         body = await r.json();
         if (!r.ok) throw new Error(body.error || r.statusText);
-        coreCache.set(seed, body);
+        coreCache.set(ckey, body);
       } catch (e) {
         $("core-verdict").lastElementChild.textContent = `Could not measure this world: ${String(e.message || e)}`;
         return;
       }
     }
-    if (seed !== S.seed) return; // the visitor moved on
+    if (seed !== S.seed || lq !== query({}, {}, S.ligands)) return; // the visitor moved on
     const w = body.world, real = body.real || {}, fw = w.fingerprint, fr = real.fingerprint || {};
     const rnd = (x) => (x == null ? "more than 300" : String(x));
     const rows = [
@@ -403,7 +537,8 @@
     $("core-verdict").className = `verdict ${ok ? "ok" : ""}`;
     $("core-verdict").lastElementChild.textContent = verdict;
     const m9 = real.m9 || {};
-    $("core-note").textContent = `Real grid: ${real.source || "not exported"}. On the real grid GP-EI needs ${m9.gp_ei_median ?? "—"} experiments and random search ${m9.random_median ?? "—"} (M9); EDBO's published GP-EI runs needed ${m9.edbo_published_gp_ei ?? "—"}. This world's fingerprint is taken from one measured round, as the real grid was measured once.` + (body.synthetic_descriptors ? " This site uses synthetic descriptor values, so its worlds are not the ones the research code builds." : "");
+    const ligs = body.ligands, outside = ligs ? ligs.filter((x) => !x.inside).length : 0;
+    $("core-note").textContent = (ligs ? `This world has ${ligs.length} ligands of your choice, ${outside} outside the Shields range; the real grid's 12 are the Shields ligands. ` : "") + `Real grid: ${real.source || "not exported"}. On the real grid GP-EI needs ${m9.gp_ei_median ?? "—"} experiments and random search ${m9.random_median ?? "—"} (M9); EDBO's published GP-EI runs needed ${m9.edbo_published_gp_ei ?? "—"}. This world's fingerprint is taken from one measured round, as the real grid was measured once.` + (body.synthetic_descriptors ? " This site uses synthetic descriptor values, so its worlds are not the ones the research code builds." : "");
   }
 
   DIALS.forEach((k) => $(k).addEventListener("input", () => { $(`v-${k}`).textContent = (+$(k).value).toFixed(2); pending(); }));

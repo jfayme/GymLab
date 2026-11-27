@@ -61,11 +61,32 @@ Open the new address and go through this list:
 | `/` | the overview, with the Phase 1 status |
 | `/reports`, `/decisions`, `/validation-log`, `/guide` | the repository's records, rendered |
 | `/results` | the validation and SBC charts |
-| `/worlds` → **Prior world 1** | the 3D viewer. The first opening takes a few seconds while the world is built; after that it is instant, cached on the volume. |
+| `/worlds` | the 3D explorer on world 1, with the core world's table below it. A new seed takes a few seconds to build; after that it is instant, cached on the volume. |
 | `/play` → **Start an episode** | the experiment card. Submit one round, then **Finish**: a score appears. |
 | `/api` | the agent API description |
 
-Both the Worlds and Play pages carry a note saying the descriptors are synthetic. This is expected (D-062). The phosphine descriptors in GymLab's catalogue come from kraken, whose terms of reuse are not yet confirmed (D-021). That table is never committed and never in the image, so worlds on the public site give each ligand, base and solvent seeded synthetic descriptor values. The kinetic model and its priors are the real ones.
+Until you complete Step 6, the Worlds and Play pages carry a note saying the descriptors are synthetic. This is expected: the real phosphine table is not in the image (D-021, D-062).
+
+## Step 6. Install the real ligand descriptors (once, 5 minutes)
+
+The phosphine descriptors come from kraken (Gensch et al., *J. Am. Chem. Soc.* 2022). You decided they may be used on the public site (D-069), but the table must never be committed, so it cannot travel with the code. Instead you send it once from your computer to the site's volume (Step 3), where it stays across redeploys. The site accepts only the exact table whose checksum is pinned in the code, so nothing else can be installed this way (D-070).
+
+1. **Make a token.** In PowerShell, in the GymLab folder:
+   ```powershell
+   uv run python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+   Copy the line it prints. Treat it like a password.
+2. **Give it to the site.** In Railway, open the service → **Variables** → **New Variable**: name `GYMLAB_ADMIN_TOKEN`, value the token. Railway redeploys by itself; wait until the deployment is **Active**.
+3. **Send the table.** Back in PowerShell, in the GymLab folder (replace the address with yours):
+   ```powershell
+   $env:GYMLAB_ADMIN_TOKEN = "<the token>"
+   uv run python -m gymlab.web.upload_phosphines https://gymlab.up.railway.app
+   ```
+   It answers `201 {"descriptors":"real","installed":"phosphines_v0.csv"}`.
+4. **Check.** Open `/worlds`: the synthetic note is gone, and the **Ligands** section shows the map of kraken's 1,558 phosphines. Episodes started before the upload keep the synthetic descriptors they began with; new ones use the real ones.
+5. **Optional: switch the door off.** Delete the `GYMLAB_ADMIN_TOKEN` variable. The upload address then answers "not found". The table stays on the volume.
+
+If you rebuild the table one day (`python -m gymlab.descriptors.build`) and it changes, the pinned checksum in `gymlab/descriptors/lookup.py` must change with it, in a commit, before the site accepts it.
 
 ## Everyday use
 
@@ -88,7 +109,10 @@ Both the Worlds and Play pages carry a note saying the descriptors are synthetic
 | The build fails with `three.js checksum` | The CDN's three.js file changed | Tell Claude Code. Do not remove the check: it guards what the viewer runs. |
 | **Healthcheck failed**, deployment marked failed | The app did not start | Open the deployment's **Deploy Logs** and look for a `Traceback`; send it to Claude Code. |
 | The address shows "Application failed to respond" | The domain points at the wrong port | In **Networking**, set the domain's port to the one in the log line `Listening at: …`. |
-| Worlds or Play give an error 500, and the log mentions `phosphines_v0.csv missing` | The synthetic-descriptor switch is off | The `Dockerfile` sets `GYMLAB_SYNTHETIC_DESCRIPTORS=1`. Check that no service variable overrides it. |
+| Worlds or Play give an error 500, and the log mentions `phosphines_v0.csv missing` | The descriptor switch is overridden | The `Dockerfile` sets `GYMLAB_SYNTHETIC_DESCRIPTORS=auto`. Check that no service variable overrides it. |
+| The upload answers `404` | No token on the site | Step 6.2: add `GYMLAB_ADMIN_TOKEN` and wait for the redeploy. |
+| The upload answers `403` | The token differs | Copy it again from Railway's variables, with no spaces. |
+| The upload answers `400` (SHA-256 differs) | Your local table is not the pinned one | Rebuild it with `uv run python -m gymlab.descriptors.build`, or check the pinned checksum. |
 | Episodes disappear after a push | No volume, or a different mount path | Attach a volume at `/app/data` (Step 3). |
 | "429 Too Many Requests" | The site's own limits per address (30 new episodes, 900 rounds and 60 viewer builds an hour) | Expected protection; wait an hour or ask Claude Code to change `LIMITS` in `gymlab/web/app.py`. |
 
@@ -99,4 +123,4 @@ uv sync --group web
 uv run flask --app "gymlab.web.app:create_app()" run    # http://localhost:5000
 ```
 
-Locally the real descriptor catalogue is used if `data/processed/descriptors/` exists. To see what the public site serves, set `GYMLAB_SYNTHETIC_DESCRIPTORS=1` first.
+Locally the real descriptor catalogue is used if `data/processed/descriptors/` exists. To see the public site before Step 6, set `GYMLAB_SYNTHETIC_DESCRIPTORS=1` first.

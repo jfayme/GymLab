@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("flask")
 
+from gymlab.descriptors.lookup import PHOSPHINES
 from gymlab.episode.runner import MIN_SEED
 from gymlab.web.app import create_app
 
@@ -274,3 +275,93 @@ def test_episode_seeds_never_collide_with_showcase_worlds(tmp_path: Path) -> Non
 
     store = Store(tmp_path / "e.db")
     assert all(store.create("shields_direct_arylation").seed >= MIN_SEED for _ in range(20))
+
+
+KRAKEN = pytest.mark.skipif(not PHOSPHINES.exists(), reason="kraken table not built")
+
+
+@KRAKEN
+def test_kraken_ligands_in_the_explorer(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-070: the picker's catalogue, worlds with a chosen ligand set, and their checks."""
+    import numpy as np
+
+    from gymlab.episode import runner
+    from gymlab.viz.landscape import unpack
+
+    monkeypatch.delenv(runner.SYNTHETIC_ENV, raising=False)  # the real catalogue
+    cat = client.get("/api/v1/ligands").get_json()
+    assert len(cat["entry"]) == 1558 and len(cat["original"]) == 12
+    assert cat["descriptors"] == ["vbur_min", "vmin"] and 0 < cat["n_inside"] < 1558
+    orig = [o["entry"] for o in cat["original"]]
+    base = client.get("/api/v1/worlds/5/landscape").get_json()
+    same = client.get(f"/api/v1/worlds/5/landscape?ligands={','.join(orig)}").get_json()
+    assert np.array_equal(unpack(base["yield_u16"]), unpack(same["yield_u16"]))
+    new = [e for e in cat["entry"] if e not in orig][:5]
+    q = "ligands=" + ",".join(orig[:3] + new)
+    body = client.get(f"/api/v1/worlds/5/landscape?{q}&sparsity=0.3").get_json()
+    levels = next(f["levels"] for f in body["factors"] if f["name"] == "ligand")
+    assert levels == [o["name"] for o in cat["original"][:3]] + new
+    assert [x["entry"] for x in body["ligands"]] == orig[:3] + new
+    assert len(unpack(body["yield_u16"])) == int(np.prod(body["shape"]))
+    core = client.get(f"/api/v1/worlds/5/core?{q}").get_json()
+    assert core["world"]["near_best_count"] >= 1 and len(core["ligands"]) == 8
+    for bad in (
+        orig[0],
+        f"{orig[0]},{orig[0]}",
+        f"{orig[0]},kraken:nope",
+        ",".join(cat["entry"][:17]),
+    ):
+        assert client.get(f"/api/v1/worlds/5/landscape?ligands={bad}").status_code == 400, bad
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")  # synthetic site: no kraken ligands
+    assert client.get("/api/v1/ligands").status_code == 404
+    assert client.get(f"/api/v1/worlds/5/landscape?{q}").status_code == 400
+    runner._world.cache_clear()
+
+
+@KRAKEN
+def test_installing_the_table_switches_new_worlds_but_not_running_episodes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-070: the site starts synthetic ("auto", no table), accepts only the pinned table, then
+    builds new worlds on real descriptors; an episode keeps the descriptors it started with."""
+    import numpy as np
+
+    import gymlab.descriptors.lookup as lookup
+    from gymlab.episode import runner
+    from gymlab.worlds.truth import truth
+
+    real_bytes = lookup.PHOSPHINES.read_bytes()
+    monkeypatch.setattr(lookup, "PHOSPHINES", tmp_path / "vol" / "descriptors" / "phosphines.csv")
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "auto")
+    monkeypatch.delenv("GYMLAB_ADMIN_TOKEN", raising=False)
+    runner._world.cache_clear()
+    app = create_app(tmp_path / "site")
+    app.config["TESTING"] = True
+    c = app.test_client()
+    assert runner.descriptor_mode() == runner.SYNTHETIC
+    assert c.post("/admin/phosphines", data=real_bytes).status_code == 404  # off without a token
+    monkeypatch.setenv("GYMLAB_ADMIN_TOKEN", "s3cret-token")
+    ok = {"Authorization": "Bearer s3cret-token", "Content-Type": "text/csv"}
+    assert (
+        c.post(
+            "/admin/phosphines", data=real_bytes, headers={**ok, "Authorization": "Bearer x"}
+        ).status_code
+        == 403
+    )
+    assert c.post("/admin/phosphines", data=real_bytes + b"\n", headers=ok).status_code == 400
+    eid = c.post("/api/v1/episodes", json={}).get_json()["episode_id"]
+    store = runner.Store(tmp_path / "site" / "episodes.db")
+    old = store.load(eid)
+    assert old.descriptors == runner.SYNTHETIC
+    designs = runner.config_and_pool("shields_direct_arylation")[1].head(40)
+    before = truth(runner.world_of(old), designs)
+    r = c.post("/admin/phosphines", data=real_bytes, headers=ok)  # 0.3 MB: above the 64 KB default
+    assert r.status_code == 201 and r.get_json()["descriptors"] == runner.REAL
+    assert lookup.PHOSPHINES.read_bytes() == real_bytes
+    runner._world.cache_clear()
+    assert store.load(eid).descriptors == runner.SYNTHETIC
+    assert np.array_equal(truth(runner.world_of(store.load(eid)), designs), before)
+    fresh = store.load(c.post("/api/v1/episodes", json={}).get_json()["episode_id"])
+    assert fresh.descriptors == runner.REAL
+    assert c.get("/api/v1/ligands").status_code == 200
+    runner._world.cache_clear()

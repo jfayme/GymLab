@@ -8,8 +8,8 @@ the evaluator (Finding, Section 11.2).
 
 Worlds are drawn from the priors of the configuration (no real-data posterior is needed, so the
 public site can host them). Each episode's world seed is random, stored server-side and never
-returned, so nobody can rebuild the world, and the viewer's showcase worlds use small fixed
-seeds that episodes never draw.
+returned, so nobody can rebuild the world, and the explorer's worlds use seeds below MIN_SEED,
+which episodes never draw.
 
 Storage is SQLite (standard library): one row per episode, the record as JSON.
 """
@@ -38,13 +38,35 @@ from gymlab.worlds.world import World
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAYABLE = ("shields_direct_arylation",)
-MIN_SEED = 1_000_000  # showcase worlds use seeds below this
+MIN_SEED = 1_000_000  # explorer worlds use seeds below this (D-069)
 SYNTHETIC_ENV = "GYMLAB_SYNTHETIC_DESCRIPTORS"
+REAL, SYNTHETIC = "real", "synthetic"
+
+
+def descriptor_mode() -> str:
+    """Which descriptors new worlds use (D-062, D-070), from GYMLAB_SYNTHETIC_DESCRIPTORS:
+    "1" synthetic; "auto" (the website) real once the kraken-derived table is on its data
+    volume, synthetic until then; anything else real, where a missing table fails loudly."""
+    value = os.environ.get(SYNTHETIC_ENV, "")
+    if value == "1":
+        return SYNTHETIC
+    if value == "auto":
+        from gymlab.descriptors import lookup
+
+        return REAL if lookup.PHOSPHINES.exists() else SYNTHETIC
+    return REAL
 
 
 def synthetic_descriptors() -> bool:
-    """True where the site serves worlds on synthetic descriptor tables (D-062)."""
-    return os.environ.get(SYNTHETIC_ENV) == "1"
+    """True where the site serves new worlds on synthetic descriptor tables (D-062)."""
+    return descriptor_mode() == SYNTHETIC
+
+
+def encoder_for(cfg: ChemistryConfig, mode: str) -> DesignEncoder | None:
+    """The synthetic encoder for ``mode`` "synthetic"; None (the real catalogue) otherwise."""
+    if mode == SYNTHETIC:
+        return DesignEncoder(cfg, synthetic_z_tables(cfg, SYNTHETIC_Z_SEED))
+    return None
 
 
 def site_encoder(cfg: ChemistryConfig) -> DesignEncoder | None:
@@ -56,9 +78,13 @@ def site_encoder(cfg: ChemistryConfig) -> DesignEncoder | None:
     pages say so. Anywhere else this returns None, the real catalogue is used, and a missing
     table still fails loudly: nothing in the research pipeline falls back silently.
     """
-    if not synthetic_descriptors():
-        return None
-    return DesignEncoder(cfg, synthetic_z_tables(cfg, SYNTHETIC_Z_SEED))
+    return encoder_for(cfg, descriptor_mode())
+
+
+def _legacy_mode() -> str:
+    """The mode of an episode stored before episodes recorded theirs (D-070): the website ran
+    only on synthetic descriptors until then, everywhere else only on real ones."""
+    return SYNTHETIC if os.environ.get(SYNTHETIC_ENV) in ("1", "auto") else REAL
 
 
 class EpisodeError(ValueError):
@@ -75,6 +101,9 @@ class Episode:
     finished: bool = False
     score: dict[str, Any] | None = None
     dials: dict[str, float] = field(default_factory=dict)
+    # the descriptors the world was built on: an episode keeps them, even if the site's mode
+    # changes while it runs (installing the kraken table, D-070)
+    descriptors: str = REAL
 
     @property
     def used(self) -> int:
@@ -94,14 +123,15 @@ def config_and_pool(name: str) -> tuple[ChemistryConfig, pd.DataFrame]:
 
 
 @lru_cache(maxsize=64)
-def _world(config_name: str, seed: int, dials: tuple[tuple[str, float], ...]) -> World:
+def _world(config_name: str, seed: int, dials: tuple[tuple[str, float], ...],
+           mode: str = REAL) -> World:  # fmt: skip
     cfg, _ = config_and_pool(config_name)
-    return prior_world(cfg, seed, encoder=site_encoder(cfg), dials=dict(dials))
+    return prior_world(cfg, seed, encoder=encoder_for(cfg, mode), dials=dict(dials))
 
 
 def world_of(ep: Episode) -> World:
     """The episode's hidden world (cached: a dialled world costs a bisection to build)."""
-    return _world(ep.config_name, ep.seed, tuple(sorted(ep.dials.items())))
+    return _world(ep.config_name, ep.seed, tuple(sorted(ep.dials.items())), ep.descriptors)
 
 
 def check_dials(dials: Any) -> dict[str, float]:
@@ -256,13 +286,20 @@ class Store:
             seed=MIN_SEED + secrets.randbelow(2**62),
             created=time.time(),
             dials=checked,
+            descriptors=descriptor_mode(),
         )
         self.save(ep)
         return ep
 
     def save(self, ep: Episode) -> None:
         state = json.dumps(
-            {"rounds": ep.rounds, "finished": ep.finished, "score": ep.score, "dials": ep.dials},
+            {
+                "rounds": ep.rounds,
+                "finished": ep.finished,
+                "score": ep.score,
+                "dials": ep.dials,
+                "descriptors": ep.descriptors,
+            },
             default=_jsonable,
         )
         with self._lock, self._connect() as db:
@@ -288,6 +325,7 @@ class Store:
             finished=state["finished"],
             score=state["score"],
             dials=state.get("dials", {}),
+            descriptors=state.get("descriptors") or _legacy_mode(),
         )
 
     def count(self) -> int:

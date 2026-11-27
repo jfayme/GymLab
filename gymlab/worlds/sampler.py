@@ -87,6 +87,7 @@ def sample_prior_params(
 
     level_effects: dict[str, np.ndarray] = {}
     pair_effects: dict[tuple[str, str], np.ndarray] = {}
+    taus: dict[str, float] = {}
     sr = config.operators.get("structured_residual")
     levels = component_levels(config)
     cat = processes.index("cat")
@@ -96,11 +97,13 @@ def sample_prior_params(
             eff = np.zeros((len(levels[f]), len(processes)))
             eff[:, cat] = rng.normal(0.0, tau, size=len(levels[f]))
             level_effects[f] = eff
+            taus[f] = float(tau)
         for a, b in sr.pairs or []:
             tau = abs(rng.normal(0.0, pr.tau_sd))
             eff = np.zeros((len(levels[a]), len(levels[b]), len(processes)))
             eff[:, :, cat] = rng.normal(0.0, tau, size=(len(levels[a]), len(levels[b])))
             pair_effects[(a, b)] = eff
+            taus[f"{a}×{b}"] = float(tau)
 
     n = pr.noise
 
@@ -142,6 +145,7 @@ def sample_prior_params(
         binding=binding,
         a0_m=a0,
         b_equiv=b_eq,
+        residual_tau=taus,
     )
 
 

@@ -94,6 +94,9 @@ class WorldParams:
     loading_ref: float = 1.0  # mol%: k' scales with loading / loading_ref when loading varies
     roughness: RoughField | None = None  # roughness dial (D-067)
     parallel: ParallelPathway | None = None  # hidden-phenomenon dial (D-067)
+    # scale (τ) of each structured residual, keyed by factor or "a×b": a new level (a kraken
+    # ligand swapped in, D-070) draws its own effect at this scale
+    residual_tau: dict[str, float] = field(default_factory=dict)
 
     def process_index(self, name: str) -> int:
         return self.processes.index(name)
