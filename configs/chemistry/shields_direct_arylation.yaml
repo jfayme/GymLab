@@ -82,7 +82,7 @@ modules:
   side_2nd_order: off
   over_reaction: off
 operators:
-  threshold: {mode: infer, on: auto, target: cat, sign: open, note: "gates proposed by the activity-cliff screen, kept only by the elpd rule (D-047, D-052)"}
+  threshold: {mode: infer, on: selected, target: cat, sign: open, note: "gates proposed by the activity-cliff screen on the descriptors the base fit selects (at most four; D-078), kept only by the elpd rule (D-047, D-052)"}
   pairwise_matching: {mode: infer, pairs: [[ligand, base], [base, solvent]]}
   structured_residual: {mode: on, levels: [ligand, base, solvent], pairs: [[ligand, base]]}
 # Model version 2 (D-052): every slope sign-free; the data choose each direction.

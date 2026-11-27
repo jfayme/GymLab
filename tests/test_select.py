@@ -135,3 +135,82 @@ def test_selection_records_keep_screened_gates() -> None:
     sel = Selection(spec, None, Diagnostics(1.0, 500.0, 500.0, 0, 0.6))  # type: ignore[arg-type]
     rec = {"selection": json.loads(json.dumps(sel.summary(), default=float))}
     assert structure_of(rec)["extra_gates"] == (gate,)
+
+
+def _posterior(beta: np.ndarray, n_rows: int) -> Any:
+    import types
+
+    ll = types.SimpleNamespace(values=np.zeros((1, beta.shape[1], n_rows)))
+    return types.SimpleNamespace(posterior={"beta": types.SimpleNamespace(values=beta)},
+                                 log_likelihood={"y": ll})  # fmt: skip
+
+
+def test_selected_descriptors_use_the_80_percent_interval_and_keep_at_most_four() -> None:
+    """D-078: a slope is selected when its 80% central interval excludes zero; at most four,
+    by absolute posterior median, returned in the configuration's order."""
+    from gymlab.calibrate.select import SELECTED_MAX, selected_descriptors
+
+    spec = model_spec(CFG, ENC, PRIORS)
+    p, m = len(spec.processes), len(spec.descriptor_names)
+    beta = np.random.default_rng(0).normal(0.0, 0.05, size=(2, 200, p, m))
+    cat = spec.pidx("cat")
+    strong = {3: 1.0, 7: -0.8, 10: 0.6, 12: 0.5, 15: 0.3}  # five clear slopes
+    for col, b in strong.items():
+        beta[..., cat, col] += b
+    beta[..., spec.pidx("side"), 1] += 2.0  # the side process does not count
+    got = selected_descriptors(spec, _posterior(beta, 5))
+    assert SELECTED_MAX == 4 and len(got) == 4
+    assert got == [spec.descriptor_names[c] for c in (3, 7, 10, 12)]  # 15 is the weakest
+    noise = np.random.default_rng(1).normal(0.0, 0.05, size=beta.shape)
+    assert selected_descriptors(spec, _posterior(noise, 5)) == []  # nothing clear: no screen
+
+
+def test_on_selected_screens_what_the_base_fit_selects_in_each_fold(monkeypatch: Any) -> None:
+    """D-078: with ``on: selected`` the screen runs after the base fit, on what it selects; each
+    training fold re-screens on what that fold's own base fit selects. Fits are stubbed."""
+    import gymlab.calibrate.select as sel
+    from gymlab.audit.selection_recovery import gate_only
+
+    cfg = gate_only(CFG)
+    assert cfg.operators["threshold"].on == "selected"
+    spec = model_spec(cfg, ENC, PRIORS)
+    gated = "ligand.nbo_lp_P_e_boltz"
+    col = spec.descriptor_names.index(gated)
+    pool = candidate_pool(cfg)
+    rows = sorted(int(r) for r in np.random.default_rng(0).choice(len(pool), 60, replace=False))
+    e = ENC.encode(pool.iloc[rows])
+    y = np.where(e.z[:, col] < 0.0, 60.0, 0.0) + np.random.default_rng(1).uniform(0, 5, 60)
+    shape = (1, 80, len(spec.processes), len(spec.descriptor_names))
+    beta = np.random.default_rng(2).normal(0.0, 0.05, size=shape)
+    beta[..., spec.pidx("cat"), col] += 1.0  # every base fit selects the cliff's descriptor
+    fits: list[tuple[str, int | None]] = []
+
+    def fake_fit(s: Any, priors: Any, guard: Any, rows_: Any, enc: Any, y_: Any, seed: int,
+                 train: Any = None, **kw: Any) -> Any:  # fmt: skip
+        guard.check_fit_rows(rows_)
+        fits.append((s.structure_label, None if train is None else int(np.sum(train))))
+        return _posterior(beta, len(rows_)), OK
+
+    monkeypatch.setattr(sel, "fit", fake_fit)
+    monkeypatch.setattr(sel, "loo_score", lambda idata, name, diag, s, enc, yy: Score(
+        name, "loo", np.zeros(len(yy)), 0.0, diag))  # fmt: skip
+    others = sorted(set(range(len(pool))) - set(rows))
+    guard = DataGuard.build("selected_test", calibration=rows, validation=others)
+    out = select(cfg, spec, PRIORS, guard, rows, e, y, seed=3)
+    assert out.selected == [gated] and out.summary()["selected"] == [gated]
+    assert out.method == "kfold" and [c.candidate for c in out.comparisons] == [f"gate:{gated}-"]
+    fold_labels = [label for label, n in fits if n is not None]
+    assert fold_labels.count("base") >= 10  # the base folds, which record their selection
+    assert fold_labels.count(f"gate:{gated}-") == 10  # re-screened and gated in every fold
+
+
+def test_on_selected_needs_the_base_fit_and_screens_nothing_when_nothing_is_selected() -> None:
+    from gymlab.calibrate.select import gate_candidates
+
+    spec = model_spec(CFG, ENC, PRIORS)
+    pool = candidate_pool(CFG)
+    e = ENC.encode(pool.iloc[:60])
+    y = np.r_[np.zeros(30), np.full(30, 60.0)]
+    with pytest.raises(ValueError, match="selected"):
+        gate_candidates(CFG, spec, PRIORS, e, y, seed=1)  # the screen needs the base fit first
+    assert gate_candidates(CFG, spec, PRIORS, e, y, seed=1, selected=[]) == []

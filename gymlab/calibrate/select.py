@@ -98,13 +98,15 @@ class Selection:
     diagnostics: Diagnostics
     comparisons: list[Comparison] = field(default_factory=list)
     method: str = "loo"
+    # with ``on: selected``, the descriptors the base fit selected on these rows (D-078)
+    selected: list[str] | None = None
 
     @property
     def label(self) -> str:
         return self.spec.structure_label
 
     def summary(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "structure": self.label,
             "changes": {"matching": [list(p) for p in self.spec.matching],
                         "product_inhibition": self.spec.product_inhibition,
@@ -114,6 +116,9 @@ class Selection:
             "accepted": self.diagnostics.accepted,
             "comparisons": [c.__dict__ for c in self.comparisons],
         }  # fmt: skip
+        if self.selected is not None:
+            out["selected"] = list(self.selected)
+        return out
 
 
 def candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec) -> list[Candidate]:
@@ -152,24 +157,63 @@ def active_cut(config: ChemistryConfig, priors: PriorSpec) -> float:
     return float(own) if own is not None else config.measurement.fraction(Y_CUT_FRACTION)
 
 
+SELECTED = "selected"  # threshold.on: screen the descriptors the base fit selects (D-078)
+SELECTED_LEVEL = 0.80  # the central posterior interval of a turnover slope that excludes zero
+SELECTED_MAX = 4  # at most this many, by absolute posterior median
+
+
+def selects_descriptors(config: ChemistryConfig) -> bool:
+    """True where the screen searches the descriptors the base fit selects (D-078)."""
+    thr = config.operators.get("threshold")
+    return thr is not None and thr.mode == "infer" and thr.on == SELECTED
+
+
+def selected_descriptors(spec: ModelSpec, idata: Any) -> list[str]:
+    """The descriptors a fit selects (D-078): those whose turnover slope has an 80% central
+    posterior interval excluding zero; if more than four, the four with the largest absolute
+    posterior median. In the configuration's order."""
+    beta = np.asarray(idata.posterior["beta"].values)  # (chain, draw, process, descriptor)
+    b = beta[..., spec.pidx("cat"), :].reshape(-1, beta.shape[-1])
+    tail = (1.0 - SELECTED_LEVEL) / 2.0
+    lo, hi = np.quantile(b, [tail, 1.0 - tail], axis=0)
+    med = np.median(b, axis=0)
+    chosen = [m for m in range(b.shape[1]) if lo[m] > 0.0 or hi[m] < 0.0]
+    chosen = sorted(chosen, key=lambda m: -abs(float(med[m])))[:SELECTED_MAX]
+    return [spec.descriptor_names[m] for m in sorted(chosen)]
+
+
 def gate_candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, enc: Encoded,
-                    y: np.ndarray, seed: int) -> list[Candidate]:  # fmt: skip
+                    y: np.ndarray, seed: int, selected: list[str] | None = None,
+                    selected_for: Callable[[np.ndarray], list[str] | None] | None = None,
+                    ) -> list[Candidate]:  # fmt: skip
     """Gates proposed by the activity-cliff screen when the threshold operator is ``infer``
-    (D-047): one candidate per nomination rank, each re-screened inside every training fold."""
+    (D-047): one candidate per nomination rank, each re-screened inside every training fold.
+
+    With ``on: selected`` (D-078) the screen searches only ``selected``, the descriptors the
+    base fit on these rows selects, and a training fold's re-screen only
+    ``selected_for(train)``, the descriptors that fold's own base fit selects (None: that fold
+    has no base fit, so no gate there)."""
     from gymlab.calibrate.threshold_screen import screen
 
     thr = config.operators.get("threshold")
     if thr is None or thr.mode != "infer":
         return []
-    allowed = (
-        None if thr.on in (None, "auto") else ([thr.on] if isinstance(thr.on, str) else thr.on)
+    by_selection = thr.on == SELECTED
+    if by_selection and selected is None:
+        raise ValueError("on: selected screens the base fit's descriptors: pass them")
+    fixed = (
+        None
+        if thr.on in (None, "auto") or by_selection
+        else ([thr.on] if isinstance(thr.on, str) else thr.on)
     )
     target = thr.target or "cat"
     y_cut = active_cut(config, priors)
     names = spec.descriptor_names
-    keep = [m for m, ref in enumerate(names) if allowed is None or ref in allowed]
 
-    def nominate(mask: np.ndarray) -> list[Any]:
+    def nominate(mask: np.ndarray, allowed: list[str] | None) -> list[Any]:
+        keep = [m for m, ref in enumerate(names) if allowed is None or ref in allowed]
+        if not keep:
+            return []
         sub = enc.z[mask][:, keep]
         return screen(sub, tuple(names[m] for m in keep), enc.level_index[mask],
                       enc.component_names, np.asarray(y)[mask], spec.lod, seed, y_cut)  # fmt: skip
@@ -177,12 +221,18 @@ def gate_candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec,
     def changes_of(n: Any) -> dict[str, Any]:
         return {"extra_gates": ((n.descriptor, n.sign, (target,), n.cut, GATE_THETA_SD),)}
 
-    full = nominate(np.ones(len(y), dtype=bool))
+    full = nominate(np.ones(len(y), dtype=bool), selected if by_selection else fixed)
     out = []
     for rank, n in enumerate(full):
 
         def per_fold(train: np.ndarray, rank: int = rank) -> dict[str, Any] | None:
-            fold = nominate(train)
+            if by_selection:
+                allowed = selected_for(train) if selected_for is not None else None
+                if allowed is None:
+                    return None
+            else:
+                allowed = fixed
+            fold = nominate(train, allowed)
             return changes_of(fold[rank]) if len(fold) > rank else None
 
         label = f"gate:{n.descriptor}{'+' if n.sign > 0 else '-'}"
@@ -311,9 +361,12 @@ def kfold_folds(n: int, seed: int, k: int = K_FOLDS) -> np.ndarray:
 def kfold_score(spec: ModelSpec, priors: PriorSpec, guard: DataGuard, rows: list[int],
                 enc: Encoded, y: np.ndarray, seed: int, folds: np.ndarray,
                 spec_for_fold: Callable[[np.ndarray], ModelSpec] | None = None,
+                on_fold: Callable[[np.ndarray, Any], None] | None = None,
                 **fit_kw: Any) -> Score:  # fmt: skip
     """elpd_i of each row from the fit without its fold: log mean_s p(y_i | θ_s). With
-    ``spec_for_fold`` the structure itself is chosen on each training fold (a screened gate)."""
+    ``spec_for_fold`` the structure itself is chosen on each training fold (a screened gate).
+    ``on_fold(train, idata)`` sees each training fold's final fit (D-078: what the base model
+    selects there)."""
     from scipy.special import logsumexp
 
     elpd = np.full(len(rows), np.nan)
@@ -328,6 +381,8 @@ def kfold_score(spec: ModelSpec, priors: PriorSpec, guard: DataGuard, rows: list
         if not cv_fit_ok(diag):
             idata, diag = fit(s, priors, guard, rows, enc, y, seed=seed + 500 + int(f),
                               train=~held, **{**kw, **CV_REFIT})  # fmt: skip
+        if on_fold is not None and cv_fit_ok(diag):
+            on_fold(~held, idata)
         ll = idata.log_likelihood["y"].values.reshape(-1, len(rows))[:, held]
         elpd[held] = logsumexp(ll, axis=0) - np.log(ll.shape[0])
         if worst is None or not cv_fit_ok(diag):
@@ -357,8 +412,20 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
            **fit_kw: Any) -> Selection:  # fmt: skip
     """Choose the structure on the calibration rows ``rows`` only."""
     guard.check_fit_rows(rows)
-    cands = candidates(config, spec, priors) + gate_candidates(config, spec, priors, enc, y, seed)
+    # with ``on: selected`` the screen runs after the base fit, on what it selects (D-078)
+    by_selection = selects_descriptors(config)
+    cands = candidates(config, spec, priors)
+    if not by_selection:
+        cands += gate_candidates(config, spec, priors, enc, y, seed)
     fits: dict[str, tuple[ModelSpec, Any, Diagnostics]] = {}
+    picked: list[str] | None = None  # what the base fit selects on all these rows
+    fold_picked: dict[bytes, list[str]] = {}  # ... and on each training fold
+
+    def mask_key(train: np.ndarray) -> bytes:
+        return np.asarray(train, dtype=bool).tobytes()
+
+    def record_fold(train: np.ndarray, idata: Any) -> None:
+        fold_picked[mask_key(train)] = selected_descriptors(spec, idata)
 
     def fold_spec(names: list[str]) -> Callable[[np.ndarray], ModelSpec] | None:
         """For candidates proposed by data: the structure re-chosen on each training fold."""
@@ -383,8 +450,20 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
         return fits[label]
 
     _, base_idata, base_diag = run("base", spec, 0)
+    if by_selection and base_diag.accepted:
+        picked = selected_descriptors(spec, base_idata)
+        cands += gate_candidates(
+            config,
+            spec,
+            priors,
+            enc,
+            y,
+            seed,
+            selected=picked,
+            selected_for=lambda train: fold_picked.get(mask_key(train)),
+        )
     if not base_diag.accepted or not cands:
-        return Selection(spec, base_idata, base_diag)
+        return Selection(spec, base_idata, base_diag, selected=picked)
     scores = {"base": loo_score(base_idata, "base", base_diag, spec, enc, y)}
     for k, c in enumerate(cands, start=1):
         s, idata, diag = run(c.name, spec.with_structure(**_merge([c.changes])), k)
@@ -399,8 +478,10 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
         folds = kfold_folds(len(rows), seed)
         for name, (s, _, d) in list(fits.items()):  # the base model first
             if d.accepted:  # a rejected full fit is not kept whatever its score
+                # the base model's folds record what it selects there, for the re-screens
+                rec = record_fold if name == "base" and by_selection else None
                 scores[name] = kfold_score(s, priors, guard, rows, enc, y, seed + 7, folds,
-                                           fold_spec([name]), **fit_kw)  # fmt: skip
+                                           fold_spec([name]), on_fold=rec, **fit_kw)  # fmt: skip
             if name == "base" and not scores["base"].ok:
                 break  # no candidate can be kept against failed base folds: skip their folds
     comparisons = [compare(scores["base"], scores[c.name], c.name) for c in cands]
@@ -411,7 +492,7 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
             names.remove(names[max(names.index(a), names.index(b))])
     if not names:
         s, idata, diag = fits["base"]
-        return Selection(s, idata, diag, comparisons, method)
+        return Selection(s, idata, diag, comparisons, method, picked)
     best = names[0]
     if len(names) > 1:
         changes = _merge([next(c.changes for c in cands if c.name == n) for n in names])
@@ -425,6 +506,6 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
         cmp = compare(scores[best], sc, joint)
         comparisons.append(cmp)
         if cmp.kept:
-            return Selection(s, idata, diag, comparisons, method)
+            return Selection(s, idata, diag, comparisons, method, picked)
     s, idata, diag = fits[best]
-    return Selection(s, idata, diag, comparisons, method)
+    return Selection(s, idata, diag, comparisons, method, picked)

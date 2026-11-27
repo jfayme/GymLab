@@ -865,6 +865,12 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - the nominations use the full calibration fit;
   - the re-screen in each fold uses that fold's own base fit, so no held-out row reaches it.
   
-  The horseshoe shrinks slopes rather than switching them off, so "selected" needs a rule. **Pre-registered here (Claude Code's proposal; the PI may amend it before version 3 is pre-registered):** a candidate counts as selected when the 80% central posterior interval of its turnover slope excludes zero. If more than four qualify, the four with the largest absolute posterior median are kept; if none qualify, no gate is screened. Four screened descriptors keep the permutation test's power near version 2's: for a perfect cliff on 7 of 12 ligands the minimum p is about 0.01. The configuration says `threshold: {on: selected}`. Built as the next task.
+  The horseshoe shrinks slopes rather than switching them off, so "selected" needs a rule. **Pre-registered here (Claude Code's proposal; the PI may amend it before version 3 is pre-registered):** a candidate counts as selected when the 80% central posterior interval of its turnover slope excludes zero. If more than four qualify, the four with the largest absolute posterior median are kept; if none qualify, no gate is screened. Four screened descriptors keep the permutation test's power near version 2's: for a perfect cliff on 7 of 12 ligands the minimum p is about 0.01. The configuration says `threshold: {on: selected}`.
+  - **Built** (`calibrate/select.py`):
+    - `selected_descriptors` applies the rule.
+    - With `on: selected`, `select` screens after the base fit, and the base model's k-fold fits record each training fold's selection for the re-screens.
+    - A subsample's record carries `selected`, which Arm A needs.
+    - Tested with stubbed fits: the record, k-fold scoring, the gate re-screened in all ten folds, and no screen when nothing is selected.
+  - The gate-recovery study (D-053) still measures the screen over every screenable descriptor. It was written for version 2 and is not rerun here.
 
 *PI decisions; Claude Code (rules as written, prior predictive run).*

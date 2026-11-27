@@ -179,7 +179,9 @@ class OperatorSetting(_Strict):
     note: str | None = None
 
     def attachments(self) -> list[str]:
-        if self.on is None or self.on == "auto":  # "auto": the activity-cliff screen chooses
+        # "auto": the activity-cliff screen searches every descriptor; "selected": only those the
+        # base fit selects (D-078)
+        if self.on is None or self.on in ("auto", "selected"):
             return []
         return [self.on] if isinstance(self.on, str) else list(self.on)
 

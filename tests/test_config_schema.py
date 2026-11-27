@@ -44,7 +44,7 @@ def test_configuration_validates(path: Path) -> None:
 def test_on_and_off_stay_strings() -> None:
     config = load_config(SHIELDS)
     assert config.operators["threshold"].mode == "infer"  # model versions 2 and 3 (D-052, D-075)
-    assert config.operators["threshold"].on == "auto"
+    assert config.operators["threshold"].on == "selected"  # the base fit's descriptors (D-078)
     assert config.literature_gate is not None and config.literature_gate.mode == "on"
     assert config.literature_gate.on == "ligand.vbur_vbur_min"  # kraken's, catalogue v1 (D-076)
     assert config.modules.activation.mode == "off"
