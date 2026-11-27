@@ -553,3 +553,25 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - `test_what_if_edits_rebuild_the_world_with_the_real_engine`; all 257 tests pass.
 
 *PI request; Claude Code (design and build).*
+**D-064, addendum (27 Nov 2026). Why the dial-0 worlds are easier: the diagnosis.** The PI asked for the cause in plain terms, and whether M9 tested the core or modified worlds. **M9 tested the core:** 12 dial-0 worlds (draw 0 of the first 20 random n_cal = 50 fits that were accepted), each measured once over the real 1,728-condition grid, like the real data. No dial or layer was on. Diagnosis only (failure protocol, step 1); nothing here feeds a fit, prior or structure choice.
+- **The quantity that sets search effort** is how many conditions reach the target, 90% of the landscape's maximum. Random search needs about (N + 1)/(k + 1) tries.
+  - Real grid: k = 18 (1.0%), almost all with one ligand (CgMe-PPh: 17 of the top 18, the last a near tie). That gives about 91 tries.
+  - Worlds, as measured: median k = 62 (3.6%; range 15–160), spread over about 6 ligands. That gives about 27 tries.
+  - The ratio, 0.30, matches M9's random-search ratio, so the failure is fully explained by the size of the near-best region.
+- **Two causes, roughly multiplicative:**
+  1. *Noise inflates the top* (noise-free k ≈ 40 → measured ≈ 62). The worlds' noise near the optimum has an sd of about 15 yield points (σ = σ_abs + σ_rel·μ; median σ_abs 3.2, σ_rel 0.16, up to 0.51). With the reported range capped at 100%, many good conditions are measured at 90–100% by chance. A reaction near full conversion cannot scatter by ±15 points. `sigma_rel` is set by its prior in 98% of fits (D-061), so this is the same noise problem as version 2's rejected fits.
+  2. *The core's best region is broader than reality's* (real 18 → noise-free worlds about 40, 3 ligands). The model ties ligand behaviour to smooth descriptor trends, so ligands with similar descriptors share the top. A 50-point fit sees each ligand about four times, so it shrinks a "this ligand is exceptional" effect towards zero. The real landscape is a single hit ligand that its descriptors do not predict.
+- **The sparsity dial narrows the top as intended** (same worlds, noise-free):
+  | Sparsity | Near-best conditions | Ligands | Random-search tries |
+  | --- | --- | --- | --- |
+  | 0 | 40 | 3 | ≈ 45 |
+  | 0.5 | 24 | 2 | ≈ 68 |
+  | 1 | 13 | 1 | ≈ 124 |
+  | Real grid | 18 | 1 | ≈ 91 |
+  The dials can therefore make worlds as hard as reality, or harder. The core should still be realistic at dial 0, because every dial setting is measured from it.
+- **Candidate fixes, for the PI** (each justified by chemistry and testable on calibration data or simulations, never by these scores):
+  1. A noise model that shrinks towards 0% and 100%: scatter on the rate or logit scale, as the plan's process noise already does. This would also remove the noise ridge of D-061.
+  2. Heavier-tailed ligand effects (Student-t instead of normal), so that one hit ligand can survive a 50-point fit. Checked by posterior predictive checks on calibration subsamples, and by SBC.
+- **Still open:** why our GP-EI replay needs 32 experiments on the real grid against EDBO's published 18. It matters for the GP-EI ratio, not for the random-search one.
+
+*PI question; Claude Code (diagnosis).*
