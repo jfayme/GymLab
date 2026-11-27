@@ -281,6 +281,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--all-candidates", action="store_true")
     rep = sub.add_parser("report")
     rep.add_argument("--config", default="shields_direct_arylation")
+    rep.add_argument("--after-pid", type=int, default=None,
+                     help="wait for this run process to end first (D-060)")  # fmt: skip
     args = parser.parse_args(argv)
     import sys
 
@@ -289,6 +291,10 @@ def main(argv: list[str] | None = None) -> int:
         run(args.config, args.worlds, args.workers, args.seed, args.all_candidates)
     else:
         from gymlab.config import load_config
+        from gymlab.validate.queue_after import alive
+
+        while args.after_pid is not None and alive(args.after_pid):
+            time.sleep(60)
 
         v = load_config(ROOT / "configs" / "chemistry" / f"{args.config}.yaml").version
         print(report(args.config, v))

@@ -144,10 +144,31 @@ def test_report_is_written_under_its_own_name(
                "gp_onehot": grey, "mechanistic_share": 0.3,
                "identifiability": {"prior_driven": [], "high_correlation": []}}  # fmt: skip
         (folder / f"{rec['key']}.json").write_text(json.dumps(rec), encoding="utf-8")
+    (folder / "n50_random_03.error.txt").write_text("Traceback ...", encoding="utf-8")
     (tmp_path / "reports").mkdir()
     monkeypatch.setattr(rep, "ROOT", tmp_path)
-    rep.write_report(folder, 9, report_name="phase1_validation_test")
+    text = rep.write_report(folder, 9, report_name="phase1_validation_test")
     assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == ["phase1_validation_test.md"]
+    # a subsample that raised an error is named, not hidden as "not run" (D-059)
+    assert "Raised an error, no result" in text and "`n50_random_03`" in text
+
+
+def test_seeds_follow_the_whole_plan_whatever_the_filter(tmp_path: Path) -> None:
+    """D-060: a run limited by --only gives a subsample its full-plan seed."""
+    from gymlab.validate.protocol import tasks
+
+    cfg = load_config(Path(__file__).resolve().parents[1] / "configs" / "chemistry"
+                      / "shields_direct_arylation.yaml")  # fmt: skip
+    pool = candidate_pool(cfg)
+    subs = plan(len(pool), np.random.default_rng(0).normal(size=(len(pool), 3)))
+    _, full = tasks(subs, tmp_path, 2, 100, None, "x")
+    seed_of = {t[0]: t[3] for t in full}
+    for only in ("n50", "n25", "n100"):
+        chosen, todo = tasks(subs, tmp_path, 2, 100, only, "x")
+        assert len(chosen) == len(todo) and all(t[3] == seed_of[t[0]] for t in todo)
+    assert len(set(seed_of.values())) == len(subs) == 100
+    (tmp_path / "n25_random_00.json").write_text("{}", encoding="utf-8")
+    assert len(tasks(subs, tmp_path, 2, 100, "n25", "x")[1]) == 19  # finished work is skipped
 
 
 def test_a_validation_version_must_match_the_model_version() -> None:

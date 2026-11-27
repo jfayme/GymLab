@@ -114,29 +114,31 @@ def log_sensitivity_start() -> None:
         f.write(row)
 
 
-def part_b(after_pid: int | None) -> int:
+def part_b(after_pid: int | None, workers: int = 8, queue_log: Path = QUEUE_LOG) -> int:
     _step("5. Waiting for queue_v2")
     while after_pid is not None and alive(after_pid):
         time.sleep(60)
-    if not queue_done():
-        print("queue_v2 did not finish ('done' missing in its log): part b stops.", flush=True)
+    if not queue_done(queue_log):
+        print(f"queue_v2 did not finish ('done' missing in {queue_log.name}): part b stops.",
+              flush=True)  # fmt: skip
         return 1
     v = verdict()
     print(f"version 2 M1–M8 verdict: {v}", flush=True)
+    w = str(workers)
     if v:
         _step("6. P1.8, M9 and M10 on version 2")
         log_sensitivity_start()
         _run("gymlab.validate.sensitivity", "reference", "--version", "2")
-        _run("gymlab.validate.sensitivity", "run", "--version", "2", "--workers", "8")
+        _run("gymlab.validate.sensitivity", "run", "--version", "2", "--workers", w)
         _run("gymlab.validate.sensitivity", "report", "--version", "2")
-        _run("gymlab.validate.m9", "--version", "2", "--workers", "8")
+        _run("gymlab.validate.m9", "--version", "2", "--workers", w)
         _run("gymlab.viz.fingerprint", "--version", "2")
         _run("gymlab.validate.protocol", "report", "--version", "2")
     else:
         print("version 2 did not pass (or has no report): P1.8, M9 and M10 skipped.", flush=True)
-    _step("7. Learning curve of version 2 (n_cal 25 and 100)")
+    _step("7. Learning curve of version 2 (n_cal 25 and 100; skips subsamples already run)")
     for prefix in ("n25", "n100"):
-        _run("gymlab.validate.protocol", "run", "--version", "2", "--workers", "6",
+        _run("gymlab.validate.protocol", "run", "--version", "2", "--workers", w,
              "--only", prefix)  # fmt: skip
     _run("gymlab.validate.protocol", "report", "--version", "2")
     _step("part b done")
@@ -147,12 +149,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m gymlab.validate.queue_after")
     parser.add_argument("part", choices=("a", "b"))
     parser.add_argument("--after-pid", type=int, default=None)
+    parser.add_argument("--workers", type=int, default=8, help="part b's workers (D-060)")
+    parser.add_argument("--queue-log", type=Path, default=QUEUE_LOG,
+                        help="queue_v2's log, read for its 'done' line")  # fmt: skip
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     from gymlab.validate.queue_v2 import keep_awake
 
     keep_awake()
-    return part_a() if args.part == "a" else part_b(args.after_pid)
+    if args.part == "a":
+        return part_a()
+    return part_b(args.after_pid, args.workers, args.queue_log)
 
 
 if __name__ == "__main__":

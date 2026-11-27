@@ -17,7 +17,8 @@
 4. **Validation version 2 at n_cal = 50** (6 workers, about 14 h), after a row is appended to
    ``docs/validation_log.md`` with the commit, so the run is logged before any score is read. Its
    report goes to ``reports/phase1_validation_v2.md``.
-5. With ``--learning-curve``: n_cal = 25 and 100 (about 10–12 h).
+5. With ``--learning-curve``: n_cal = 25 and 100 as well, in the same pool as step 4 (D-060).
+   ``--workers`` sets the validation workers (6 by default; 14 from 27 November, D-060).
 
 Every step is resumable: rerunning the queue skips finished work. Prior worlds and simulations
 only until step 4; no validation score is read by the queue.
@@ -108,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m gymlab.validate.queue_v2")
     parser.add_argument("--learning-curve", action="store_true")
     parser.add_argument("--skip-recovery", action="store_true")
+    parser.add_argument("--workers", type=int, default=6, help="validation workers (D-060)")
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     keep_awake()
@@ -129,17 +131,17 @@ def main(argv: list[str] | None = None) -> int:
         _run("gymlab.audit.selection_recovery", "run", "--worlds", "12", "--workers", "6")
         _run("gymlab.audit.selection_recovery", "report")
 
-    _step("4. Validation version 2, n_cal = 50")
-    log_validation_start(text)
-    _run("gymlab.validate.protocol", "run", "--version", "2", "--workers", "6", "--only", "n50")
+    workers = str(args.workers)
+    if args.learning_curve:  # one pool: n_cal = 50 is submitted first, the pool never drains
+        _step("4–5. Validation version 2, all 100 subsamples (n_cal 50 first, then 25 and 100)")
+        log_validation_start(text)
+        _run("gymlab.validate.protocol", "run", "--version", "2", "--workers", workers)
+    else:
+        _step("4. Validation version 2, n_cal = 50")
+        log_validation_start(text)
+        _run("gymlab.validate.protocol", "run", "--version", "2", "--workers", workers,
+             "--only", "n50")  # fmt: skip
     _run("gymlab.validate.protocol", "report", "--version", "2")
-
-    if args.learning_curve:
-        _step("5. Validation version 2, learning curve (n_cal 25 and 100)")
-        for prefix in ("n25", "n100"):
-            _run("gymlab.validate.protocol", "run", "--version", "2", "--workers", "6",
-                 "--only", prefix)  # fmt: skip
-        _run("gymlab.validate.protocol", "report", "--version", "2")
     _step("done")
     return 0
 

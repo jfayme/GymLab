@@ -262,6 +262,17 @@ def check_version(config: str, version: int) -> None:
                          f"{version} (docs/validation_log.md) to rerun it")  # fmt: skip
 
 
+def tasks(subs: list[Any], folder: Path, version: int, seed: int, only: str | None,
+          config: str) -> tuple[list[Any], list[tuple[Any, ...]]]:  # fmt: skip
+    """The subsamples chosen by ``only`` and those of them still to run. A subsample's seed is
+    its place in the whole plan, so a run limited by ``--only`` gives it the same seed as a
+    full run, and two sizes never share a seed (D-060)."""
+    chosen = [(i, s) for i, s in enumerate(subs) if not only or s.key.startswith(only)]
+    todo = [(s.key, s.rows, version, seed + i, config) for i, s in chosen
+            if not (folder / f"{s.key}.json").exists()]  # fmt: skip
+    return [s for _, s in chosen], todo
+
+
 def run(version: int, workers: int, seed: int, only: str | None = None,
         config: str = CONFIG) -> None:  # fmt: skip
     from gymlab.validate.subsample import plan
@@ -271,12 +282,8 @@ def run(version: int, workers: int, seed: int, only: str | None = None,
     folder = results_folder(config, version)
     folder.mkdir(parents=True, exist_ok=True)
     c = _context(config)
-    subs = plan(len(c["grid"]), c["x_fill"])
-    if only:
-        subs = [s for s in subs if s.key.startswith(only)]
-    todo = [(s.key, s.rows, version, seed + i, config) for i, s in enumerate(subs)
-            if not (folder / f"{s.key}.json").exists()]  # fmt: skip
-    print(f"{len(subs) - len(todo)} done, {len(todo)} to run with {workers} workers", flush=True)
+    chosen, todo = tasks(plan(len(c["grid"]), c["x_fill"]), folder, version, seed, only, config)
+    print(f"{len(chosen) - len(todo)} done, {len(todo)} to run with {workers} workers", flush=True)
     for task, line, error in run_tasks(_worker, todo, workers):
         key = task[0]
         err_file = folder / f"{key}.error.txt"
