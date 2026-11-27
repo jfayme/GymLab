@@ -745,3 +745,36 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Next.** Version 3's sign-off (`reports/phase1_version3_proposal.md`, decisions 1–7) is the step everything else waits on.
 
 *PI decisions.*
+
+## D-075 (27 Nov 2026). Version 3 approved; build order and test chain
+
+- **PI decisions** on `reports/phase1_version3_proposal.md`: "yes to all".
+  - Change 1: solvent descriptors dielectric and HBA from the Lapkin set.
+  - Change 2: the bounded noise form.
+  - Change 3: Student-t ligand effects.
+  - Change 4: the reference-fit procedure.
+  - Change 5: bookkeeping.
+  - Change 6: the ligand description, 6a, 6b and 6c. The ROBERT-style pipeline (unsupervised curation over kraken; principal-component representatives, 22 at 90% of the variance; a horseshoe selection inside each subsample, with no fixed number) is approved, as a deviation from Section 4.2's three candidates per class.
+  - **The 0.5 mechanistic-share floor applies to calibrated core worlds.**
+  - The data-requirements study, both arms, **run after version 3 is built** (PI). Arm B sets the horseshoe's prior expectation of active descriptors before version 3's SBC and validation.
+  - Change 7: the protocol corrections.
+  - P1.9 waits for the final model (D-074).
+- **Build order** (one commit and tests each; nothing is fitted on real data until step 8):
+  1. **Catalogue v1.** Kraken's principal-component representatives (`descriptors/pca_select.py`; `phosphines_v1.csv`, git-ignored, with a new pinned checksum for the website upload). Lapkin's solvents (dielectric, HBA), scaled over its 458 solvents; only the catalogue's own solvent values and the scaling are committed, as for v0.
+  2. **Noise and censoring.** σ(μ) = σ_tot·√(w + (1 − w)·4p(1 − p)) in the likelihood and in the world's measurement. Censoring at the same thresholds as `measure()`. Priors for σ_tot and w set by the universal prior predictive rules (D-051).
+  3. **Student-t (ν = 4) ligand effects**, in the model and in prior worlds.
+  4. **The horseshoe on the ligand slopes** (regularised horseshoe), over the 22 candidates. Its prior expectation of active descriptors is a placeholder until Arm B sets it.
+  5. **The descriptor-structured ligand correction (6a):** a Gaussian-process correction over the candidates, plus a small independent one.
+  6. **Protocol corrections:**
+     - k-fold scoring for screened gates;
+     - M3 on validation rows beside the full-grid M3;
+     - one mechanistic-share definition, reported for the parametric and the structured parts;
+     - unrounded R̂;
+     - M3 sensitivity flags by count.
+  7. **The reference-fit procedure:** 20 optimiser starts, 8 chains, and the split-chain rule.
+  8. **Pre-registration and the test chain.**
+     - Configuration version 3, priors SHA-256, catalogue v1 and commit are logged first.
+     - Then: prior predictive check → Arm B (simulated worlds) → the horseshoe prior fixed from Arm B → SBC (100) → validation (100 subsamples plus Arm A's learning curve to 800 points) → P1.8, with the reference fit under the new procedure → M9 and M10 → the dial study on version 3 worlds.
+- **The website** keeps working throughout: with no tables installed it builds synthetic descriptors for whatever the configuration lists. Once catalogue v1 is in, the kraken upload (Step 6) uses the new table and checksum.
+
+*PI decisions; Claude Code (plan).*
