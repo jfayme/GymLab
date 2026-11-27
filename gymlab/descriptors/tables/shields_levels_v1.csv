@@ -1,0 +1,25 @@
+factor,level,class,entry
+ligand,BrettPhos,phosphine,kraken:102
+ligand,PPhtBu2,phosphine,kraken:31
+ligand,tBPh-CPhos,phosphine,kraken:365
+ligand,PCy3 HBF4,phosphine,kraken:11
+ligand,PPh3,phosphine,kraken:17
+ligand,X-Phos,phosphine,kraken:1
+ligand,P(fur)3,phosphine,kraken:54
+ligand,PPh2Me,phosphine,kraken:81
+ligand,GorlosPhos HBF4,phosphine,kraken:725
+ligand,JackiePhos,phosphine,kraken:104
+ligand,CgMe-PPh,phosphine,kraken:325
+ligand,PPhMe2,phosphine,kraken:80
+base,KOAc,anion,acetate
+base,KOAc,cation,k
+base,KOPiv,anion,pivalate
+base,KOPiv,cation,k
+base,CsOAc,anion,acetate
+base,CsOAc,cation,cs
+base,CsOPiv,anion,pivalate
+base,CsOPiv,cation,cs
+solvent,BuOAc,solvent,butyl_acetate
+solvent,p-Xylene,solvent,p_xylene
+solvent,BuCN,solvent,butyronitrile
+solvent,DMAc,solvent,dmac

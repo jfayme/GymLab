@@ -34,16 +34,26 @@ def table_sha256(data: bytes) -> str:
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
-def phosphine_table() -> pd.DataFrame:
+def phosphine_path(version: str) -> Path:
+    """The kraken-derived table of a catalogue version: v0 (``PHOSPHINES``), or
+    ``phosphines_<version>.csv`` beside it (v1: principal-component representatives, D-075)."""
+    if version == "v0":
+        return PHOSPHINES
+    return PHOSPHINES.with_name(f"phosphines_{version}.csv")
+
+
+def phosphine_table(version: str = "v0") -> pd.DataFrame:
     """The kraken-derived phosphine table (entry -> smiles and descriptors)."""
-    return _class_values("phosphine", "v0")
+    return _class_values("phosphine", version)
 
 
 def _class_values(cls: str, version: str) -> pd.DataFrame:
     if cls == "phosphine":
-        if not PHOSPHINES.exists():
-            raise FileNotFoundError(f"{PHOSPHINES} missing: run python -m gymlab.descriptors.build")
-        return pd.read_csv(PHOSPHINES, index_col=0)
+        path = phosphine_path(version)
+        if not path.exists():
+            builder = "build" if version == "v0" else f"build_{version}"
+            raise FileNotFoundError(f"{path} missing: run python -m gymlab.descriptors.{builder}")
+        return pd.read_csv(path, index_col=0)
     table = load_catalogue(version).wide(cls)
     if cls == "anion":
         computed = pd.read_csv(TABLES / f"computed_{version}.csv").set_index("entry")["value"]
