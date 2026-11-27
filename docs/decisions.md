@@ -666,3 +666,14 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Tests.** `tests/test_ligands.py`: the catalogue; the original 12 reproduce the world exactly; kept ligands keep their residuals; a new ligand's residual is the same in any set; dials apply on top; sets are checked. `tests/test_web.py`: the picker's catalogue, worlds and checks; with `auto` the site starts synthetic, refuses no token (404), a wrong token (403) and the wrong bytes (400), installs the pinned table (201), switches new episodes to real descriptors and leaves a running episode's world unchanged.
 
 *PI decision (option a); Claude Code (design and build).*
+
+## D-071 (27 Nov 2026). Version 3 of the Shields model: proposal written, awaiting sign-off (STOP)
+
+- **What.** `reports/phase1_version3_proposal.md`, for the PI's decision; nothing implemented or run. Five changes: (1) solvent descriptors dielectric and Lapkin's hydrogen-bond-acceptor area (PI decision, D-069); (2) noise σ(μ) = σ_tot·√(w + (1 − w)·4p(1 − p)), shrinking towards 0% and 100% with one scale and one share; (3) Student-t (ν = 4) ligand effects, only if the chemical argument suffices on its own; (4) a pre-registered multi-start procedure for the reference fit (development world only); (5) bookkeeping (R̂ rounding, M3 flags by count).
+- **The rule applied.** Section 7 forbids justifying a change by validation scores. M9 and the reference fit read the full grid, so the proposal gives each change a justification that stands without them, and says where each idea came from. Two consequences:
+  - Change 3's origin (M9's diagnosis) does not count.
+  - The reference fit's multimodality is met by a procedure for the development world, not by a model change. All 22 rejected 50-point fits of version 2 had R̂ ≤ 1.05, so there is no calibration-subsample evidence of trapped chains.
+- **Addendum to D-069's reading.** The reference fit's chains also disagree on the sign of the turnover and side-reaction slopes on Kamlet–Taft β (β[0, 5]: −2.4 against +2.1; β[1, 5]: −3.2 against +2.6). With four solvents, an intercept, two solvent slopes and a residual per solvent are close to unidentifiable. That is a structural fact and holds whatever the data say. Swapping β for HBA keeps the structure. The proposal states this, and that the plan's dielectric-only variant would weaken it, without proposing it against the PI's choice.
+- **Lapkin coverage, checked.** The four Shields solvents are in the Lapkin set by CAS number. On the 22 catalogue solvents present in both, HBA and β have rank correlation 0.71 (dioxane: high HBA, low β; alcohols the reverse). On the Shields four the order is the same, but butyl acetate and DMAc become nearly equal (1.78 against 1.84).
+
+*Claude Code (proposal); PI sign-off pending.*
