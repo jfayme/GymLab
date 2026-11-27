@@ -1,10 +1,10 @@
 # Shields et al., Nature 2021: Pd-catalysed direct arylation (EXECUTION_PLAN.md, Sections 8.2 and Appendix B).
 # Descriptor choices are provisional until docs/descriptor_note_shields.md (P0.5).
 chemistry: shields_direct_arylation
-version: 2  # model version 2 (D-052): sign-free slopes, gates from the activity-cliff screen
+version: 3  # model version 3 (D-075): catalogue v1, a horseshoe over the ligand's representatives; version 2 (D-052) is in git history
 description: Direct arylation, 12 ligands x 4 bases x 4 solvents x 3 concentrations x 3 temperatures
 data: data/processed/shields/experiments.csv
-catalogue: v0                     # descriptor catalogue version (Section 4.3)
+catalogue: v1                     # descriptor catalogue version (Section 4.3; v1, D-075)
 template: T1
 compare_templates: [T2]          # LOO check only (Section 8.2)
 factors:
@@ -12,7 +12,14 @@ factors:
     role: component
     levels: [BrettPhos, PPhtBu2, tBPh-CPhos, PCy3 HBF4, PPh3, X-Phos, P(fur)3, PPh2Me,
              GorlosPhos HBF4, JackiePhos, CgMe-PPh, PPhMe2]
-    descriptors: [vbur_min, vmin]  # docs/descriptor_note_shields.md
+    # kraken's 20 principal-component representatives (docs/descriptor_catalogue_v1.md), all
+    # candidates under the regularised horseshoe; no fixed number is chosen (D-075, change 6)
+    descriptors: [nbo_lp_P_e_boltz, E_reduction_boltz, surface_area_boltz, nmr_P_boltz,
+                  fukui_m_boltz, efgtens_yy_P_boltz, nbo_lp_P_occ_boltz, nbo_bds_e_avg_boltz,
+                  nbo_bd_occ_avg_boltz, qpole_amp_boltz, Pint_P_min_boltz, qpoletens_yy_delta,
+                  qpoletens_yy_boltz, vbur_vbur_max, vbur_vbur_min, sterimol_B1_boltz,
+                  sterimol_burB1_delta, sterimol_B5_delta, sterimol_burL_min, sterimol_burL_max]
+    selection: horseshoe
     catalyst: true  # with Pd(OAc)2 fixed, the ligand defines the catalyst complex (D-051)
   base:
     role: component
@@ -21,7 +28,7 @@ factors:
   solvent:
     role: component
     levels: [BuOAc, p-Xylene, BuCN, DMAc]
-    descriptors: [dielectric, kt_beta]
+    descriptors: [dielectric, hba]  # Lapkin's set, scaled over its 458 solvents (D-075, change 1)
   concentration: {role: amount, unit: M, levels: [0.057, 0.1, 0.153], quantity: concentration}
   temperature: {role: condition, unit: degC, levels: [90, 105, 120], quantity: temperature}
 # Fixed conditions (P0.3). "SI p." = printed page of the Shields SI; "PDF p." = page of the article PDF.
@@ -82,11 +89,12 @@ operators:
 signs: {}
 # Version 1's knowledge from docs/descriptor_note_shields.md (P0.5), kept for the "literature"
 # sensitivity variant (ChemistryConfig.with_literature) and not used by default.
-literature_gate: {mode: on, on: ligand.vbur_min, target: cat, sign: "+", note: "active above the steric threshold (Sigman %Vbur(min) argument; descriptor note)"}
-# Alternative descriptor sets for the alt_descriptors sensitivity variant (P1.8)
-alternative_descriptors: {ligand: [vbur_min, homo], solvent: [dielectric]}
+literature_gate: {mode: on, on: ligand.vbur_vbur_min, target: cat, sign: "+", note: "active above the steric threshold (Sigman %Vbur(min) argument; descriptor note)"}
+# No alternative descriptor set in version 3, so P1.8 skips its alt_descriptors variant (PI,
+# D-078). Version 2's was {ligand: [vbur_min, homo], solvent: [dielectric]}; catalogue v1 holds
+# only the 20 representatives, and the horseshoe already chooses among them.
 literature_signs:
-  "cat:ligand.vbur_min": {sign: "+", reason: "bulkier ligands favour monoligated Pd with the open site needed for oxidative addition and CMD (Shields SI p. 58)"}
+  "cat:ligand.vbur_vbur_min": {sign: "+", reason: "bulkier ligands favour monoligated Pd with the open site needed for oxidative addition and CMD (Shields SI p. 58)"}
   "cat:base.anion_volume": {sign: "+", reason: "pivalate is the bulkier, more basic and more soluble carboxylate, the standard CMD proton shuttle"}
   "cat:base.cation_radius": {sign: "+", reason: "caesium carboxylates are more soluble in organic solvents and form looser ion pairs than potassium ones"}
   "cat:solvent.dielectric": {sign: "+", reason: "a polar medium dissolves the carboxylate salt and stabilises the polar CMD transition state"}

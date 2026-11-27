@@ -271,9 +271,10 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     @app.post("/admin/phosphines")
     def install_phosphines() -> tuple[Response, int]:
-        """Install the kraken-derived phosphine table on the data volume (D-070). Off unless
-        GYMLAB_ADMIN_TOKEN is set; accepts only the exact table whose SHA-256 is pinned in
-        descriptors/lookup.py, so even a leaked token cannot install anything else."""
+        """Install a kraken-derived phosphine table on the data volume (D-070). Off unless
+        GYMLAB_ADMIN_TOKEN is set; accepts only a table whose SHA-256 is pinned in
+        descriptors/lookup.py, so even a leaked token cannot install anything else. The hash
+        names the catalogue version, and the table goes to that version's path (D-077)."""
         import hmac
 
         from gymlab.descriptors import lookup
@@ -288,14 +289,18 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             return jsonify(error="not authorised"), 403
         request.max_content_length = UPLOAD_MAX
         data = request.get_data(cache=False)
-        if lookup.table_sha256(data) != lookup.PHOSPHINES_SHA256:
-            return jsonify(error="not the pinned phosphine table (SHA-256 differs)"), 400
-        target = lookup.PHOSPHINES
+        digest = lookup.table_sha256(data)
+        version = next((v for v, h in lookup.PHOSPHINES_SHA256_BY_VERSION.items()
+                        if h == digest), None)  # fmt: skip
+        if version is None:
+            return jsonify(error="not a pinned phosphine table (SHA-256 differs)"), 400
+        target = lookup.phosphine_path(version)
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(".upload")
         tmp.write_bytes(data)
         tmp.replace(target)
-        return jsonify(installed=target.name, descriptors=runner.descriptor_mode()), 201
+        return jsonify(installed=target.name, catalogue=version,
+                       descriptors=runner.descriptor_mode()), 201  # fmt: skip
 
     @app.get("/api/v1/worlds/<int:seed>/landscape")
     def world_landscape(seed: int) -> Response | tuple[Response, int]:

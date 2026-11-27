@@ -267,12 +267,17 @@
       if (body.descriptors.length < 2) throw new Error("the ligand map needs two descriptors");
       L.cat = body;
       body.entry.forEach((e, i) => L.idx.set(e, i));
-      L.hull = hullOf(originals().map((e) => L.idx.get(e)).map((i) => [body.z[0][i], body.z[1][i]]));
+      const xy = body.map.xy, orig = originals().map((e) => L.idx.get(e)).map((i) => [xy[0][i], xy[1][i]]);
+      L.anchor = orig; // the Shields ligands, always on the map
+      L.hull = body.map.region === "hull" ? hullOf(orig) : []; // an outline only where it is the region (D-077)
       L.work = S.ligands ? S.ligands.filter((e) => L.idx.has(e)) : originals();
-      const [dx, dy] = body.descriptors;
-      $("lig-note").innerHTML = `${body.entry.length.toLocaleString()} phosphines from kraken, placed by the model's ligand descriptors:
-        <b>${dx}</b> across (steric bulk) and <b>${dy}</b> up (the electrostatic potential minimum near phosphorus: lower means a more electron-rich phosphorus).
-        ${body.n_inside} lie inside the outline of the 12 Shields ligands. Swap any ligand, then press Compute.`;
+      const [dx, dy] = body.map.labels, n = body.entry.length.toLocaleString();
+      $("lig-note").innerHTML = body.map.region === "hull"
+        ? `${n} phosphines from kraken, placed by the model's ligand descriptors: <b>${dx}</b> across and <b>${dy}</b> up.
+           ${body.n_inside} lie inside the outline of the 12 Shields ligands. Swap any ligand, then press Compute.`
+        : `${n} phosphines from kraken, placed by the model's ${body.descriptors.length} ligand descriptors, shown on their
+           first two principal components: <b>${dx}</b> across and <b>${dy}</b> up. ${body.n_inside} lie within the range of the 12 Shields ligands on every
+           descriptor (grey); the rest extrapolate on at least one (orange). Swap any ligand, then press Compute.`;
       $("lig-ui").hidden = false;
       drawLigands();
       listLigands();
@@ -281,11 +286,11 @@
     }
   }
   function ligView() {
-    const c = $("lig-map"), pad = 34, xs = L.cat.z[0], ys = L.cat.z[1];
+    const c = $("lig-map"), pad = 34, xs = L.cat.map.xy[0], ys = L.cat.map.xy[1];
     const q = (a, f) => { const s = a.slice().sort((u, v) => u - v); return s[Math.floor(f * (s.length - 1))]; };
     // the bulk of kraken, plus every Shields ligand; far outliers are drawn at the edge
-    const x0 = Math.min(q(xs, 0.02), ...L.hull.map((h) => h[0])), x1 = Math.max(q(xs, 0.98), ...L.hull.map((h) => h[0]));
-    const y0 = Math.min(q(ys, 0.02), ...L.hull.map((h) => h[1])), y1 = Math.max(q(ys, 0.98), ...L.hull.map((h) => h[1]));
+    const x0 = Math.min(q(xs, 0.02), ...L.anchor.map((h) => h[0])), x1 = Math.max(q(xs, 0.98), ...L.anchor.map((h) => h[0]));
+    const y0 = Math.min(q(ys, 0.02), ...L.anchor.map((h) => h[1])), y1 = Math.max(q(ys, 0.98), ...L.anchor.map((h) => h[1]));
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     return {
       px: (x) => pad + ((clamp(x, x0, x1) - x0) / (x1 - x0)) * (c.width - 1.5 * pad),
@@ -293,7 +298,7 @@
     };
   }
   function drawLigands() {
-    const c = $("lig-map"), g = c.getContext("2d"), v = (L.view = ligView()), z = L.cat.z;
+    const c = $("lig-map"), g = c.getContext("2d"), v = (L.view = ligView()), z = L.cat.map.xy;
     g.clearRect(0, 0, c.width, c.height);
     g.fillStyle = "#0e1424"; g.fillRect(0, 0, c.width, c.height);
     const inWorld = new Set(L.work), orig = new Set(originals());
@@ -301,15 +306,18 @@
       g.fillStyle = L.cat.inside[i] ? "rgba(150,160,196,0.55)" : "rgba(246,150,88,0.5)";
       g.fillRect(v.px(z[0][i]) - 1.5, v.py(z[1][i]) - 1.5, 3, 3);
     }
-    g.setLineDash([6, 5]); g.strokeStyle = "rgba(167,139,250,0.9)"; g.lineWidth = 2;
-    g.beginPath(); L.hull.forEach((h, k) => (k ? g.lineTo(v.px(h[0]), v.py(h[1])) : g.moveTo(v.px(h[0]), v.py(h[1])))); g.closePath(); g.stroke();
-    g.setLineDash([]);
+    if (L.hull.length) {
+      g.setLineDash([6, 5]); g.strokeStyle = "rgba(167,139,250,0.9)"; g.lineWidth = 2;
+      g.beginPath(); L.hull.forEach((h, k) => (k ? g.lineTo(v.px(h[0]), v.py(h[1])) : g.moveTo(v.px(h[0]), v.py(h[1])))); g.closePath(); g.stroke();
+      g.setLineDash([]);
+    }
     orig.forEach((e) => { const i = L.idx.get(e); g.strokeStyle = "#a78bfa"; g.lineWidth = 2; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 6, 0, 7); g.stroke(); });
     inWorld.forEach((e) => { const i = L.idx.get(e); g.fillStyle = "#34d399"; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 4.5, 0, 7); g.fill(); });
     if (L.sel >= 0) { g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.arc(v.px(z[0][L.sel]), v.py(z[1][L.sel]), 9, 0, 7); g.stroke(); }
     g.fillStyle = "#97a0b8"; g.font = "20px system-ui, sans-serif";
-    g.fillText(`${L.cat.descriptors[0]} →`, c.width - 150, c.height - 8);
-    g.save(); g.translate(18, 150); g.rotate(-Math.PI / 2); g.fillText(`${L.cat.descriptors[1]} →`, 0, 0); g.restore();
+    const [lx, ly] = L.cat.map.labels.map((s) => s.split(" (")[0]);
+    g.fillText(`${lx} →`, c.width - 150, c.height - 8);
+    g.save(); g.translate(18, 150); g.rotate(-Math.PI / 2); g.fillText(`${ly} →`, 0, 0); g.restore();
     $("lig-count").textContent = `${L.work.length} in this world`;
   }
   function pickLigand(i) {
@@ -318,8 +326,11 @@
     const el = $("lig-pick");
     el.innerHTML = "";
     const head = document.createElement("div");
+    const detail = d.length === 2
+      ? `${d[0]} ${(+raw[0][i]).toFixed(1)} · ${d[1]} ${(+raw[1][i]).toFixed(4)}`
+      : `outside the Shields range on ${L.cat.n_outside_descriptors[i]} of ${d.length} descriptors`;
     head.innerHTML = `<b></b> · <span class="tag ${inside ? "in" : "out"}">${inside ? "inside the Shields range" : "outside: extrapolation"}</span>
-      · ${d[0]} ${(+raw[0][i]).toFixed(1)} · ${d[1]} ${(+raw[1][i]).toFixed(4)}`;
+      · ${detail}`;
     head.querySelector("b").textContent = nameOf(e);
     const smi = document.createElement("code");
     smi.textContent = L.cat.smiles[i];
@@ -351,7 +362,7 @@
     const c = $("lig-map"), x = (ev.offsetX * c.width) / c.clientWidth, y = (ev.offsetY * c.height) / c.clientHeight;
     let best = -1, bd = 14 * 14;
     for (let i = 0; i < L.cat.entry.length; i++) {
-      const dx = L.view.px(L.cat.z[0][i]) - x, dy = L.view.py(L.cat.z[1][i]) - y, d2 = dx * dx + dy * dy;
+      const dx = L.view.px(L.cat.map.xy[0][i]) - x, dy = L.view.py(L.cat.map.xy[1][i]) - y, d2 = dx * dx + dy * dy;
       if (d2 < bd) { bd = d2; best = i; }
     }
     if (best >= 0) pickLigand(best);

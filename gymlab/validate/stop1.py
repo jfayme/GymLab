@@ -11,7 +11,7 @@ import re
 import sys
 from pathlib import Path
 
-from gymlab.validate.sensitivity import VARIANTS
+from gymlab.validate.sensitivity import variants
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS = ROOT / "reports"
@@ -88,7 +88,7 @@ def status() -> dict[str, str]:
         "P1.6": "done",
         "P1.7": f"version {v}: {len(fits)} of 100 subsamples" + _m9(vdir)
         + _done(vdir / "m10.md", "M10"),
-        "P1.8": _reference(v) + f"; sensitivity {len(sens)} of {20 * len(VARIANTS)} fits",
+        "P1.8": _reference(v) + f"; sensitivity {len(sens)} of {20 * len(variants())} fits",
         "P1.9": "done" if _exists(PROCESSED / "extended_test" / f"v{v}.json")
         else "pending (runs once, on the final model)",
         "P1.10": "done" if _exists(ROOT / "reports" / "worlds" / "shields_dev.html") else

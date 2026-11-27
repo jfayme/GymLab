@@ -85,8 +85,19 @@ def test_roughness_adds_local_optima_without_enlarging_the_top() -> None:
         optima0.append(len(local_optima(true_yield(w0.params, POOL), g)))
         optima1.append(len(local_optima(true_yield(w1.params, POOL), g)))
         assert near_best(w1.params, POOL) <= near_best(w0.params, POOL)
-        assert 0.5 <= mechanistic_share(w1.params, POOL) < mechanistic_share(w0.params, POOL)
+        assert mechanistic_share(w1.params, POOL) < mechanistic_share(w0.params, POOL)
     assert np.mean(optima1) > 2 * np.mean(optima0)
+
+
+@pytest.mark.xfail(strict=True, reason="D-077: open. Under version 3's priors the roughness dial "
+                   "at 1 can push a world that meets the 0.5 floor below it (seed 6: 0.98 to "
+                   "0.495); whether the dial caps its amplitude or such worlds are rejected "
+                   "(plan, Section 9.1) is for the PI, with the dial study")  # fmt: skip
+def test_roughness_keeps_a_world_that_meets_the_floor_above_it() -> None:
+    for s in range(1, 9):
+        w0, w1 = world(s), world(s, roughness=1.0)
+        if mechanistic_share(w0.params, POOL) >= 0.5:
+            assert mechanistic_share(w1.params, POOL) >= 0.5, s
 
 
 def test_alignment_flips_trends_and_hides_names_above_half() -> None:

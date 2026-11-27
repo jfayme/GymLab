@@ -13,7 +13,8 @@ to the rates is invented, drawn from priors, and recorded in the world's layer:
 - turnover shifts by Σ b·Δd over the roles' descriptors (b ~ Normal(0, B_SD)), plus a residual
   that grows with dissimilarity, Normal(0, RE_SD·(1 − T̄)); the side reaction gets its own,
   smaller residual, so selectivity changes too;
-- the first role's steric change couples to the catalyst component's first descriptor
+- the first role's steric change couples to a catalyst descriptor, the spec's ``couples_to``
+  (ligand bulk for Shields; D-077) or else the catalyst component's first descriptor
   (c ~ Normal(0, C_SD)), so the best ligand can move with the substrate.
 
 Analogues come from up to two edits of each original: a substituent added to an aromatic C-H,
@@ -103,7 +104,7 @@ def apply_substrate(params: Any, pool: Any, dial: float, seed: int,
     delta[cat] += float(rng.normal(0.0, RE_SD * (1.0 - t_mean)))
     delta[side] += float(rng.normal(0.0, SIDE_SD * (1.0 - t_mean)))
     coupling = np.zeros(n_proc)
-    ref = _catalyst_descriptor(config, pool)
+    ref = _catalyst_descriptor(config, pool, sp.get("couples_to"))
     c = float(rng.normal(0.0, C_SD))
     first = roles[0]
     steric_change = float(picked[first]["z_steric"] - originals[first]["z_steric"])
@@ -130,7 +131,11 @@ def apply_substrate(params: Any, pool: Any, dial: float, seed: int,
     return replace(params, substrate=shift), layer
 
 
-def _catalyst_descriptor(config: Any, pool: Any) -> str | None:
+def _catalyst_descriptor(config: Any, pool: Any, named: str | None = None) -> str | None:
+    """The catalyst descriptor the coupling acts on: the spec's ``couples_to`` when given (D-077),
+    else the catalyst component's first descriptor (D-072); None if the world does not use it."""
+    if named is not None:
+        return named if named in pool.descriptor_names else None
     for name, f in config.factors.items():
         if getattr(f, "catalyst", False) and f.descriptors:
             ref = f"{name}.{f.descriptors[0]}"

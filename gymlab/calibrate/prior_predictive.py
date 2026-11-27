@@ -52,11 +52,12 @@ RULES = {
 
 
 def priors_sha256(chemistry: str = DEFAULT) -> str:
-    import hashlib
+    """SHA-256 of the priors file with line endings normalised, so a Windows and a Linux
+    checkout agree (as ``descriptors.lookup.table_sha256``; D-077). Before version 3 the raw
+    Windows bytes were hashed: version 2's c412302db220… is 2e70c5ba5d19… normalised."""
+    from gymlab.descriptors.lookup import table_sha256
 
-    return hashlib.sha256(
-        (ROOT / "configs" / "priors" / f"{chemistry}.yaml").read_bytes()
-    ).hexdigest()
+    return table_sha256((ROOT / "configs" / "priors" / f"{chemistry}.yaml").read_bytes())
 
 
 def report_path(chemistry: str) -> Path:

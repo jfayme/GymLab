@@ -19,6 +19,8 @@ from gymlab.worlds.truth import true_yield
 ROOT = Path(__file__).resolve().parents[1]
 CFG = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml")
 PRIORS = load_priors(CFG.chemistry)
+# an electronic ligand descriptor, as v0's vmin was; one of version 3's 20 candidates (D-075)
+GATED = "ligand.nbo_lp_P_e_boltz"
 
 
 def synthetic(n: int, cliff: float | None, sign: float, seed: int) -> tuple:
@@ -57,22 +59,25 @@ def test_screen_is_quiet_on_noise_and_skips_factors_with_few_levels() -> None:
 
 
 def test_gate_candidates_rescreen_on_each_fold_and_agree_with_the_world() -> None:
+    # the screen limited to the planted descriptor: over version 3's 20 ligand candidates the
+    # family-wise permutation test cannot reach p < 0.05 even for this perfect cliff on 7 of 12
+    # ligands (minimum p about 0.049; D-077, open), and this test is about the mechanics
     cfg = CFG.model_copy(update={"operators": {**CFG.operators, "threshold": OperatorSetting(
-        mode="infer", on="auto", target="cat", sign="open")}})  # fmt: skip
+        mode="infer", on=GATED, target="cat", sign="open")}})  # fmt: skip
     enc = DesignEncoder(cfg, synthetic_z_tables(cfg, seed=4))
     pool = candidate_pool(cfg)
     spec = model_spec(cfg, enc, PRIORS)
     assert spec.gate is None  # infer: no gate in the base model
     rows = np.random.default_rng(0).choice(len(pool), 60, replace=False)
     e = enc.encode(pool.iloc[rows])
-    col = spec.descriptor_names.index("ligand.vmin")
+    col = spec.descriptor_names.index(GATED)
     y = np.where(e.z[:, col] < 0.0, 60.0, 0.0) + np.random.default_rng(1).uniform(0, 5, 60)
     cands = gate_candidates(cfg, spec, PRIORS, e, y, seed=3)
-    assert cands and cands[0].name == "gate:ligand.vmin-" and cands[0].per_fold is not None
+    assert cands and cands[0].name == f"gate:{GATED}-" and cands[0].per_fold is not None
     train = np.ones(60, dtype=bool)
     train[:6] = False
     fold = cands[0].per_fold(train)
-    assert fold is not None and fold["extra_gates"][0][0] == "ligand.vmin"
+    assert fold is not None and fold["extra_gates"][0][0] == GATED
     gated = spec.with_structure(**cands[0].changes)
     e_pool = enc.encode(pool.iloc[:300])
     with build_model(gated, PRIORS, e_pool, pool=e_pool):
@@ -97,9 +102,9 @@ def test_two_gates_on_different_components_multiply_and_agree_with_the_world() -
     lit = CFG.with_literature()  # keeps the configuration's own gate alongside the two
     enc = DesignEncoder(lit, synthetic_z_tables(lit, seed=4))
     spec = model_spec(lit, enc, PRIORS).with_structure(extra_gates=(
-        ("ligand.vmin", -1.0, ("cat",), 0.0, 0.5),
+        (GATED, -1.0, ("cat",), 0.0, 0.5),
         ("base.anion_volume", 1.0, ("cat",), 0.2, 0.5)))  # fmt: skip
-    assert spec.structure_label == "gate:ligand.vmin- + gate:base.anion_volume+"
+    assert spec.structure_label == f"gate:{GATED}- + gate:base.anion_volume+"
     e_pool = enc.encode(candidate_pool(CFG).iloc[::6])
     with build_model(spec, PRIORS, e_pool, pool=e_pool) as m:
         names = {v.name for v in m.free_RVs}

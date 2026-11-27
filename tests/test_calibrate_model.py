@@ -94,7 +94,9 @@ def test_lifecycle_slopes_default_to_the_catalyst_components() -> None:
 
     names = ENC.descriptor_names
     got = process_descriptors(CFG, PRIORS.raw["beta"], names)
-    assert got == {"dec": ["ligand.vbur_min", "ligand.vmin"]}  # the same set as version 1
+    ligand = [f"ligand.{d}" for d in CFG.factors["ligand"].descriptors or []]
+    assert len(ligand) == 20  # version 3: the ligand's candidates, under the horseshoe (D-075)
+    assert got == {"dec": ligand}  # the catalyst component's descriptors (D-051)
     explicit = {"process_descriptors": {"dec": ["base.anion_volume"]}}
     assert process_descriptors(CFG, explicit, names) == {"dec": ["base.anion_volume"]}
     factors = {k: f.model_copy(update={"catalyst": False}) for k, f in CFG.factors.items()}
@@ -204,12 +206,12 @@ def test_lifecycle_modules_with_time_and_loading_agree_with_the_world() -> None:
 
 
 def test_sbc_results_are_kept_per_model_version() -> None:
-    """Version 2 must not resume from version 1's simulations (D-052)."""
+    """A version must not resume from an earlier version's simulations (D-052, D-075)."""
     from gymlab.calibrate.sbc import report_name, results_path
 
     assert (
         results_path("shields_direct_arylation", 50).name
-        == "shields_direct_arylation_v2_ncal50.jsonl"
+        == "shields_direct_arylation_v3_ncal50.jsonl"
     )
     assert results_path("toy_two_substrate", 50).name == "toy_two_substrate_ncal50.jsonl"
-    assert report_name() == "phase1_sbc_v2.md"
+    assert report_name() == "phase1_sbc_v3.md"

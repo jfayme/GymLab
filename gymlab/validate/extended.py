@@ -64,6 +64,32 @@ def extended_context() -> dict[str, Any]:
     return c
 
 
+def extend_new_levels(draws: dict[str, np.ndarray], factor: str, n_new: int,
+                      rng: np.random.Generator, nu: float | None = None) -> dict[str, np.ndarray]:
+    """Posterior draws for the model with ``n_new`` levels of ``factor`` appended (D-077).
+
+    The model is non-centred, so each new level's standardised parts are drawn from their
+    prior: its own correction (Student-t with ``nu`` where version 3 makes it heavy-tailed,
+    else standard normal), its rows of any pair effect, and its GP latent. The GP correction is
+    the Cholesky factor of the kernel over all levels times the latent vector; with the new
+    levels last, the factor's leading block is the old levels' own factor, so the old values
+    stay as fitted and the new ones are draws from the GP conditioned on them. The stored GP
+    values are dropped, to be recomputed over every level."""
+    s = len(next(iter(draws.values())))
+    out = dict(draws)
+    for k in list(out):
+        if k == f"re_{factor}":
+            new = (rng.standard_t(nu, size=(s, n_new)) if nu else rng.normal(size=(s, n_new)))
+            out[k] = np.concatenate([out[k], new], axis=1)
+        elif k.startswith(f"re_{factor}_"):
+            extra = rng.normal(size=(s, n_new, *out[k].shape[2:]))
+            out[k] = np.concatenate([out[k], extra], axis=1)
+        elif k == f"gp_raw_{factor}":
+            out[k] = np.concatenate([out[k], rng.normal(size=(s, n_new))], axis=1)
+    out.pop(f"gp_{factor}", None)
+    return out
+
+
 def run(version: int) -> dict[str, Any]:
     from gymlab.validate.protocol import CONFIG as SHIELDS
     from gymlab.validate.protocol import check_version
@@ -86,16 +112,9 @@ def run(version: int) -> dict[str, Any]:
     structure = structure_of({"selection": {"changes": meta["changes"]}})  # with gates (D-073)
     spec = model_spec(c["cfg_x"], c["enc_x"], c["priors"]).with_structure(**structure)
     post = np.load(REF_OUT / f"v{version}_posterior.npz")
-    draws = {k: post[k] for k in post.files}
-    s = len(next(iter(draws.values())))
     rng = np.random.default_rng(SEED)
-    n_new = len(NEW_LIGANDS)
-    for k in list(draws):
-        if k == "re_ligand":
-            draws[k] = np.concatenate([draws[k], rng.normal(size=(s, n_new))], axis=1)
-        elif k.startswith("re_ligand_"):
-            extra = rng.normal(size=(s, n_new, *draws[k].shape[2:]))
-            draws[k] = np.concatenate([draws[k], extra], axis=1)
+    draws = extend_new_levels({k: post[k] for k in post.files}, "ligand", len(NEW_LIGANDS), rng,
+                              dict(spec.heavy_tail).get("ligand"))  # fmt: skip
     ext = load_extended()
     e_x = c["enc_x"].encode(ext[DESIGN])
     grid_x = c["enc_x"].encode(c["grid"][DESIGN])

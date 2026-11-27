@@ -811,3 +811,60 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - priors: `noise.form: bounded` with `sigma_tot_lognormal {log_mu: 1.386, log_sd: 0.7}` and `noise_w_beta {a: 2, b: 12}`, `heavy_tail {ligand: 4}`, `gp {factor: ligand}`, and `horseshoe {factor: ligand, p0: 2, slab_df: 4, slab_scale: 1.0}`.
 
   It was reverted before committing because 25 tests assume version 2's names or version number (test_ligands, test_web's kraken and what-if tests, test_config_schema, test_validate's version check, the threshold-screen tests, test_rates, test_catalogue and others). Next session: reapply the switch, update those tests and `ligands.catalogue` (catalogue version), then run the test chain.
+
+## D-077 (27 Nov 2026). Configuration version 3 switched on; what the switch needed; three findings for the PI
+
+- **The switch (D-076's list), in place.** The configuration has `version: 3` and `catalogue: v1`. The ligand has the 20 representatives with `selection: horseshoe`, and the solvent has `[dielectric, hba]`. `vbur_vbur_min` is used in the literature signs and in the literature gate. The priors are as D-076 lists them; the horseshoe's `p0: 2` is a placeholder until Arm B. Version 2's configuration and priors stay in git history (`f6b3c4f` and earlier).
+- **Code the switch needed** (with tests; 25 tests updated):
+  - **Ligand catalogue.** `worlds/ligands.catalogue` reads the table of the configuration's catalogue version, not v0's.
+  - **"Inside" for kraken ligands.** With 20 descriptors and 12 ligands the convex hull is flat (12 points span at most 11 dimensions), so `Delaunay` fails and no other ligand could lie inside. Where the descriptors are at least as many as the reference ligands, a ligand now counts as inside when every descriptor lies within the original ligands' range. The hull is kept otherwise, so version 2 is unchanged. On v1, 133 of 1,558 kraken phosphines are inside; v0's two-descriptor hull held 783.
+  - **The explorer's ligand map.** It shows the first two principal components of the 20 standardised descriptors, with no outline, since the outline is no longer the region. Picking a ligand shows on how many descriptors it lies outside the Shields range. With two descriptors the map is as before.
+  - **Website table.** Each catalogue version's table has its own pinned SHA-256 (v1: `f0029c5d…`, docs/descriptor_catalogue_v1.md).
+    - The upload endpoint installs a pinned table at its version's path, beside v0's.
+    - "auto" mode turns real once the table of the playable configuration's version is installed.
+    - `upload_phosphines` sends the configuration's version by default.
+    - **Step 6 of the website set-up must be repeated with v1.** Until it is, the site serves version 3 worlds on synthetic descriptors.
+    - Episodes stored before deployment rebuild their world from the current configuration (an episode stores seed and dials, not parameters), so an unfinished episode changes world on deployment; finished episodes keep their stored scores.
+  - **Sampler bug, fixed.** In prior worlds the horseshoe overwrote every slope of the ligand, including the slopes the configuration signs. So a "literature" world could contradict its own signs. The model applies the signs after the horseshoe. Signed slopes now keep their signed draw, and the side process's slopes respect the zero mask, as in the model. Version 3's default worlds are unchanged (they sign nothing).
+  - **P1.9's new ligands.** The extended test drew new ligands' standardised effects for `re_ligand*` only, as standard normals. Version 3 needs:
+    - Student-t (ν = 4) draws for the ligand's own correction;
+    - draws for the GP latent `gp_raw_ligand`, with the stored GP values recomputed over all 14 ligands.
+    
+    With the new ligands last, the Cholesky factor's leading block is the 12 originals' own factor. So their GP values stay as fitted and the new ones are draws conditioned on them (`validate/extended.extend_new_levels`, tested). Without this, P1.9 would have failed on a 12-value latent in a 14-ligand GP.
+  - **Substrate dial.** The coupling used "the catalyst component's first descriptor" (D-072), which v1 makes an electronic one (`nbo_lp_P_e_boltz`). The substrate spec now names it: `couples_to: ligand.vbur_vbur_min`. This keeps D-072's steric-to-steric coupling.
+  - **Alternative descriptors (P1.8's `alt_descriptors` variant).** `homo` is not in catalogue v1, whose table holds only the 20 representatives, so D-076's `[vbur_vbur_min, homo]` would have failed when P1.8 ran. I proposed a fixed pair `[vbur_vbur_min, nbo_lp_P_e_boltz]` with version 2's Normal slopes in place of the horseshoe. **The PI dropped the variant for version 3 instead (D-078).** The configuration lists no alternative set, and P1.8 skips the variant.
+- **Findings, open, for the PI before pre-registration.**
+  1. **The activity-cliff screen has no power on the ligand.** Its permutation test (D-047) takes the maximum MCC over all screened descriptors as its null, shuffling among the 12 ligand levels. A shuffle reproduces a perfect split of k active ligands in 12 with probability about 1 − (1 − 2/C(12, k))^K for K descriptors. With K = 20 that is 0.04 for k = 6, 0.08 for k = 4 and 0.17 for k = 3, so even a perfect cliff reaches p < 0.05 only if it splits the ligands about evenly. Checked on the screen's test data: a perfect cliff on 7 of 12 ligands gives p = 0.004 with one descriptor screened, 0.01 with two (version 2) and no nomination with 20. Base and solvent have four levels, below `MIN_LEVELS = 8`, so version 3 with `threshold: {on: auto}` in effect proposes no gates. The options all change the model, so none is applied:
+     - (a) keep it, with gates off in practice;
+     - (b) screen only a pre-registered subset, such as the steric representatives;
+     - (c) screen the horseshoe's leading candidates inside each fold.
+     
+     The mechanics test now screens only the planted descriptor.
+  2. **Mechanistic share of version 3's prior worlds.** Over 200 prior worlds (placeholder p0 = 2, real v1 descriptors), the descriptor share (`descriptor_share`, D-076) has median 0.72 and 10th percentile 0.27; 30.5% fall below 0.5, or 12.5% with conditions included. D-075 applies the 0.5 floor to calibrated core worlds, so this breaks no rule. It bears on p0 (Arm B) and on the prior predictive check.
+  3. **The roughness dial can push a world below the floor.** At dial 1 it took a world with synthetic descriptors from 0.98 to 0.495 (seed 6, share with conditions). The plan says a world below the floor is rejected (Section 9.1, "tune in Phase 3"); the dial never checks. The options are to cap the dial's added amplitude at the floor or to reject such worlds; this is for the dial study. The test `test_roughness_keeps_a_world_that_meets_the_floor_above_it` is a strict expected failure until then.
+- **The priors hash no longer depends on the checkout.** `prior_predictive.priors_sha256` hashed the raw file. That was the Windows working copy with CRLF endings, while the repository stores LF, so the report's freshness test could not pass on a Linux checkout. It now normalises line endings, as `lookup.table_sha256` does for the kraken tables. Version 2's logged `c412302db220…` is the CRLF hash; normalised it is `2e70c5ba5d19…`. Version 3's priors with p0 = 2 hash to `a1a93e76b926…`. The rerun with the same seed changed only the hash line of the report.
+- **Noted, not changed.** D-051's rule puts the deactivation slopes on the catalyst component's descriptors, which are now the 20 ligand candidates, under the same horseshoe. In version 2, six free deactivation slopes formed ridges (D-036). The SBC will show whether 20 shrunk ones do.
+
+*Claude Code (switch, fixes and findings). The PI decided the alternative set and finding 1 in D-078; finding 3 waits for the dial study.*
+
+## D-078 (27 Nov 2026). PI decisions on D-077: Arm B's rule for p0, gate screening on the selected descriptors, no alternative set
+
+- **Prior predictive check with the placeholder p0 = 2: pass** (`reports/phase1_prior_predictive_shields_direct_arylation.md`, 500 draws, no outcome data read).
+  - Dead worlds: 2.2% (limit 10%).
+  - Saturated worlds: 0%.
+  - Inactive share between the 10th and 90th percentiles: 2.7% to 75.1% (limits: at most 25% and at least 50%).
+  - Version 2 gave 1.8%, 0% and 0.7% to 76.3%.
+  
+  The check is rerun once Arm B fixes p0, because the priors file's hash changes.
+- **No alternative descriptor set in version 3** (PI: "Drop the variant in v3"). The configuration lists none. `validate.sensitivity.variants()` runs `alt_descriptors` only where a configuration lists a set. Every other variant keeps its index in `VARIANTS`, so its seeds do not move.
+- **Arm B's rule for p0: minimax over the true number of active descriptors** (PI: the recommended option). It is pre-registered here, before Arm B is built or run.
+  - **Where.** At the Shields-like cell: 12 kraken ligands, n = 50, both noise levels, true k = 1, 2, 4 and 8 active ligand descriptors among the 20, ten seeds each. The model is fitted with p0 = 1, 2 and 4.
+  - **Criterion.** New-ligand prediction. For each p0, take the mean over seeds and noise levels for each k, then the worst of those over k. Choose the p0 with the best worst case. Ties within one standard error go to sign recall, then to the smaller p0.
+  - **Then** the full grid (L × k × n × noise) runs once with the chosen p0 and gives the recommendation table (`reports/phase1_version3_proposal.md`, data-requirements study).
+- **Gate screening on the selected descriptors** (PI: "why not do the gate screening on all selected descriptors"). It adds no fits. Selection already fits the base model on the calibration rows, and in every training fold, before any candidate. So the screen can run after those fits, on what each fit selects:
+  - the nominations use the full calibration fit;
+  - the re-screen in each fold uses that fold's own base fit, so no held-out row reaches it.
+  
+  The horseshoe shrinks slopes rather than switching them off, so "selected" needs a rule. **Pre-registered here (Claude Code's proposal; the PI may amend it before version 3 is pre-registered):** a candidate counts as selected when the 80% central posterior interval of its turnover slope excludes zero. If more than four qualify, the four with the largest absolute posterior median are kept; if none qualify, no gate is screened. Four screened descriptors keep the permutation test's power near version 2's: for a perfect cliff on 7 of 12 ligands the minimum p is about 0.01. The configuration says `threshold: {on: selected}`. Built as the next task.
+
+*PI decisions; Claude Code (rules as written, prior predictive run).*

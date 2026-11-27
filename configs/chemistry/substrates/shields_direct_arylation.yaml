@@ -13,6 +13,9 @@ reaction: "Pd-catalysed C-H arylation: aryl bromide + 1-alkylimidazole (C5-H), S
 fingerprint: {kind: morgan, radius: 2, bits: 2048}
 substituents: [F, Cl, C, CC, "C(C)C", "C(C)(C)C", OC, "C(F)(F)F", "OC(F)(F)F", "C#N", "C(=O)OC", "C(C)=O", SC, "C1CC1"]
 max_extra_heavy_atoms: 6
+# the catalyst descriptor the first role's steric change couples to: ligand bulk, as with v0's
+# vbur_min (D-072); kraken's vbur_vbur_min replaces it in catalogue v1 (D-076, D-077)
+couples_to: ligand.vbur_vbur_min
 roles:
   aryl_bromide:
     card_key: limiting_reagent

@@ -10,7 +10,9 @@ per-level terms follow the slot, not the ligand (a limitation, D-070).
 
 Inside or outside: a ligand inside the convex hull of the original ligands' descriptors, in the
 model's ligand-descriptor space, is an interpolation. Outside it, the linear free-energy terms
-extrapolate, and the explorer says so.
+extrapolate, and the explorer says so. Where the descriptors outnumber the original ligands
+(version 3), the hull is flat, and "inside" means within the original ligands' range on every
+descriptor (D-077).
 """
 
 from __future__ import annotations
@@ -49,7 +51,7 @@ class LigandCatalogue:
         return back.get(entry, entry)
 
 
-_CACHE: dict[tuple[str, float], LigandCatalogue] = {}
+_CACHE: dict[tuple[str, str, float], LigandCatalogue] = {}
 
 
 def catalogue(config: ChemistryConfig) -> LigandCatalogue:
@@ -58,10 +60,11 @@ def catalogue(config: ChemistryConfig) -> LigandCatalogue:
     from gymlab.descriptors.catalogue import TABLES
     from gymlab.descriptors.scaling import read_scaling
 
-    key = (config.chemistry, lookup.PHOSPHINES.stat().st_mtime)  # FileNotFoundError if absent
+    version = config.catalogue  # the table of the configuration's catalogue version (D-077)
+    table_path = lookup.phosphine_path(version)
+    key = (config.chemistry, version, table_path.stat().st_mtime)  # FileNotFoundError if absent
     if key in _CACHE:
         return _CACHE[key]
-    version = config.catalogue
     path = TABLES / f"{config.chemistry.split('_')[0]}_levels_{version}.csv"
     with open(path, encoding="utf-8") as handle:
         rows = [r for r in csv.DictReader(handle) if r["class"] == LIGAND_CLASS]
@@ -69,7 +72,7 @@ def catalogue(config: ChemistryConfig) -> LigandCatalogue:
         raise ValueError(f"{config.chemistry}: no factor maps to the {LIGAND_CLASS} catalogue")
     factor = rows[0]["factor"]
     descs = tuple(config.factors[factor].descriptors or ())
-    table = lookup.phosphine_table()
+    table = lookup.phosphine_table(version)
     scale = read_scaling(TABLES / f"scaling_{version}.json")[LIGAND_CLASS]
     raw = table[list(descs)].astype(float)
     z = pd.DataFrame({d: (raw[d] - scale[d].median) / scale[d].iqr for d in descs})
@@ -83,11 +86,16 @@ def catalogue(config: ChemistryConfig) -> LigandCatalogue:
 
 
 def inside_hull(points: np.ndarray, reference: np.ndarray) -> np.ndarray:
-    """Whether each point lies in the convex hull of ``reference`` (an interval in one
-    dimension)."""
-    if reference.shape[1] == 1:
-        lo, hi = reference.min(), reference.max()
-        return np.asarray((points[:, 0] >= lo) & (points[:, 0] <= hi))
+    """Whether each point lies in the region the reference ligands cover.
+
+    With more reference points than dimensions: the convex hull of ``reference`` (an interval in
+    one dimension). With as many dimensions as points or more (version 3: 20 descriptors, 12
+    ligands), the hull is flat and no other ligand can lie in it, so a point counts as inside when
+    every descriptor lies within the reference ligands' range (D-077)."""
+    n, d = reference.shape
+    if d == 1 or d >= n:
+        lo, hi = reference.min(axis=0), reference.max(axis=0)
+        return np.asarray(((points >= lo) & (points <= hi)).all(axis=1))
     from scipy.spatial import Delaunay
 
     return np.asarray(Delaunay(reference).find_simplex(points) >= 0)
@@ -211,6 +219,36 @@ def ligand_world(config: ChemistryConfig, encoder: DesignEncoder, params: WorldP
                                     encoder.z_tables[f], cat.z)  # fmt: skip
 
 
+def ligand_map(cat: LigandCatalogue) -> dict[str, Any]:
+    """The explorer's 2-D map of kraken (D-077). With two descriptors, the descriptors themselves,
+    where the outline of the original ligands is the region "inside" uses (``region: hull``).
+    With more, the first two principal components of the standardised descriptors over every
+    kraken phosphine, each signed so its largest loading is positive; no outline is drawn, as
+    "inside" is then the range on every descriptor (``region: range``)."""
+    z = cat.z.to_numpy(dtype=float)
+    n_ref = len(cat.original)
+    if z.shape[1] <= 2:  # one descriptor: no map; the page says so
+        xy, labels = z.T, list(cat.descriptors)
+    else:
+        centred = z - z.mean(axis=0)
+        _, s, vt = np.linalg.svd(centred, full_matrices=False)
+        top = np.argmax(np.abs(vt[:2]), axis=1)  # each component's largest loading
+        axes = vt[:2] * np.sign(vt[[0, 1], top])[:, None]
+        xy = (centred @ axes.T).T
+        share = s[:2] ** 2 / float(np.sum(s**2))
+        labels = [f"PC{k + 1} ({100 * share[k]:.0f}% of the variance)" for k in range(2)]
+    region = "hull" if 1 < z.shape[1] < n_ref else "range"
+    return {"labels": labels, "region": region,
+            "xy": [[round(float(v), 4) for v in row] for row in xy]}  # fmt: skip
+
+
+def outside_count(cat: LigandCatalogue) -> list[int]:
+    """For each kraken phosphine, how many descriptors lie outside the original ligands' range."""
+    ref = cat.z.loc[list(cat.original.values())]
+    out = (cat.z < ref.min()) | (cat.z > ref.max())
+    return [int(n) for n in out.sum(axis=1)]
+
+
 def catalogue_json(cat: LigandCatalogue) -> dict[str, Any]:
     """The explorer's ligand picker: every kraken phosphine, columnar to keep it small."""
     return {
@@ -223,4 +261,6 @@ def catalogue_json(cat: LigandCatalogue) -> dict[str, Any]:
         "raw": [[round(float(x), 5) for x in cat.raw[d]] for d in cat.descriptors],
         "inside": [bool(x) for x in cat.inside],
         "n_inside": int(cat.inside.sum()),
+        "n_outside_descriptors": outside_count(cat),
+        "map": ligand_map(cat),
     }

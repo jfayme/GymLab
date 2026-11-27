@@ -25,6 +25,12 @@ PHOSPHINES = Path(
 )
 # the table `python -m gymlab.descriptors.build` writes from the pinned kraken archive (data card)
 PHOSPHINES_SHA256 = "50f7f09dfa1288c1ce345a58df13e9c724685e4aad87693cf7d4bb3bff10b41c"
+# every catalogue version's table, line endings normalised: v1 from `build_v1` (D-075,
+# docs/descriptor_catalogue_v1.md). The website installs only these (D-070, D-077).
+PHOSPHINES_SHA256_BY_VERSION = {
+    "v0": PHOSPHINES_SHA256,
+    "v1": "f0029c5de0b7c868e4de555d34a25ba8077f3728e4264ca15c5483450fa73400",
+}
 
 
 def table_sha256(data: bytes) -> str:

@@ -109,13 +109,15 @@ def test_ln_k_is_differentiable() -> None:
 
 @pytest.mark.data
 def test_shields_level_descriptors() -> None:
-    from gymlab.descriptors.lookup import PHOSPHINES, level_descriptors
+    from gymlab.descriptors.lookup import level_descriptors, phosphine_path
 
-    if not PHOSPHINES.exists():
-        pytest.skip("phosphine table not built (python -m gymlab.descriptors.build)")
     cfg = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml")
+    if not phosphine_path(cfg.catalogue).exists():
+        pytest.skip(f"phosphine table {cfg.catalogue} not built (gymlab.descriptors.build_v1)")
     z = level_descriptors(cfg)
-    assert z["ligand"].shape == (12, 2) and z["base"].shape == (4, 2)
+    # version 3: the ligand's 20 representatives (catalogue v1, D-075)
+    assert z["ligand"].shape == (12, 20) and z["base"].shape == (4, 2)
+    assert list(z["solvent"].columns) == ["dielectric", "hba"]
     assert not any(frame.isna().any().any() for frame in z.values())
     b = z["base"]
     assert b.loc["KOPiv", "anion_volume"] == b.loc["CsOPiv", "anion_volume"]

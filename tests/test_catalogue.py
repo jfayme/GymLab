@@ -88,10 +88,16 @@ def test_anion_volumes_are_reproducible(cat: Catalogue) -> None:
     assert stored.loc["pivalate", "value"] > stored.loc["acetate", "value"]
 
 
-def test_shields_levels_and_descriptors_are_covered(cat: Catalogue) -> None:
+def test_shields_levels_and_descriptors_are_covered() -> None:
+    """The configuration's catalogue version (v1 for model version 3, D-075) maps every level and
+    holds every descriptor the configuration names."""
     config = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml")
-    with open(TABLES / "shields_levels_v0.csv", encoding="utf-8") as handle:
+    version = config.catalogue
+    cat = load_catalogue(version)
+    with open(TABLES / f"shields_levels_{version}.csv", encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
+    # the phosphine descriptors the version can standardise (v1: the 20 representatives)
+    phosphine = set(read_scaling(TABLES / f"scaling_{version}.json")["phosphine"])
     for factor in ("ligand", "base", "solvent"):
         levels = config.factors[factor].levels
         assert isinstance(levels, list)
@@ -100,7 +106,7 @@ def test_shields_levels_and_descriptors_are_covered(cat: Catalogue) -> None:
         classes = {r["class"] for r in rows if r["factor"] == factor}
         known = set().union(
             *(
-                {d.name for d in PHOSPHINE_DESCRIPTORS}
+                phosphine
                 if c == "phosphine"
                 else set(cat.classes[c].descriptors) | ({"anion_volume"} if c == "anion" else set())
                 for c in classes

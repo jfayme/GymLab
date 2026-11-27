@@ -18,7 +18,7 @@ and finishes to be scored. The runner enforces the batch size, the budget and th
 
 curl -X POST {{ request.host_url }}api/v1/episodes/EPISODE_ID/rounds -H "Content-Type: application/json" -d '{
   "designs": [{"ligand": "BrettPhos", "base": "CsOPiv", "solvent": "DMAc", "concentration": 0.1, "temperature": 120}],
-  "claims": {"round": 1, "links": [{"descriptor": "ligand.vbur_min", "process": "cat", "sign": "+", "p": 0.7}]}
+  "claims": {"round": 1, "links": [{"descriptor": "ligand.vbur_vbur_min", "process": "cat", "sign": "+", "p": 0.7}]}
 }'</pre>
 <p class="small">Designs must use exactly the card's factors and allowed levels. Claims follow Appendix C of the plan.
 They are stored with each round, and will be scored once the evaluator's Mechanism and Reasoning scores arrive.

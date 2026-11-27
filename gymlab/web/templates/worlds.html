@@ -137,11 +137,13 @@
     <li><b>White dots</b> mark the real experiment grid: the conditions an agent can actually run.</li>
     <li><b>Dials</b> change the world itself: sparsity, roughness, noise, alignment and a hidden phenomenon. Set them and press
     Compute. Noise changes what an agent measures, not the true landscape, so switch the view to <i>One measured round</i> to see it.</li>
-    <li><b>Ligands.</b> The model sees a ligand only through two numbers, its steric bulk (vbur_min) and the
-    electrostatic potential minimum near phosphorus (vmin; lower means more electron-rich), plus a correction of its own. Swap any ligand for one of kraken's 1,558 phosphines: a new
-    ligand draws its own correction at this world's scale, the ligands you keep keep theirs, and the same ligand behaves the
-    same in any set. Inside the outline on the map the model interpolates between the Shields ligands; outside it, it
-    extrapolates. New ligands are named by their kraken entry, so an agent cannot recognise the published reaction.</li>
+    <li><b>Ligands.</b> The model sees a ligand only through its descriptors, 20 of kraken's DFT properties chosen to
+    represent the rest (model version 3), plus a correction of its own; only a few of the 20 act in any one world. Swap any
+    ligand for one of kraken's 1,558 phosphines: a new ligand inherits part of its correction from Shields ligands with
+    similar descriptors and draws the rest at this world's scale, the ligands you keep keep theirs, and the same ligand
+    behaves the same in any set. A ligand within the Shields ligands' range on every descriptor is an interpolation (grey
+    on the map); outside it on any descriptor, the model extrapolates (orange). New ligands are named by their kraken
+    entry, so an agent cannot recognise the published reaction.</li>
     <li><b>Seeds.</b> A seed picks one draw of the catalysis model: a different hypothetical palladium reaction with the
     same experiment layout as the Shields data. The same seed always gives the same world, and the address bar holds the seed,
     dials and edits, so a link reopens exactly what you see.</li>

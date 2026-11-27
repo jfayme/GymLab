@@ -47,15 +47,17 @@ REAL, SYNTHETIC = "real", "synthetic"
 
 def descriptor_mode() -> str:
     """Which descriptors new worlds use (D-062, D-070), from GYMLAB_SYNTHETIC_DESCRIPTORS:
-    "1" synthetic; "auto" (the website) real once the kraken-derived table is on its data
-    volume, synthetic until then; anything else real, where a missing table fails loudly."""
+    "1" synthetic; "auto" (the website) real once the kraken-derived table of the playable
+    configuration's catalogue version is on its data volume, synthetic until then (D-077);
+    anything else real, where a missing table fails loudly."""
     value = os.environ.get(SYNTHETIC_ENV, "")
     if value == "1":
         return SYNTHETIC
     if value == "auto":
         from gymlab.descriptors import lookup
 
-        return REAL if lookup.PHOSPHINES.exists() else SYNTHETIC
+        version = config_and_pool(PLAYABLE[0])[0].catalogue
+        return REAL if lookup.phosphine_path(version).exists() else SYNTHETIC
     return REAL
 
 

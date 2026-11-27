@@ -59,7 +59,9 @@ def test_the_card_carries_descriptors_under_the_names_it_shows(client: Any) -> N
     assert set(desc) == {"ligand", "base", "solvent"}
     ligands = next(f["levels"] for f in card["factors"] if f["name"] == "ligand")
     assert sorted(desc["ligand"]) == sorted(ligands)
-    assert set(next(iter(desc["ligand"].values()))) == {"vbur_min", "vmin"}
+    cfg, _ = runner.config_and_pool("shields_direct_arylation")
+    named = set(cfg.factors["ligand"].descriptors or [])  # version 3: 20 representatives (D-075)
+    assert set(next(iter(desc["ligand"].values()))) == named and len(named) == 20
     plain = client.post("/api/v1/episodes", json={}).get_json()["card"]
     assert "BrettPhos" in plain["descriptors"]["ligand"]
 

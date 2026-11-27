@@ -115,4 +115,5 @@ def test_the_coupling_makes_the_substrate_effect_depend_on_the_ligand() -> None:
     shift = log_rate_constants(w.params, POOL) - base
     cat = w.params.process_index("cat")
     assert np.ptp(shift[:, cat]) > 0  # differs between ligands
-    assert sub is not None and sub.coupling_ref == "ligand.vbur_min"
+    # ligand bulk, named in the substrate spec (D-077): kraken's vbur_vbur_min under catalogue v1
+    assert sub is not None and sub.coupling_ref == "ligand.vbur_vbur_min"

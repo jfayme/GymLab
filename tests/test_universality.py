@@ -130,8 +130,7 @@ def test_factor_lists_and_alternative_descriptors_come_from_the_configuration() 
     design, comps, conds = factor_lists()
     assert design == ["ligand", "base", "solvent", "concentration", "temperature"]
     assert comps == ["ligand", "base", "solvent"] and conds == ["concentration", "temperature"]
-    assert SHIELDS.alternative_descriptors == {"ligand": ["vbur_min", "homo"],
-                                               "solvent": ["dielectric"]}  # fmt: skip
+    assert not SHIELDS.alternative_descriptors  # none in version 3 (PI, D-078)
     raw = _raw()
     raw["alternative_descriptors"] = {"temperature": ["x"]}
     with pytest.raises(ValueError, match="not a component"):

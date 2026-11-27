@@ -1,5 +1,6 @@
 # Starting priors for the Shields world (EXECUTION_PLAN.md, Appendix A; reduced form, T1).
-# Standardised descriptors z (catalogue v0); T_ref = 105 C; c_ref = 0.1 M; t_rxn = 24 h (P0.3).
+# Standardised descriptors z (catalogue v1, model version 3, D-075); T_ref = 105 C; c_ref = 0.1 M;
+# t_rxn = 24 h (P0.3). Version 2's priors (D-052) are in git history.
 # Each prior has a one-line rationale (Section 6.4). Checked by the prior predictive (P1.4)
 # before any fit; never informed by validation data.
 chemistry: shields_direct_arylation
@@ -21,6 +22,11 @@ beta:
   # puts them on the descriptors of the components marked catalyst, here the ligand. With
   # endpoint data at a fixed time k_dec enters only through Lambda (Section 5.3), and six free
   # slopes formed ridges that stopped NUTS mixing (D-036).
+  # Version 3 (D-075, change 6): the ligand's 20 representatives are candidates under a
+  # regularised horseshoe (Piironen and Vehtari 2017), with no fixed number selected. p0, the prior
+  # expected number of active slopes, is a placeholder until Arm B of the data-requirements
+  # study sets it, before the SBC and validation (D-075).
+  horseshoe: {factor: ligand, p0: 2, slab_df: 4, slab_scale: 1.0, reason: "few of the 20 representatives act on turnover; slab at the |beta| <= 1 plausibility bound (Section 9.2); p0 placeholder until Arm B"}
 
 order:   # n_j on ln(c / c_ref); only three concentration levels
   cat:  {mu: 1.0, sd: 0.25, reason: "first order in the limiting substrate's concentration through k'"}
@@ -40,15 +46,24 @@ gate:
 random_effects:
   tau_halfnormal_sd: 0.5
   reason: "per-level and per-pair effects on ln k'_cat of up to about one IQR-equivalent"
+  # Version 3 (D-075, change 3): Student-t (nu = 4) ligand corrections, so one unusual ligand
+  # does not inflate the scale of all the others.
+  heavy_tail: {ligand: 4}
+  # Version 3 (D-075, change 6a): a Gaussian-process correction over the ligand's descriptors,
+  # beside the small independent one; a new kraken ligand inherits it from similar ligands.
+  gp: {factor: ligand}
 
 noise:
-  # Log-normal, not Appendix A's HalfNormal(3) and HalfNormal(0.1): an analytical method with
-  # zero error is impossible, and mass near zero made a funnel that caused NUTS divergences in
-  # 69 of 100 SBC fits (D-036). Centred on 1.5% absolute and 5% relative, a factor 2 either way.
-  sigma_abs_lognormal: {log_mu: 0.405, log_sd: 0.7}
-  sigma_rel_lognormal: {log_mu: -3.0, log_sd: 0.7}
+  # Version 3 (D-075, change 2): the bounded form sigma = sigma_tot * sqrt(w + (1 - w) 4p(1 - p))
+  # (calibrate/noise.py), censored at the thresholds measure() reports at. Log-normal sigma_tot
+  # for the reason of D-036 (no mass near zero). Centred on 4% at p = 0.5, a factor 2 either way;
+  # w ~ Beta(2, 12) (mean 0.14) puts the floor sigma_tot * sqrt(w) near 1.5% at 0% and 100%,
+  # version 2's absolute scatter. Checked by the prior predictive (D-051) before any fit.
+  form: bounded
+  sigma_tot_lognormal: {log_mu: 1.386, log_sd: 0.7}
+  noise_w_beta: {a: 2, b: 12}
   lod: 1.0
-  reason: "typical UHPLC yield error; sensitivity at x0.5 and x2 (R6)"
+  reason: "typical UHPLC yield error, smallest near 0% and 100%; sensitivity at x0.5 and x2 (R6)"
 
 structure:
   # Priors of the structural candidates compared inside each calibration subsample (P1.6;

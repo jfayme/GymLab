@@ -14,8 +14,10 @@ space-filling 00–09), with the structure each subsample selected in version ``
 held fixed, and scored with the same metrics. The report lists which metric medians move by
 more than 0.05 against version ``--version`` on the same subsamples. Variants: noise priors
 halved and doubled; gate off; all slopes unsigned (D-047); detection limit ℓ at 0.5% and 2%
-(1% is the base); the alternative descriptor set of the descriptor note (ligand HOMO for
-Vmin, solvent dielectric only); and template T2, which the configuration fixes to T1 (D-039).
+(1% is the base); the alternative descriptor set of the configuration
+(``alternative_descriptors``; version 2: ligand HOMO for Vmin, solvent dielectric only; version
+3 lists none and skips the variant, PI, D-078); and template T2, which the configuration fixes
+to T1 (D-039).
 """
 
 from __future__ import annotations
@@ -169,15 +171,27 @@ def _worker(args: tuple[str, str, int, int]) -> str:
     return json.dumps(run_variant(*args), default=float)
 
 
+def variants() -> tuple[str, ...]:
+    """The variants the configuration runs: ``alt_descriptors`` only where it lists an
+    alternative set (version 3 lists none, PI, D-078). Each variant keeps its index in
+    ``VARIANTS``, so its seeds do not move."""
+    from gymlab.config import load_config
+
+    cfg = load_config(ROOT / "configs" / "chemistry" / f"{CONFIG}.yaml")
+    return tuple(v for v in VARIANTS if v != "alt_descriptors" or cfg.alternative_descriptors)
+
+
 def run(version: int, workers: int, seed: int) -> None:
     from gymlab.validate.protocol import check_version
 
     check_version(CONFIG, version)
     folder = OUT / f"v{version}" / "sensitivity"
     folder.mkdir(parents=True, exist_ok=True)
+    applicable = variants()
     todo = [
         (v, k, version, seed + 100 * i + j)
         for i, v in enumerate(VARIANTS)
+        if v in applicable
         for j, k in enumerate(SUBSAMPLES)
         if not (folder / f"{v}__{k}.json").exists()
     ]
@@ -337,7 +351,12 @@ def report(version: int) -> str:
              + " | ".join(f"{ev0[k]['median']:.2f}" for k, _ in keys)
              + f" | {ev0['M3_share_top5']:.0%} |"]  # fmt: skip
     moved: list[str] = []
+    applicable = variants()
     for v in VARIANTS:
+        if v not in applicable:
+            lines.append(f"| {v} | not part of this version | "
+                         + " | ".join("—" for _ in keys) + " | — |")  # fmt: skip
+            continue
         recs = [json.loads(p.read_text(encoding="utf-8"))
                 for p in sorted((folder / "sensitivity").glob(f"{v}__*.json"))]  # fmt: skip
         if not recs:

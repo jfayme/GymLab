@@ -13,10 +13,11 @@ from gymlab.worlds.design import candidate_pool
 from gymlab.worlds.sampler import make_world, sample_prior_params, shields_encoder
 from gymlab.worlds.truth import true_yield
 
-pytestmark = pytest.mark.skipif(not lookup.PHOSPHINES.exists(), reason="kraken table not built")
-
 ROOT = Path(__file__).resolve().parents[1]
 CFG = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml")
+# the table of the configuration's catalogue version (v1 for model version 3, D-077)
+KRAKEN = pytest.mark.skipif(not lookup.phosphine_path(CFG.catalogue).exists(),
+                            reason="kraken table not built")  # fmt: skip
 
 
 def setup() -> tuple:  # type: ignore[type-arg]
@@ -26,17 +27,40 @@ def setup() -> tuple:  # type: ignore[type-arg]
     return enc, catalogue(CFG)
 
 
+@KRAKEN
 def test_the_catalogue_places_every_kraken_phosphine() -> None:
     _, cat = setup()
-    assert cat.factor == "ligand" and cat.descriptors == ("vbur_min", "vmin")
+    assert cat.factor == "ligand" and cat.descriptors == tuple(CFG.factors["ligand"].descriptors)
+    assert len(cat.descriptors) == 20  # version 3: the representatives (catalogue v1, D-075)
     assert len(cat.z) == 1558 and len(cat.original) == 12
-    assert all(cat.inside[e] for e in cat.original.values())  # the hull holds its own vertices
-    assert 0.3 < cat.inside.mean() < 0.7  # about half of kraken (D-069)
+    assert all(cat.inside[e] for e in cat.original.values())  # the region holds its own ligands
+    # 20 descriptors, 12 ligands: inside every descriptor's range (D-077), 133 of 1558 on v1
+    ref = cat.z.loc[list(cat.original.values())]
+    box = ((cat.z >= ref.min()) & (cat.z <= ref.max())).all(axis=1)
+    assert cat.inside.equals(box) and 0.05 < cat.inside.mean() < 0.2
     assert cat.name_of(cat.original["BrettPhos"]) == "BrettPhos"
     other = next(e for e in cat.z.index if e not in cat.original.values())
     assert cat.name_of(other) == other
 
 
+def test_inside_is_the_hull_when_it_has_volume_and_the_range_otherwise() -> None:
+    """D-077: with more reference ligands than descriptors, the convex hull (version 2's two
+    descriptors); with as many descriptors as ligands or more, the hull is flat, and inside means
+    within the reference range on every descriptor."""
+    from gymlab.worlds.ligands import inside_hull
+
+    tri = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
+    pts = np.array([[0.2, 0.2], [0.9, 0.9], [-0.1, 0.5]])
+    assert inside_hull(pts, tri).tolist() == [True, False, False]  # [0.9, 0.9] is in the box
+    ref = np.random.default_rng(0).normal(size=(4, 6))  # 6 descriptors, 4 ligands
+    mid = (ref.min(axis=0) + ref.max(axis=0)) / 2
+    out = mid.copy()
+    out[5] = ref[:, 5].max() + 0.1
+    assert inside_hull(np.stack([mid, out, ref[2]]), ref).tolist() == [True, False, True]
+    assert inside_hull(np.array([[0.5], [2.0]]), np.array([[0.0], [1.0]])).tolist() == [True, False]
+
+
+@KRAKEN
 def test_swapping_ligands_keeps_the_rest_of_the_world() -> None:
     from gymlab.worlds.ligands import ligand_world
 
@@ -69,6 +93,7 @@ def test_swapping_ligands_keeps_the_rest_of_the_world() -> None:
     assert y.shape == (12 * 4 * 4 * 3 * 3,) and np.all(np.isfinite(y))
 
 
+@KRAKEN
 def test_ligand_sets_are_checked() -> None:
     from gymlab.worlds.ligands import check_entries
 

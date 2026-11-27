@@ -10,9 +10,12 @@ import pytest
 
 pytest.importorskip("flask")
 
-from gymlab.descriptors.lookup import PHOSPHINES
-from gymlab.episode.runner import MIN_SEED
+from gymlab.descriptors.lookup import phosphine_path
+from gymlab.episode.runner import MIN_SEED, config_and_pool
 from gymlab.web.app import create_app
+
+# the kraken-derived table of the site configuration's catalogue version (v1 since D-077)
+CATALOGUE = config_and_pool("shields_direct_arylation")[0].catalogue
 
 DESIGN = {
     "ligand": "BrettPhos",
@@ -143,10 +146,10 @@ def test_what_if_edits_rebuild_the_world_with_the_real_engine(
     assert fast["edits"] == {"k_cat": 4.0}
     assert fast["pool"]["best"]["yield"] > base["pool"]["best"]["yield"]
     gated = client.get(
-        "/api/v1/worlds/1/landscape?gate=on&gate_desc=ligand.vbur_min&gate_theta=0"
+        "/api/v1/worlds/1/landscape?gate=on&gate_desc=ligand.vbur_vbur_min&gate_theta=0"
         "&gate_width=0.2&gate_sign=1"
     ).get_json()
-    assert gated["model"]["gate"]["descriptor"] == "ligand.vbur_min"
+    assert gated["model"]["gate"]["descriptor"] == "ligand.vbur_vbur_min"
     assert gated["pool"]["inactive_share"] > base["pool"]["inactive_share"]
     short = client.get("/api/v1/worlds/1/landscape?time_h=2&sparsity=0.5").get_json()
     assert short["model"]["time_h"] == 2.0 and short["dials"] == {"sparsity": 0.5}
@@ -277,7 +280,8 @@ def test_episode_seeds_never_collide_with_showcase_worlds(tmp_path: Path) -> Non
     assert all(store.create("shields_direct_arylation").seed >= MIN_SEED for _ in range(20))
 
 
-KRAKEN = pytest.mark.skipif(not PHOSPHINES.exists(), reason="kraken table not built")
+KRAKEN = pytest.mark.skipif(not phosphine_path(CATALOGUE).exists(),
+                            reason="kraken table not built")  # fmt: skip
 
 
 @KRAKEN
@@ -291,7 +295,14 @@ def test_kraken_ligands_in_the_explorer(client: Any, monkeypatch: pytest.MonkeyP
     monkeypatch.delenv(runner.SYNTHETIC_ENV, raising=False)  # the real catalogue
     cat = client.get("/api/v1/ligands").get_json()
     assert len(cat["entry"]) == 1558 and len(cat["original"]) == 12
-    assert cat["descriptors"] == ["vbur_min", "vmin"] and 0 < cat["n_inside"] < 1558
+    cfg, _ = runner.config_and_pool("shields_direct_arylation")
+    assert cat["descriptors"] == list(cfg.factors["ligand"].descriptors or [])  # 20 (D-075)
+    assert 12 <= cat["n_inside"] < 1558  # within every descriptor's range (D-077)
+    m = cat["map"]  # 20 descriptors: principal components, and no outline (D-077)
+    assert m["region"] == "range" and m["labels"][0].startswith("PC1")
+    assert len(m["xy"]) == 2 and all(len(a) == 1558 for a in m["xy"])
+    out = cat["n_outside_descriptors"]
+    assert all((n == 0) == inside for n, inside in zip(out, cat["inside"], strict=True))
     orig = [o["entry"] for o in cat["original"]]
     base = client.get("/api/v1/worlds/5/landscape").get_json()
     same = client.get(f"/api/v1/worlds/5/landscape?ligands={','.join(orig)}").get_json()
@@ -330,7 +341,8 @@ def test_installing_the_table_switches_new_worlds_but_not_running_episodes(
     from gymlab.episode import runner
     from gymlab.worlds.truth import truth
 
-    real_bytes = lookup.PHOSPHINES.read_bytes()
+    real_bytes = lookup.phosphine_path(CATALOGUE).read_bytes()  # the site's version (D-077)
+    v0_bytes = lookup.phosphine_path("v0").read_bytes() if CATALOGUE != "v0" else None
     monkeypatch.setattr(lookup, "PHOSPHINES", tmp_path / "vol" / "descriptors" / "phosphines.csv")
     monkeypatch.setenv(runner.SYNTHETIC_ENV, "auto")
     monkeypatch.delenv("GYMLAB_ADMIN_TOKEN", raising=False)
@@ -349,6 +361,10 @@ def test_installing_the_table_switches_new_worlds_but_not_running_episodes(
         == 403
     )
     assert c.post("/admin/phosphines", data=real_bytes + b"\n", headers=ok).status_code == 400
+    if v0_bytes is not None:  # another version's pinned table installs beside it, and is not used
+        r0 = c.post("/admin/phosphines", data=v0_bytes, headers=ok)
+        assert r0.status_code == 201 and r0.get_json()["catalogue"] == "v0"
+        assert r0.get_json()["descriptors"] == runner.SYNTHETIC
     eid = c.post("/api/v1/episodes", json={}).get_json()["episode_id"]
     store = runner.Store(tmp_path / "site" / "episodes.db")
     old = store.load(eid)
@@ -357,7 +373,8 @@ def test_installing_the_table_switches_new_worlds_but_not_running_episodes(
     before = truth(runner.world_of(old), designs)
     r = c.post("/admin/phosphines", data=real_bytes, headers=ok)  # 0.3 MB: above the 64 KB default
     assert r.status_code == 201 and r.get_json()["descriptors"] == runner.REAL
-    assert lookup.PHOSPHINES.read_bytes() == real_bytes
+    assert r.get_json()["catalogue"] == CATALOGUE
+    assert lookup.phosphine_path(CATALOGUE).read_bytes() == real_bytes
     runner._world.cache_clear()
     assert store.load(eid).descriptors == runner.SYNTHETIC
     assert np.array_equal(truth(runner.world_of(store.load(eid)), designs), before)

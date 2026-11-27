@@ -89,7 +89,7 @@ def test_measurement_statuses() -> None:
 
 def test_card_holds_no_truth() -> None:
     card = json.loads(_world(1).card.to_json())
-    # descriptor values are chemistry, not parameters (D-073); their names (kt_beta) are checked
+    # descriptor values are chemistry, not parameters (D-073); their names (hba) are checked
     # against the configuration, and everything else must name no parameter
     desc = card.pop("descriptors")
     allowed = {d for f in CFG.factors.values() for d in (f.descriptors or [])}
@@ -111,10 +111,10 @@ def test_encoder_rejects_levels_outside_the_card() -> None:
 
 @pytest.mark.data
 def test_real_shields_encoder() -> None:
-    from gymlab.descriptors.lookup import PHOSPHINES
+    from gymlab.descriptors.lookup import phosphine_path
     from gymlab.worlds.sampler import prior_world
 
-    if not PHOSPHINES.exists():
+    if not phosphine_path(CFG.catalogue).exists():  # v1 for model version 3 (D-077)
         pytest.skip("phosphine table not built")
     w = prior_world(CFG, seed=2)
     y = truth(w, POOL)

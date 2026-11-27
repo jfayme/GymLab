@@ -6,6 +6,7 @@ All tests use synthetic outcomes; none reads the real yields.
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -189,6 +190,30 @@ def test_lod_variants_change_the_configuration_too() -> None:
 def test_a_validation_version_must_match_the_model_version() -> None:
     from gymlab.validate.protocol import check_version
 
-    check_version("shields_direct_arylation", 2)
-    with pytest.raises(SystemExit, match="model version 2"):
-        check_version("shields_direct_arylation", 1)
+    check_version("shields_direct_arylation", 3)  # version 3 (D-075)
+    for old in (1, 2):
+        with pytest.raises(SystemExit, match="model version 3"):
+            check_version("shields_direct_arylation", old)
+
+
+def test_version_3_skips_the_alternative_descriptor_variant(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """PI, D-078: version 3 lists no alternative descriptor set, so P1.8 does not run that
+    variant; the other variants keep their index in VARIANTS, so their seeds do not move."""
+    import gymlab.validate.sensitivity as s
+
+    assert "alt_descriptors" in s.VARIANTS and "alt_descriptors" not in s.variants()
+    assert len(s.variants()) == len(s.VARIANTS) - 1
+    seen: list[tuple[str, int]] = []
+
+    def fake_tasks(worker: Any, todo: list[Any], workers: int) -> list[Any]:
+        seen.extend((t[0], t[3]) for t in todo)
+        return []
+
+    monkeypatch.setattr(s, "OUT", tmp_path)
+    monkeypatch.setattr(s, "run_tasks", fake_tasks)
+    s.run(3, 1, 1000)
+    assert {v for v, _ in seen} == set(s.variants())
+    i = s.VARIANTS.index("template_T2")
+    assert ("template_T2", 1000 + 100 * i) in seen  # its seed as when every variant ran

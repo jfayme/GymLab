@@ -188,11 +188,16 @@ def _version3_draws(config: ChemistryConfig, encoder: DesignEncoder, pr: PriorSp
         lam_t = np.sqrt(c2 * lam**2 / (c2 + tau**2 * lam**2))
         slopes = tau * lam_t[None, :] * r.normal(size=(len(processes), q))
         keep = beta[:, cols] != 0.0  # slopes the configuration fixes at zero stay zero
-        beta[:, cols] = np.where(keep, slopes, 0.0)
+        # a slope the configuration signs keeps its signed draw, as in the model, where the
+        # sign's HalfNormal replaces the horseshoe on that entry (calibrate/model.py, _beta)
+        signed = np.array([[_sign_of(config, p, refs[c]) is not None for c in cols]
+                           for p in processes], dtype=bool).reshape(len(processes), q)  # fmt: skip
+        beta[:, cols] = np.where(keep, np.where(signed, beta[:, cols], slopes), 0.0)
         side_sd = raw["beta"].get("side_delta_sd")
         if side_sd is not None and "side" in processes and "cat" in processes:
             si, ci = processes.index("side"), processes.index("cat")
-            beta[si, cols] = beta[ci, cols] + r.normal(0.0, float(side_sd), size=q)
+            side = beta[ci, cols] + r.normal(0.0, float(side_sd), size=q)
+            beta[si, cols] = np.where(keep[si], side, 0.0)  # the mask applies last, as in the model
     gp = raw["random_effects"].get("gp")
     if gp and str(gp["factor"]) in level_effects:
         r = np.random.default_rng(np.random.SeedSequence([seed, 0x47]))

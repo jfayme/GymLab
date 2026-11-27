@@ -44,14 +44,15 @@ def test_records_have_both_arms_and_the_planted_gate(monkeypatch: Any, tmp_path:
     b = sr.run_world(0, "null", "shields_direct_arylation", 5, False)
     assert a["planted"] == b["planted"]  # the same world and gate in both arms
     assert a["planted"]["width"] < sr.CLEAR_WIDTH and a["planted"]["visible"] >= sr.CLEAR_VISIBLE
-    assert not a["kept_planted"] and a["version"] == 2
+    v = int(CFG.version)  # the configuration's model version (3 since D-077)
+    assert not a["kept_planted"] and a["version"] == v == 3
     monkeypatch.setattr(sr, "OUT", tmp_path)
-    (tmp_path / "shields_direct_arylation_v2.jsonl").write_text(
+    (tmp_path / f"shields_direct_arylation_v{v}.jsonl").write_text(
         json.dumps(a) + "\n" + json.dumps(b) + "\n", encoding="utf-8"
     )
     monkeypatch.setattr(sr, "ROOT", tmp_path)
     (tmp_path / "reports").mkdir()
-    text = sr.report("shields_direct_arylation", 2)
+    text = sr.report("shields_direct_arylation", v)
     assert "The elpd rule kept it" in text and "0%" in text
 
 

@@ -43,19 +43,32 @@ def test_configuration_validates(path: Path) -> None:
 
 def test_on_and_off_stay_strings() -> None:
     config = load_config(SHIELDS)
-    assert config.operators["threshold"].mode == "infer"  # model version 2 (D-052)
+    assert config.operators["threshold"].mode == "infer"  # model versions 2 and 3 (D-052, D-075)
     assert config.operators["threshold"].on == "auto"
     assert config.literature_gate is not None and config.literature_gate.mode == "on"
-    assert config.literature_gate.on == "ligand.vbur_min"
+    assert config.literature_gate.on == "ligand.vbur_vbur_min"  # kraken's, catalogue v1 (D-076)
     assert config.modules.activation.mode == "off"
 
 
-def test_shields_version_2_keeps_its_literature_knowledge_unused() -> None:
+def test_shields_version_3_keeps_its_literature_knowledge_unused() -> None:
     config = load_config(SHIELDS)
-    assert config.version == 2 and config.signs == {} and len(config.literature_signs) == 4
+    assert config.version == 3 and config.catalogue == "v1"
+    assert config.signs == {} and len(config.literature_signs) == 4
     lit = config.with_literature()
-    assert lit.operators["threshold"].on == "ligand.vbur_min" and len(lit.signs) == 4
+    assert lit.operators["threshold"].on == "ligand.vbur_vbur_min" and len(lit.signs) == 4
     assert config.factors["ligand"].catalyst and not config.factors["base"].catalyst
+
+
+def test_more_than_three_descriptors_only_as_horseshoe_candidates(shields_raw: dict) -> None:
+    """D-075, change 6: the ligand's 20 representatives are candidates under the horseshoe; they
+    count neither against three per component nor against six in total."""
+    config = _validate(shields_raw)
+    assert config.factors["ligand"].selection == "horseshoe"
+    assert len(config.factors["ligand"].descriptors or []) == 20
+    assert config.factors["solvent"].descriptors == ["dielectric", "hba"]
+    shields_raw["factors"]["ligand"]["selection"] = "none"
+    with pytest.raises(ValidationError, match="at most three"):
+        _validate(shields_raw)
 
 
 def test_only_components_can_be_part_of_the_catalyst(shields_raw: dict) -> None:
@@ -105,11 +118,15 @@ def test_unknown_keys_rejected(shields_raw: dict[str, Any], mutate: Any) -> None
             "unknown factor",
         ),
         (
-            lambda r: r["signs"].update({"cat:ligand.vbur_min": {"sign": "+", "reason": "short"}}),
+            lambda r: r["signs"].update(
+                {"cat:ligand.vbur_vbur_min": {"sign": "+", "reason": "short"}}
+            ),
             "at least 10",
         ),
         (
-            lambda r: r["signs"].update({"fly:ligand.vbur_min": {"sign": "+", "reason": "x" * 20}}),
+            lambda r: r["signs"].update(
+                {"fly:ligand.vbur_vbur_min": {"sign": "+", "reason": "x" * 20}}
+            ),
             "signs key",
         ),
         (lambda r: r["card"].update(objective="maximise_selectivity"), "not among the observables"),
@@ -117,8 +134,8 @@ def test_unknown_keys_rejected(shields_raw: dict[str, Any], mutate: Any) -> None
         (lambda r: r["card"].update(batch_size=100), "exceeds budget"),
         (lambda r: r["fixed"].update(time_h={"value": 12.0, "unit": "h"}), "needs a source"),
         (
-            lambda r: r["factors"]["ligand"].update(descriptors=["a", "b", "c", "d"]),
-            "at most three",
+            lambda r: r["factors"]["solvent"].update(descriptors=["a", "b", "c", "d"]),
+            "at most three",  # the solvent has no horseshoe (D-075)
         ),
         (lambda r: r["factors"]["concentration"].update(levels=3), "numeric levels"),
         (lambda r: r["factors"]["ligand"].update(levels=[1, 2, 3]), "names, not numbers"),
@@ -133,7 +150,9 @@ def test_bad_references_rejected(shields_raw: dict[str, Any], mutate: Any, messa
 
 
 def test_at_most_six_descriptors_in_total(shields_raw: dict[str, Any]) -> None:
-    shields_raw["factors"]["ligand"]["descriptors"] = ["vbur_min", "homo", "cone_angle"]
+    # three fixed ligand descriptors, outside the horseshoe, plus two each for base and solvent
+    shields_raw["factors"]["ligand"]["descriptors"] = ["vbur_vbur_min", "homo", "cone_angle"]
+    shields_raw["factors"]["ligand"]["selection"] = "none"
     with pytest.raises(ValidationError, match="six descriptors"):
         _validate(shields_raw)
 
