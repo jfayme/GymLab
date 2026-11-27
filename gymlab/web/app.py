@@ -6,8 +6,8 @@ the agent API.
 
 Nothing here fits a model; it serves files from the repository, evaluates worlds drawn from the
 priors, and runs episodes. Truth is read only by the evaluator (scores at the end of an episode)
-and the viewer (showcase worlds, which episodes never use). Episode worlds have random seeds
-kept server-side.
+and the viewer (explorer worlds, seeds below runner.MIN_SEED, which episodes never use).
+Episode worlds have random seeds kept server-side.
 """
 
 from __future__ import annotations
@@ -27,7 +27,15 @@ from gymlab.episode import runner
 from gymlab.web import content
 
 ROOT = Path(__file__).resolve().parents[2]
-SHOWCASE = {1: "Prior world 1", 2: "Prior world 2", 3: "Prior world 3"}
+MAX_CACHED = 4000  # explorer results kept on disk; the oldest are removed beyond this
+
+
+def explorer_seed(seed: int) -> bool:
+    """Any seed below the episodes' range opens a world in the explorer (D-069): a world anyone
+    can view is never one an agent is scored on."""
+    return 1 <= seed < runner.MIN_SEED
+
+
 # (count, seconds); "viewer" counts only worlds not yet computed (each takes about a second)
 LIMITS = {"episode": (30, 3600), "round": (900, 3600), "viewer": (150, 3600)}
 
@@ -63,6 +71,31 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     def client() -> str:
         return request.remote_addr or "unknown"
+
+    def cached(path: Path, build: Any) -> Response | tuple[Response, int]:
+        """Serve ``path``, building it first (rate-limited) if nobody has computed it yet."""
+        import json
+
+        if not path.exists():
+            if not limiter.allow("viewer", client()):
+                return jsonify(error="too many new worlds from this address; try later"), 429
+            data = build()
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+            tmp.write_text(json.dumps(data, separators=(",", ":"), default=float),
+                           encoding="utf-8")  # fmt: skip
+            try:
+                tmp.replace(path)
+            except OSError:  # Windows: another request wrote and is serving it; theirs wins
+                tmp.unlink(missing_ok=True)
+                if not path.exists():
+                    raise
+            files = sorted(path.parent.glob("*.json"), key=lambda f: f.stat().st_mtime)
+            for old in files[: max(0, len(files) - MAX_CACHED)]:
+                old.unlink(missing_ok=True)
+        resp = Response(path.read_bytes(), mimetype="application/json")
+        resp.headers["Cache-Control"] = "public, max-age=3600"
+        return resp
 
     @app.after_request
     def headers(resp: Response) -> Response:
@@ -158,19 +191,20 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         from gymlab.worlds.dials import KNOWN
 
         seed = request.args.get("world", default=1, type=int)
-        initial = seed if seed in SHOWCASE else 1
-        return render_template("worlds.html", showcase=SHOWCASE, initial=initial, live_dials=KNOWN)
+        initial = seed if explorer_seed(seed) else 1
+        return render_template("worlds.html", initial=initial, live_dials=KNOWN,
+                               max_seed=runner.MIN_SEED - 1)  # fmt: skip
 
     @app.get("/worlds/<int:seed>")
     def world_view(seed: int) -> Response:
         """The old one-page-per-world viewer now opens the explorer on that world."""
-        if seed not in SHOWCASE:
+        if not explorer_seed(seed):
             abort(404)
         return redirect(url_for("worlds", world=seed))
 
     @app.get("/api/v1/worlds/<int:seed>/landscape")
     def world_landscape(seed: int) -> Response | tuple[Response, int]:
-        """A showcase world's true yield on a fine grid, for the explorer (viz.landscape), with
+        """An explorer world's true yield on a fine grid, for the explorer (viz.landscape), with
         optional dials and what-if edits of its parameters (D-066), computed by the real engine
         when the visitor presses Compute. Dial values are rounded to 0.05; every result is
         cached, so a setting already computed by anyone costs nothing."""
@@ -181,7 +215,7 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         from gymlab.worlds.dials import KNOWN
         from gymlab.worlds.sampler import make_world, sample_prior_params, shields_encoder
 
-        if seed not in SHOWCASE:
+        if not explorer_seed(seed):
             abort(404)
         args = dict(request.args)
         dial_args = {k: v for k, v in args.items() if k in KNOWN}
@@ -201,26 +235,40 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             key = json.dumps(edits, sort_keys=True).encode()
             tag += "_e" + hashlib.sha256(key).hexdigest()[:16]
         path = viewer_cache / f"landscape_{seed}{mode}{tag}.json"
-        if not path.exists():
-            if not limiter.allow("viewer", client()):
-                return jsonify(error="too many new worlds from this address; try later"), 429
+
+        def build() -> dict[str, Any]:
             params = apply_edits(sample_prior_params(cfg, enc, seed), edits)
             world = make_world(cfg, params, enc, draw_index=-1, seed=seed, dials=dials)
-            data = landscape(world)
+            data: dict[str, Any] = landscape(world)
             data.update(seed=seed, dials=dials, edits=edits,
                         synthetic_descriptors=runner.synthetic_descriptors())  # fmt: skip
-            path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
-            tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-            try:
-                tmp.replace(path)
-            except OSError:  # Windows: another request wrote and is serving it; theirs wins
-                tmp.unlink(missing_ok=True)
-                if not path.exists():
-                    raise
-        resp = Response(path.read_bytes(), mimetype="application/json")
-        resp.headers["Cache-Control"] = "public, max-age=3600"
-        return resp
+            return data
+
+        return cached(path, build)
+
+    @app.get("/api/v1/worlds/<int:seed>/core")
+    def world_core(seed: int) -> Response | tuple[Response, int]:
+        """The core world's credentials (viz.core, D-069): the dial-0 world of this seed against
+        the real Shields grid, on the statistics M9 and M10 use."""
+        from gymlab.viz.core import core_metrics, real_grid
+        from gymlab.worlds.sampler import make_world, sample_prior_params, shields_encoder
+
+        if not explorer_seed(seed):
+            abort(404)
+        cfg, designs = runner.config_and_pool("shields_direct_arylation")
+        enc = runner.site_encoder(cfg) or shields_encoder(cfg)
+        mode = "_synthetic" if runner.synthetic_descriptors() else ""
+
+        def build() -> dict[str, Any]:
+            world = make_world(cfg, sample_prior_params(cfg, enc, seed), enc, draw_index=-1,
+                               seed=seed)  # fmt: skip
+            comps = [f for f, x in cfg.factors.items() if x.role == "component"]
+            conds = [f for f, x in cfg.factors.items() if x.role != "component"]
+            return {"seed": seed, "source": "prior", "world": core_metrics(world, designs, comps,
+                    conds), "real": real_grid(),
+                    "synthetic_descriptors": runner.synthetic_descriptors()}  # fmt: skip
+
+        return cached(viewer_cache / f"core_{seed}{mode}.json", build)
 
     @app.get("/vendor/three.min.js")
     def three_js() -> Response:

@@ -182,6 +182,29 @@ def run(version: int, workers: int, seed: int) -> None:
         print(f"{rec['variant']} {rec['key']}: accepted={rec['accepted']}", flush=True)
 
 
+def worst_parameters(idata: Any, n: int = 12) -> dict[str, dict[str, Any]]:
+    """The parameters with the largest R̂ and each chain's mean of them: which chains disagree,
+    and about what (D-069). Per-design quantities (one value per row) are left out."""
+    import arviz as az
+
+    names = [v for v in idata.posterior.data_vars if idata.posterior[v][0, 0].size <= 200]
+    diag = az.summary(idata, var_names=names, kind="diagnostics")
+    worst = diag.sort_values("r_hat", ascending=False).head(n)
+    chains = idata.posterior.sizes["chain"]
+    means = [az.summary(idata.sel(chain=[c]), var_names=names, kind="stats")["mean"]
+             for c in range(chains)]  # fmt: skip
+    out: dict[str, dict[str, Any]] = {}
+    stats = idata.sample_stats
+    if "lp" in stats:  # do the chains that disagree fit the data equally well?
+        lp = stats["lp"].values
+        out["log_density"] = {"chain_means": [round(float(x), 1) for x in lp.mean(axis=1)],
+                              "chain_sd": [round(float(x), 1) for x in lp.std(axis=1)]}  # fmt: skip
+    return out | {str(k): {"r_hat": float(worst.loc[k, "r_hat"]),
+                     "ess_bulk": float(worst.loc[k, "ess_bulk"]),
+                     "chain_means": [round(float(m.loc[k]), 3) for m in means]}
+            for k in worst.index}  # fmt: skip
+
+
 def reference_fit(version: int, seed: int) -> Path:
     """All 1,728 points, modal structure of version ``version``; saves the posterior."""
     from gymlab.validate.protocol import CONFIG as SHIELDS
@@ -207,7 +230,8 @@ def reference_fit(version: int, seed: int) -> Path:
             "changes": {k: (list(map(list, v)) if k == "matching" else v)
                         for k, v in modal_structure(version).items()},
             "accepted": diag.accepted, "diagnostics": diag.__dict__,
-            "seconds": time.perf_counter() - start, "seed": seed}  # fmt: skip
+            "seconds": time.perf_counter() - start, "seed": seed,
+            "worst_rhat": worst_parameters(idata)}  # fmt: skip
     path = REF_OUT / f"v{version}.json"
     path.write_text(json.dumps(meta, indent=1, default=float), encoding="utf-8")
     return path

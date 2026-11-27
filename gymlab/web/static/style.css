@@ -244,3 +244,20 @@ main.explorer-main { padding: 0; }
   .hud { position: static; width: auto; margin: 12px max(16px, env(safe-area-inset-left, 0px)); }
   .hint { display: none; }
 }
+
+/* explorer: any seed, and the core world's credentials (D-069) */
+.seed-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 0; }
+.seed-row .field { flex: 1 1 100%; grid-template-columns: 104px minmax(0, 1fr); margin: 0; }
+.seed-row input[type="number"] { width: 100%; font: inherit; font-family: var(--mono); font-size: 0.9rem; padding: 5px 8px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--bg-2); color: var(--ink); }
+.seed-row .button { margin: 0; padding: 6px 12px; font-size: 0.85rem; }
+.seg button[disabled] { opacity: 0.45; cursor: not-allowed; }
+.core { border-top: 1px solid var(--line); }
+.core > p { color: #cfd5e4; max-width: 80ch; }
+.core .verdict { margin: 4px 0 14px; }
+.core-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+.core-table th, .core-table td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.core-table thead th { color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; }
+.core-table tbody th { font-weight: 600; color: var(--ink); }
+.core-table td:nth-child(2), .core-table td:nth-child(3) { font-family: var(--mono); white-space: nowrap; color: var(--green); }
+.core-table td:nth-child(3) { color: #cfd5e4; }
+.core-table td.wrap-ok { color: var(--muted); font-size: 0.84rem; min-width: 16ch; }

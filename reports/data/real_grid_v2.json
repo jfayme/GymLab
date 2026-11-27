@@ -1,0 +1,23 @@
+{
+ "inactive_share": 0.5329861111111112,
+ "saturated_share": 0.0028935185185185184,
+ "near_best_share": 0.010416666666666666,
+ "near_best_count": 18,
+ "best_yield": 100.0,
+ "random_median": 65,
+ "fingerprint": {
+  "local_optima": 11,
+  "global_basin_share": 0.06365740740740741,
+  "interaction_share": 0.26365131568706124,
+  "correlation_length": 0.9786893428971003,
+  "fitness_distance_corr": -0.19029874769983388,
+  "cliff_share": 0.22751883239171375
+ },
+ "m9": {
+  "gp_ei_median": 32.5,
+  "random_median": 67.5,
+  "seeds": 50,
+  "edbo_published_gp_ei": 17.5
+ },
+ "source": "Shields et al. grid, 1,728 measured yields; M9 runs of version 2 (50 seeds); EDBO's published GP-EI runs"
+}

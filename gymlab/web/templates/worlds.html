@@ -4,7 +4,7 @@
 {% block content %}
 <section class="explorer" id="explorer"
   data-api="{{ url_for('world_landscape', seed=0) }}" data-initial="{{ initial }}"
-  data-live-dials="{{ live_dials | join(',') }}">
+  data-max-seed="{{ max_seed }}" data-live-dials="{{ live_dials | join(',') }}">
   <div class="viewport" id="viewport" aria-label="3D view of the world's yield landscape">
     <div class="loading" id="loading"><span>Building the world…</span></div>
     <div class="hint">Drag: rotate · Scroll: zoom · Right-drag: pan · Hover: inspect</div>
@@ -13,13 +13,22 @@
 
   <aside class="panel" aria-label="Explorer controls">
     <h1>World explorer</h1>
-    <p class="sub">Three catalysis worlds (palladium direct arylation, the Shields layout: 12 ligands, 4 bases,
-    4 solvents), each a different random draw of the model. The hydrogen-production world arrives with Phase 2.</p>
+    <p class="sub">Catalysis worlds: palladium direct arylation in the Shields layout (12 ligands, 4 bases,
+    4 solvents, 3 concentrations, 3 temperatures). The hydrogen-production world arrives with Phase 2.</p>
 
-    <div class="seg" role="tablist" aria-label="World">
-      {% for seed, name in showcase.items() %}
-      <button type="button" role="tab" data-world="{{ seed }}" aria-selected="{{ 'true' if seed == initial else 'false' }}">Catalysis {{ seed }}</button>
-      {% endfor %}
+    <form class="seed-row" id="seed-form" autocomplete="off">
+      <label class="field">World seed
+        <input type="number" id="seed" min="1" max="{{ max_seed }}" step="1" value="{{ initial }}" inputmode="numeric">
+      </label>
+      <button type="submit" class="button ghost">Open</button>
+      <button type="button" class="button ghost" id="seed-random">Random world</button>
+    </form>
+    <p class="small" style="margin:4px 0 8px">Each seed from 1 to {{ "{:,}".format(max_seed) }} is a different <b>core world</b>:
+    one draw of the model, before any dial. Episodes use other seeds, so no world here is ever scored.</p>
+    <div class="seg two" role="tablist" aria-label="Model">
+      <button type="button" role="tab" data-source="prior" aria-selected="true">Prior draw</button>
+      <button type="button" role="tab" data-source="fitted" aria-selected="false" disabled
+        title="Worlds drawn from the model fitted to all 1,728 Shields reactions: available once that fit passes its convergence checks">Fitted to Shields (soon)</button>
     </div>
     <div class="seg two" role="tablist" aria-label="View" style="margin-top:8px">
       <button type="button" role="tab" data-view="truth" aria-selected="true">True yield</button>
@@ -85,21 +94,36 @@
   </div>
 </section>
 
+<section class="wrap below core" id="core" aria-live="polite">
+  <h2>Is this core world realistic?</h2>
+  <p>A single world cannot be validated: validation tests how well the fitting procedure predicts real experiments
+  (see <a href="{{ url_for('results') }}">Results</a>). What one world can show is whether it is a plausible screen and how its
+  landscape compares with the real Shields reaction, on the statistics the validation uses (M9 and M10). These are for the
+  core world of this seed, before any dial.</p>
+  <p class="verdict" id="core-verdict"><span class="dot" aria-hidden="true"></span><span>Loading…</span></p>
+  <div class="table-scroll"><table class="core-table">
+    <thead><tr><th>Statistic</th><th>This world</th><th>Real Shields grid</th><th>What it tells you</th></tr></thead>
+    <tbody id="core-rows"></tbody>
+  </table></div>
+  <p class="small" id="core-note"></p>
+</section>
+
 <section class="wrap below">
   <h2>What you are looking at</h2>
   <ul>
     <li><b>One hidden world.</b> Each world is one draw of the catalysis model: one set of rate constants for the
-    catalytic cycle, the side reaction and catalyst decomposition. The three showcase worlds are never used for playing.</li>
+    catalytic cycle, the side reaction and catalyst decomposition. Explorer worlds are never used for playing or scoring.</li>
     <li><b>Smooth axes and stepped axes.</b> Concentration and temperature can take any value, so they are drawn as smooth
     surfaces. Ligands, bases and solvents are separate chemicals, so each gets its own strip, with nothing drawn between them.</li>
     <li><b>White dots</b> mark the real experiment grid: the conditions an agent can actually run.</li>
     <li><b>Dials</b> change the world itself: sparsity, roughness, noise, alignment and a hidden phenomenon. Set them and press
     Compute. Noise changes what an agent measures, not the true landscape, so switch the view to <i>One measured round</i> to see it.</li>
-    <li><b>Three catalysis worlds.</b> Each tab is an independent random draw of the catalysis model, a different hypothetical
-    palladium reaction with the same experiment layout as the Shields data. The world calibrated on the real data stays hidden.</li>
+    <li><b>Seeds.</b> A seed picks one draw of the catalysis model: a different hypothetical palladium reaction with the
+    same experiment layout as the Shields data. The same seed always gives the same world, and the address bar holds the seed,
+    dials and edits, so a link reopens exactly what you see.</li>
     <li id="synthetic-note" hidden><b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries
-    seeded synthetic descriptor values: the catalogue's phosphine descriptors come from kraken, whose terms of reuse are not yet
-    confirmed. The kinetic model and its priors are the real ones.</li>
+    seeded synthetic descriptor values: the real phosphine descriptors (from the kraken database) are not yet installed on
+    this site. The kinetic model and its priors are the real ones.</li>
   </ul>
 </section>
 <script src="{{ url_for('three_js') }}"></script>

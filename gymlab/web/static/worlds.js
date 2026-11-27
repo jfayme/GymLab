@@ -1,4 +1,4 @@
-/* GymLab world explorer (D-065). One showcase world's true yield, fetched once per world and dial
+/* GymLab world explorer (D-065, D-069). One explorer world's true yield, fetched once per world and dial
    setting (viz/landscape.py) and sliced here, so axes, held factors and hover respond instantly.
    Continuous factors are drawn as smooth surfaces; component levels (ligands, bases, solvents) as
    separate strips or blocks, with nothing drawn between two chemicals. */
@@ -112,6 +112,7 @@
         }
       }
       syncURL(); // shareable: the address holds the world, dials, edits and view
+      loadCore();
       rebuild();
       summary();
       pending();
@@ -333,16 +334,78 @@
       ob.appendChild(lab);
     });
   }
-  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
-    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-    S.seed = +b.dataset.world;
+  const MAX_SEED = +root.dataset.maxSeed || 999999;
+  function openSeed(seed) {
+    seed = Math.round(+seed);
+    if (!(seed >= 1 && seed <= MAX_SEED)) { $("seed").setCustomValidity(`A seed from 1 to ${MAX_SEED}`); $("seed").reportValidity(); return; }
+    $("seed").setCustomValidity("");
+    $("seed").value = seed;
+    if (seed === S.seed && S.d) return;
+    S.seed = seed;
     S.base = null; // each world has its own parameters: sliders restart from the new world's values
     S.edits = {};
     S.dials = {};
     S.touched.clear();
     setDialsUI({});
     load();
-  }));
+  }
+  $("seed-form").addEventListener("submit", (e) => { e.preventDefault(); openSeed($("seed").value); });
+  $("seed-random").addEventListener("click", () => openSeed(1 + Math.floor(Math.random() * MAX_SEED)));
+
+  // ---- the core world's credentials (viz/core.py): this seed at dial 0 against the real grid ------
+  const coreCache = new Map();
+  const pct = (x) => (x == null ? "—" : x > 0 && x < 0.1 ? `${(100 * x).toFixed(1)}%` : `${Math.round(100 * x)}%`);
+  const num = (x, d = 2) => (x == null || Number.isNaN(+x) ? "—" : (+x).toFixed(d));
+  async function loadCore() {
+    const seed = S.seed;
+    let body = coreCache.get(seed);
+    if (!body) {
+      $("core-verdict").lastElementChild.textContent = "Measuring this core world…";
+      try {
+        const r = await fetch(`${API}/${seed}/core`);
+        body = await r.json();
+        if (!r.ok) throw new Error(body.error || r.statusText);
+        coreCache.set(seed, body);
+      } catch (e) {
+        $("core-verdict").lastElementChild.textContent = `Could not measure this world: ${String(e.message || e)}`;
+        return;
+      }
+    }
+    if (seed !== S.seed) return; // the visitor moved on
+    const w = body.world, real = body.real || {}, fw = w.fingerprint, fr = real.fingerprint || {};
+    const rnd = (x) => (x == null ? "more than 300" : String(x));
+    const rows = [
+      ["Plausible screen", w.dead ? "no: dead" : w.saturated ? "no: saturated" : "yes", "yes",
+        "Every world must not be dead (95% or more of reactions below 10%) or saturated (half or more above 99%)."],
+      ["Best yield", `${num(w.best_yield, 0)}%`, real.best_yield != null ? `${num(real.best_yield, 0)}%` : "—", "The highest true yield anywhere in the grid."],
+      ["Reactions below 10% yield", pct(w.inactive_share), pct(real.inactive_share), "How much of the grid is dead. Real screens range from a few percent to most of the grid."],
+      ["Reactions near the best (≥ 90% of it)", `${pct(w.near_best_share)} (${w.near_best_count})`,
+        real.near_best_share != null ? `${pct(real.near_best_share)} (${real.near_best_count})` : "—",
+        "The size of the target. The larger it is, the easier the world: this is what made version 2's worlds too easy (M9)."],
+      ["Random search to land near the best", rnd(w.random_median), real.random_median != null ? rnd(real.random_median) : "—",
+        "Experiments by which blind guessing has an even chance of a near-best reaction (exact, from the share above)."],
+      ["Local optima (one measured round)", num(fw.local_optima, 0), num(fr.local_optima, 0), "Conditions better than all their one-change neighbours: places a search can get stuck."],
+      ["Global basin share", num(fw.global_basin_share), num(fr.global_basin_share), "Share of the grid from which always stepping uphill reaches the best."],
+      ["Interaction share", num(fw.interaction_share), num(fr.interaction_share), "How much of the yield depends on combinations (this ligand with that base) rather than each factor alone."],
+      ["Correlation length", num(fw.correlation_length), num(fr.correlation_length), "How many steps apart two reactions can be and still have similar yields."],
+      ["Cliff share", num(fw.cliff_share), num(fr.cliff_share), "Share of one-change neighbours whose yields differ by 30 points or more."],
+      ["Mechanistic share", num(w.mechanistic_share), "—", "How much of the world the kinetic model explains without per-chemical corrections (plan floor 0.5)."],
+    ];
+    $("core-rows").replaceChildren(...rows.map((r) => {
+      const tr = document.createElement("tr");
+      r.forEach((c, i) => { const td = document.createElement(i ? "td" : "th"); td.textContent = c; if (i === 3) td.className = "wrap-ok"; tr.appendChild(td); });
+      return tr;
+    }));
+    let verdict = "Comparable with the real reaction in the size of its target.", ok = true;
+    if (w.dead || w.saturated) { verdict = "Not a plausible screen: at most 10% of prior worlds may look like this."; ok = false; }
+    else if (real.near_best_share && w.near_best_share > 3 * real.near_best_share) { verdict = `Easier than the real reaction: ${(w.near_best_share / real.near_best_share).toFixed(0)} times as many reactions near the best.`; ok = false; }
+    else if (real.near_best_share && w.near_best_share < real.near_best_share / 3) verdict = "Harder than the real reaction: a smaller target than the real grid's.";
+    $("core-verdict").className = `verdict ${ok ? "ok" : ""}`;
+    $("core-verdict").lastElementChild.textContent = verdict;
+    const m9 = real.m9 || {};
+    $("core-note").textContent = `Real grid: ${real.source || "not exported"}. On the real grid GP-EI needs ${m9.gp_ei_median ?? "—"} experiments and random search ${m9.random_median ?? "—"} (M9); EDBO's published GP-EI runs needed ${m9.edbo_published_gp_ei ?? "—"}. This world's fingerprint is taken from one measured round, as the real grid was measured once.` + (body.synthetic_descriptors ? " This site uses synthetic descriptor values, so its worlds are not the ones the research code builds." : "");
+  }
+
   DIALS.forEach((k) => $(k).addEventListener("input", () => { $(`v-${k}`).textContent = (+$(k).value).toFixed(2); pending(); }));
   $("show-pool").addEventListener("change", (e) => { S.showPool = e.target.checked; rebuild(); });
 

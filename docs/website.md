@@ -7,7 +7,7 @@ A public site, deployed on Railway from this repository (D-046).
 | `/` | Overview in the style of the project figure: build worlds, play, score; live Phase 1 status |
 | `/reports`, `/decisions`, `/validation-log`, `/guide` | The repository's reports and records, rendered |
 | `/results` | Validation metrics per subsample, learning curve, SBC rank histograms (from `reports/data/`) |
-| `/worlds` | The 3D world explorer: three showcase worlds on one page, any two factors as axes, the rest held fixed, the sparsity dial live (D-065) |
+| `/worlds` | The 3D world explorer: any seed below 1,000,000 opens a core world (episodes use the seeds above), any two factors as axes, the rest held fixed, all five dials and what-if parameters with Compute, and below the landscape the core world against the real Shields grid (D-065, D-066, D-069) |
 | `/play` | Play a hidden world in the browser |
 | `/api` | The agent API (JSON): create an episode, submit rounds with claims, finish and score |
 

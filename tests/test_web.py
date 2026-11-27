@@ -54,7 +54,8 @@ def test_pages_render(client: Any, path: str) -> None:
 def test_health_and_unknown_pages(client: Any) -> None:
     assert client.get("/health").data == b"ok"
     assert client.get("/reports/../CLAUDE").status_code == 404
-    assert client.get("/worlds/12345").status_code == 404
+    assert client.get("/worlds/1000000").status_code == 404  # episodes' seeds: never shown
+    assert client.get("/worlds/12345").status_code == 302  # any explorer seed (D-069)
 
 
 def test_explorer_is_one_page_and_serves_the_true_landscape(
@@ -90,7 +91,39 @@ def test_explorer_is_one_page_and_serves_the_true_landscape(
     assert dialled["dials"] == {"sparsity": 0.5}  # rounded to 0.05, so caches are shared
     assert dialled["pool"]["inactive_share"] > body["pool"]["inactive_share"]
     assert client.get("/api/v1/worlds/1/landscape?colour=0.3").status_code == 400
-    assert client.get("/api/v1/worlds/9/landscape").status_code == 404
+    assert client.get("/api/v1/worlds/1000000/landscape").status_code == 404
+    assert client.get("/api/v1/worlds/0/landscape").status_code == 404
+    runner._world.cache_clear()
+
+
+def test_any_seed_opens_a_core_world_with_its_credentials(
+    client: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """D-069: any seed below the episodes' range is a core world; /core compares it with the
+    real grid's exported statistics, and the cache stays bounded."""
+    from gymlab.episode import runner
+    from gymlab.viz.core import random_median, real_grid
+    from gymlab.web import app as webapp
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    page = client.get("/worlds?world=424242").get_data(as_text=True)
+    assert 'data-initial="424242"' in page and 'id="seed"' in page and "core world" in page
+    body = client.get("/api/v1/worlds/424242/core").get_json()
+    w = body["world"]
+    assert {"near_best_share", "inactive_share", "random_median", "fingerprint", "dead"} <= set(w)
+    assert w["random_median"] == random_median(1728, w["near_best_count"])
+    real = real_grid()
+    assert real is not None and body["real"]["near_best_count"] == real["near_best_count"] == 18
+    assert random_median(1728, 18) == 65  # M9 simulated 67.5 on the real grid
+    assert random_median(10, 0) is None and random_median(10, 10) == 5
+    assert client.get("/api/v1/worlds/1000000/core").status_code == 404
+    monkeypatch.setattr(webapp, "MAX_CACHED", 2)
+    small = create_app(tmp_path / "small")
+    small.config["TESTING"] = True
+    c = small.test_client()
+    for seed in (11, 12, 13):
+        assert c.get(f"/api/v1/worlds/{seed}/landscape").status_code == 200
+    assert len(list((tmp_path / "small" / "viewer_cache").glob("*.json"))) == 2
     runner._world.cache_clear()
 
 
