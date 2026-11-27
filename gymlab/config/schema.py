@@ -72,6 +72,9 @@ class Factor(_Strict):
     # Part of the catalyst complex (metal precursor, ligand, catalyst, photocatalyst): by default
     # the catalyst-lifecycle slopes (activation, deactivation) use only these descriptors (D-051).
     catalyst: bool = False
+    # "horseshoe": the descriptors are candidates under a shrinkage prior that selects among
+    # them (D-075, PI-approved deviation from Section 4.2's three per component)
+    selection: Literal["none", "horseshoe"] = "none"
     quantity: Quantity | None = None  # what an amount or condition is (D-056)
     note: str | None = None
 
@@ -92,8 +95,9 @@ class Factor(_Strict):
                 raise ValueError("a component factor has levels, not a range")
             if len(set(self.descriptors)) != len(self.descriptors):
                 raise ValueError("duplicate descriptors")
-            # Section 4.2, rule 1: at most three descriptors per component class.
-            if len(self.descriptors) > 3:
+            # Section 4.2, rule 1: at most three descriptors per component class, unless they
+            # are candidates under the horseshoe's selection (D-075)
+            if len(self.descriptors) > 3 and self.selection != "horseshoe":
                 raise ValueError("at most three descriptors per component (Section 4.2)")
         else:
             if self.descriptors:
@@ -325,7 +329,9 @@ class ChemistryConfig(_Strict):
             raise ValueError(f"names used for both a factor and a latent state: {sorted(clash)}")
         if self.template in self.compare_templates:
             raise ValueError("compare_templates must not repeat the main template")
-        if len(self.descriptor_refs()) > 6:
+        fixed = [r for r in self.descriptor_refs()
+                 if self.factors[r.split(".")[0]].selection != "horseshoe"]  # fmt: skip
+        if len(fixed) > 6:  # candidates under the horseshoe do not count (D-075)
             raise ValueError("at most six descriptors in total for a base world (Section 4.2)")
 
         for latent_name, latent in self.latent.items():
