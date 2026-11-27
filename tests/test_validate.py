@@ -171,6 +171,19 @@ def test_seeds_follow_the_whole_plan_whatever_the_filter(tmp_path: Path) -> None
     assert len(tasks(subs, tmp_path, 2, 100, "n25", "x")[1]) == 19  # finished work is skipped
 
 
+def test_lod_variants_change_the_configuration_too() -> None:
+    """D-063: since D-056 the configuration's censor_low is the detection limit and the priors
+    must agree; a variant that changed only the priors failed every fit on 27 November."""
+    import gymlab.validate.sensitivity as s
+
+    try:
+        c = s.variant_context("lod_0.5")
+    except FileNotFoundError:
+        pytest.skip("the Shields grid is git-ignored and absent here")
+    assert c["spec"].lod == 0.5 and c["cfg"].measurement.censor_low == 0.5
+    assert s.variant_context("lod_2")["spec"].lod == 2.0
+
+
 def test_a_validation_version_must_match_the_model_version() -> None:
     from gymlab.validate.protocol import check_version
 

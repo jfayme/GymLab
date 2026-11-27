@@ -88,7 +88,13 @@ def variant_context(name: str) -> dict[str, Any]:
         for k in ("sigma_abs_lognormal", "sigma_rel_lognormal"):
             raw["noise"][k]["log_mu"] = float(raw["noise"][k]["log_mu"]) + shift
     if name.startswith("lod_"):
-        raw["noise"]["lod"] = float(name.split("_")[1])
+        # since D-056 the configuration's measurement.censor_low is the detection limit and the
+        # priors' noise.lod must agree with it: change both (the variant failed on 27 Nov, D-063)
+        lod = float(name.split("_")[1])
+        raw["noise"]["lod"] = lod
+        cfg = cfg.model_copy(
+            update={"measurement": cfg.measurement.model_copy(update={"censor_low": lod})}
+        )
     if name == "literature":  # the descriptor note's signs and gate, imposed before any fit
         cfg = cfg.with_literature()  # (version 2 leaves them out, D-052)
     if name == "alt_descriptors":
