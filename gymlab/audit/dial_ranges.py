@@ -5,8 +5,9 @@
 
 For every dial at 0, 0.25, 0.5, 0.75 and 1 (0 is shared), on prior worlds of the catalysis
 chemistry, GP-EI and random search (20 seeds each) look for 90% of the world's true best yield.
-They observe one measured round of the world (noise, failed runs and the detector ceiling
-included); success is judged on the true yield, so lucky noise is not rewarded. Section 9.5
+GP-EI reads each batch in its own round (D-073: round offsets, drift and process noise act
+between batches; before, one round served every design); success is judged on the true
+yield, so lucky noise is not rewarded. Section 9.5
 keeps the range where GP-EI beats random search by a clear margin; its third strategy, the
 correct-structure agent, comes in Phase 4, so this is a preview with two of the three.
 
@@ -41,7 +42,8 @@ def settings() -> list[tuple[str, float]]:
 
 @lru_cache(maxsize=8)  # a worker runs many seeds on the same world: build it once
 def landscape(seed: int, dial: str, value: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(features, one measured round, truth) of a prior world over the candidate pool."""
+    """(features, one measured round, truth) of a prior world over the candidate pool. The
+    measured round is kept for the near-best shares; the searches read round by round."""
     from gymlab.baselines.gp import gp_features
     from gymlab.config import load_config
     from gymlab.worlds.design import candidate_pool
@@ -63,12 +65,35 @@ def landscape(seed: int, dial: str, value: float) -> tuple[np.ndarray, np.ndarra
     return x, seen, truth(w, pool)
 
 
+@lru_cache(maxsize=8)
+def built(seed: int, dial: str, value: float) -> tuple[Any, Any]:
+    """The world and its candidate pool (for reading batches round by round)."""
+    from gymlab.config import load_config
+    from gymlab.worlds.design import candidate_pool
+    from gymlab.worlds.sampler import default_encoder, make_world, sample_prior_params
+
+    cfg = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yaml")
+    enc = default_encoder(cfg)
+    dials = {dial: value} if value else {}
+    w = make_world(cfg, sample_prior_params(cfg, enc, seed), enc, draw_index=-1, seed=seed,
+                   dials=dials)  # fmt: skip
+    return w, candidate_pool(cfg)
+
+
 def run_one(task: tuple[int, str, float, int]) -> dict[str, Any]:
     from gymlab.baselines.gpei import gp_ei, random_search
+    from gymlab.worlds.measurement import OK
 
     world, dial, value, seed = task
     x, seen, true = landscape(world, dial, value)
-    g, r = gp_ei(x, seen, seed, truth=true), random_search(seen, seed, truth=true)
+    w, pool = built(world, dial, value)
+
+    def observe(rows: list[int], round_index: int) -> np.ndarray:
+        obs = w.measure(pool.iloc[rows], round_index=round_index)
+        return np.where(obs.status == OK, obs.value, 0.0)
+
+    g = gp_ei(x, None, seed, truth=true, observe=observe)
+    r = random_search(seen, seed, truth=true)
     return {"world": world, "dial": dial, "value": value, "seed": seed,
             "gp_ei": g.experiments, "gp_ei_reached": g.reached,
             "random": r.experiments, "random_reached": r.reached}  # fmt: skip

@@ -49,21 +49,48 @@ def _done(path: Path, name: str) -> str:
     return f"; {name} done" if _exists(path) else f"; {name} pending"
 
 
+def current_version() -> int:
+    from gymlab.web.export_results import current_version as version_of_config
+
+    return version_of_config()
+
+
+def _m9(folder: Path) -> str:
+    """M9's verdict from its section, as the report states it (D-073: not just 'done')."""
+    line = _line(folder / "m9.md", r"M9 pass")
+    if line is None:
+        return "; M9 pending"
+    return "; M9 passes" if line.rstrip("*").endswith("yes") else "; M9 fails"
+
+
+def _reference(version: int) -> str:
+    import json
+
+    path = PROCESSED / "reference_fit" / f"v{version}.json"
+    if not _exists(path):
+        return "reference fit pending"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    if meta.get("accepted"):
+        return "reference fit done"
+    rhat = meta.get("diagnostics", {}).get("rhat_max")
+    return f"reference fit not converged (R-hat {rhat}; D-069)"
+
+
 def status() -> dict[str, str]:
-    v1_dir = PROCESSED / "validation" / "v1"
-    v1 = sorted((PROCESSED / "validation" / "v1").glob("n*.json"))
-    sens = list((PROCESSED / "validation" / "v1" / "sensitivity").glob("*.json"))
+    v = current_version()
+    vdir = PROCESSED / "validation" / f"v{v}"
+    fits = sorted(vdir.glob("n*.json"))
+    sens = list((vdir / "sensitivity").glob("*.json"))
     toy = PROCESSED / "sbc" / "toy_two_substrate_ncal50.jsonl"
     out = {
         "P1.1": "done", "P1.2": "done", "P1.3": "done", "P1.4": "done",
         "P1.5": "Shields done" + ("; toy done" if _exists(toy) else "; toy pending (PI option)"),
         "P1.6": "done",
-        "P1.7": f"{len(v1)} of 100 subsamples" + _done(v1_dir / "m9.md", "M9")
-        + _done(v1_dir / "m10.md", "M10"),
-        "P1.8": ("reference fit done" if _exists(PROCESSED / "reference_fit" / "v1.json")
-                 else "reference fit pending")
-        + f"; sensitivity {len(sens)} of {20 * len(VARIANTS)} fits",
-        "P1.9": "done" if _exists(PROCESSED / "extended_test" / "v1.json") else "pending",
+        "P1.7": f"version {v}: {len(fits)} of 100 subsamples" + _m9(vdir)
+        + _done(vdir / "m10.md", "M10"),
+        "P1.8": _reference(v) + f"; sensitivity {len(sens)} of {20 * len(VARIANTS)} fits",
+        "P1.9": "done" if _exists(PROCESSED / "extended_test" / f"v{v}.json")
+        else "pending (runs once, on the final model)",
         "P1.10": "done" if _exists(ROOT / "reports" / "worlds" / "shields_dev.html") else
         "code done; development-world viewer pending",
         "P1.11": "data and code ready; dataset choice pending (PI)",
@@ -75,9 +102,14 @@ def status() -> dict[str, str]:
 
 def write() -> str:
     st = status()
-    sbc = _line(REPORTS / "phase1_sbc.md", r"Fits passing every")
-    verdict = _line(REPORTS / "phase1_validation.md", r"Pass levels M1–M8")
-    mech = _line(REPORTS / "phase1_validation.md", r"Mechanistic share")
+    v = current_version()
+    sbc_report = REPORTS / f"phase1_sbc_v{v}.md"
+    val_report = REPORTS / f"phase1_validation_v{v}.md"
+    if not sbc_report.exists():
+        sbc_report = REPORTS / "phase1_sbc.md"
+    sbc = _line(sbc_report, r"Fits passing every|accepted")
+    verdict = _line(val_report, r"Pass levels M1–M8")
+    mech = _line(val_report, r"Mechanistic share")
     decisions = (ROOT / "docs" / "decisions.md").read_text(encoding="utf-8")
     pattern = r"\*\*(D-0\d\d)[^*]*\*\*(?:(?!\*\*D-).)*?PI to review"
     review = sorted(set(re.findall(pattern, decisions, flags=re.S)))
@@ -90,8 +122,8 @@ def write() -> str:
         *[f"| {t} | {what} | {st[t]} |" for t, what in TASKS], "",
         "## Results so far", "",
         f"- **Simulation-based calibration** (reports/phase1_sbc.md): {sbc or 'not run'}.",
-        f"- **Validation, version 1** (reports/phase1_validation.md; {st['P1.7']}): "
-        f"{verdict or 'not run'}.",
+        f"- **Validation, version {v}** ({val_report.relative_to(ROOT).as_posix()}; "
+        f"{st['P1.7']}): {verdict or 'not run'}.",
         f"- **Identifiability**: {mech or 'not run'}. Prior-driven parameters and correlated "
         "pairs are listed per fit in the validation report (Section 6.7).",
         "- **Viewer**: " + ("reports/worlds/shields_dev.html" if st["P1.10"] == "done"
@@ -100,8 +132,8 @@ def write() -> str:
         ("Recorded in docs/decisions.md as 'PI to review': " + ", ".join(review) + ".")
         if review else "None.",
         "", "## Validation log", "",
-        "Every validation run is in docs/validation_log.md. Version 1 is the only run of the "
-        "catalysis world so far.", "",
+        "Every validation run is in docs/validation_log.md. A version 3 proposal waits for the "
+        "PI's sign-off (reports/phase1_version3_proposal.md, D-071, D-073).", "",
     ]  # fmt: skip
     text = "\n".join(lines)
     (REPORTS / "stop1_summary.md").write_text(text, encoding="utf-8")

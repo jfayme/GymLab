@@ -49,10 +49,9 @@ def sampled_worlds(version: int) -> dict[str, Any]:
         rec = json.loads((folder / f"{key}.json").read_text(encoding="utf-8"))
         if not rec["accepted"]:
             continue
-        ch = rec["selection"]["changes"]
-        spec = spec0.with_structure(matching=tuple(tuple(p) for p in ch["matching"]),
-                                    product_inhibition=ch["product_inhibition"],
-                                    off_cycle=ch["off_cycle"], template=ch["template"])  # fmt: skip
+        from gymlab.validate.sensitivity import structure_of
+
+        spec = spec0.with_structure(**structure_of(rec))  # screened gates included (D-073)
         post = np.load(folder / f"{key}_posterior.npz")
         draw = {k: post[k][0] for k in post.files}
         wp = world_params(spec, draw)

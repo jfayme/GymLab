@@ -90,6 +90,8 @@ def headline() -> dict[str, Any]:
         m = re.search(r"Pass levels M1–M8 for version (\d+): \*\*(\w+)\*\*", p.read_text("utf-8"))
         if m:
             out = {"verdict": m.group(2), "version": int(m.group(1)), "report": p.stem}
+        m9 = re.search(r"\*\*M9 pass[^*]*: (yes|no)\.\*\*", p.read_text("utf-8"))
+        out["m9"] = None if m9 is None else ("pass" if m9.group(1) == "yes" else "fail")
     sbc = latest("phase1_sbc")
     out["sbc_report"] = sbc[1].stem if sbc else None
     return out

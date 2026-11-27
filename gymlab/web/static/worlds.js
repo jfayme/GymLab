@@ -120,7 +120,9 @@
       summary();
       pending();
     } catch (e) {
-      $("loading").innerHTML = `<span>Could not build the world: ${String(e.message || e)}</span>`;
+      const msg = document.createElement("span"); // as text: messages can echo the request
+      msg.textContent = `Could not build the world: ${String(e.message || e)}`;
+      $("loading").replaceChildren(msg);
       return;
     }
     showLoading(false);

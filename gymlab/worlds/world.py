@@ -54,8 +54,17 @@ class World:
         override: dict[str, str] = {}
         for layer in self.layers:  # the substrate dial's analogues are the agent's to know
             override.update(layer.get("card", {}))
-        return build_card(self.config, self.world_id, rename=self.name_map(),
-                          fixed_override=override)  # fmt: skip
+        names = self.name_map()
+        desc: dict[str, dict[str, dict[str, float]]] = {}
+        for f, table in self.encoder.z_tables.items():  # the values the rates read (D-073)
+            if table.shape[1] == 0:
+                continue
+            ren = names.get(f, {})
+            desc[f] = {ren.get(str(lv), str(lv)): {d: round(float(table.loc[lv, d]), 3)
+                                                   for d in table.columns}
+                       for lv in table.index}  # fmt: skip
+        return build_card(self.config, self.world_id, rename=names, fixed_override=override,
+                          descriptors=desc)  # fmt: skip
 
     def measure(self, designs: pd.DataFrame, round_index: int) -> Observations:
         """Noisy observations of a batch. Seeded by (world seed, round), so a replay of the

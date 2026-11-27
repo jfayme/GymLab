@@ -13,9 +13,16 @@
     <p class="verdict {{ 'ok' if head.verdict == 'PASS' }}">
       <span class="dot" aria-hidden="true"></span>
       Catalysis model{% if head.version %}, version {{ head.version }}{% endif %}:
-      <b>{{ 'passes' if head.verdict == 'PASS' else head.verdict }}</b> validation against real data
+      <b>{{ 'passes' if head.verdict == 'PASS' else head.verdict }}</b> the predictive checks against real data (M1–M8)
       {% if head.report %}<a href="{{ url_for('report', name=head.report) }}">Read the report</a>{% endif %}
     </p>
+    {% if head.m9 == 'fail' %}
+    <p class="verdict">
+      <span class="dot" aria-hidden="true"></span>
+      <b>Fails</b> the optimiser check (M9): optimisers find the best conditions about twice as fast in its worlds as on the
+      real reaction. <a href="{{ url_for('report', name='phase1_version3_proposal') }}">Diagnosis and the version 3 proposal</a>
+    </p>
+    {% endif %}
   </div>
 </section>
 

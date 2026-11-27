@@ -81,12 +81,10 @@ def run(version: int) -> dict[str, Any]:
         raise RuntimeError(f"{path} exists: the extended test runs once (P1.9)")
     c = extended_context()
     meta = json.loads((REF_OUT / f"v{version}.json").read_text(encoding="utf-8"))
-    ch = meta["changes"]
-    spec = model_spec(c["cfg_x"], c["enc_x"], c["priors"]).with_structure(
-        matching=tuple(tuple(p) for p in ch["matching"]),
-        product_inhibition=ch["product_inhibition"], off_cycle=ch["off_cycle"],
-        template=ch["template"],
-    )  # fmt: skip
+    from gymlab.validate.sensitivity import structure_of
+
+    structure = structure_of({"selection": {"changes": meta["changes"]}})  # with gates (D-073)
+    spec = model_spec(c["cfg_x"], c["enc_x"], c["priors"]).with_structure(**structure)
     post = np.load(REF_OUT / f"v{version}_posterior.npz")
     draws = {k: post[k] for k in post.files}
     s = len(draws["sigma_abs"])

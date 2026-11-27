@@ -8,7 +8,7 @@ the occasional failed run. When you finish, the evaluator scores how close you c
 <form method="post" action="{{ url_for('play_start') }}" class="card start">
   <label for="config">Chemistry</label>
   <select id="config" name="config">{% for c in playable %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
-  <p class="small" style="margin:6px 0 0"><b>Difficulty dials.</b> Each makes the hidden world harder in its own way; all off gives the calibrated world.</p>
+  <p class="small" style="margin:6px 0 0"><b>Difficulty dials.</b> Each makes the hidden world harder in its own way; all off gives the base world, a draw from the model's priors.</p>
   {% set dials = [
     ("sparsity", "Sparsity", "most reactions fail"),
     ("roughness", "Roughness", "many local optima"),

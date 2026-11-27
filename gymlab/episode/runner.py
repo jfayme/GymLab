@@ -22,6 +22,8 @@ import secrets
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -254,9 +256,11 @@ def finish(ep: Episode) -> dict[str, Any]:
 
     if not ep.finished:
         _, pool = config_and_pool(ep.config_name)
+        cfg, _ = config_and_pool(ep.config_name)
         designs = [d for r in ep.rounds for d in r["designs"]]
         df = pd.DataFrame(designs, columns=list(pool.columns))
-        ep.score = finding(world_of(ep), df)
+        ep.score = finding(world_of(ep), df, batches=[len(r["designs"]) for r in ep.rounds],
+                           budget=cfg.card.budget)  # fmt: skip
         ep.finished = True
     return ep.score or {}
 
@@ -268,11 +272,22 @@ class Store:
         self.path = path
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
+        self._episode_locks: dict[str, threading.Lock] = {}
         with self._connect() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS episodes (id TEXT PRIMARY KEY, created REAL, "
                 "config TEXT, seed INTEGER, state TEXT)"
             )
+
+    @contextmanager
+    def locked(self, episode_id: str) -> Iterator[None]:
+        """One request at a time per episode: load, play and save run under this lock, so two
+        simultaneous rounds cannot both pass the budget check (the site runs one process with
+        several threads; D-073)."""
+        with self._lock:
+            lock = self._episode_locks.setdefault(episode_id, threading.Lock())
+        with lock:
+            yield
 
     def _connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=10)

@@ -9,7 +9,7 @@ anonymous IDs (D-067).
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 
 from gymlab.config import ChemistryConfig
 
@@ -33,6 +33,9 @@ class ExperimentCard:
     batch_size: int
     budget: int
     resources: list[str]
+    # factor -> level (as the card names it) -> standardised descriptor values (catalogue
+    # median and IQR); present also when names are anonymous (Section 9.1; D-073)
+    descriptors: dict[str, dict[str, dict[str, float]]] = field(default_factory=dict)
 
     def to_json(self) -> str:
         return json.dumps(asdict(self), indent=1, sort_keys=False)
@@ -40,7 +43,9 @@ class ExperimentCard:
 
 def build_card(config: ChemistryConfig, world_id: str,
                rename: dict[str, dict[str, str]] | None = None,
-               fixed_override: dict[str, str] | None = None) -> ExperimentCard:  # fmt: skip
+               fixed_override: dict[str, str] | None = None,
+               descriptors: dict[str, dict[str, dict[str, float]]] | None = None,
+               ) -> ExperimentCard:  # fmt: skip
     """``rename`` (alignment dial above 0.5, D-067) replaces component level names with
     anonymous IDs; descriptors stay available through the configuration's resources.
     ``fixed_override`` replaces fixed entries: the substrate dial's analogues (D-072)."""
@@ -62,4 +67,5 @@ def build_card(config: ChemistryConfig, world_id: str,
         batch_size=config.card.batch_size,
         budget=config.card.budget,
         resources=list(config.card.resources),
+        descriptors=descriptors or {},
     )

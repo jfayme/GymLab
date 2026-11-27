@@ -89,6 +89,11 @@ def test_measurement_statuses() -> None:
 
 def test_card_holds_no_truth() -> None:
     card = json.loads(_world(1).card.to_json())
+    # descriptor values are chemistry, not parameters (D-073); their names (kt_beta) are checked
+    # against the configuration, and everything else must name no parameter
+    desc = card.pop("descriptors")
+    allowed = {d for f in CFG.factors.values() for d in (f.descriptors or [])}
+    assert {d for lv in desc.values() for v in lv.values() for d in v} <= allowed
     text = json.dumps(card).lower()
     for forbidden in ("alpha", "beta", "theta", "sigma", "truth", "yield_true", "gamma"):
         assert forbidden not in text

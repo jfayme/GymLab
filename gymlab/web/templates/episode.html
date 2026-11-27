@@ -13,7 +13,7 @@
   <article class="card {{ 'purple' if ep.finished else 'orange' }}">
     {% if ep.finished %}
       <h3>Score (Finding)</h3>
-      <p>Best true yield among your runs: <b>{{ ep.score.best_true_found }}%</b>, against the world's optimum of <b>{{ ep.score.y_star }}%</b>.</p>
+      <p>Best true yield among your runs: <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>, against the world's optimum of <b>{{ ep.score.y_star }}%</b>.</p>
       <p>Normalised regret at the end: <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b> (0 is the optimum). Area under the regret curve: <b>{{ ep.score.regret_area }}</b>. Designs in the true top 1%: <b>{{ ep.score.hits }}</b>.</p>
       <p class="small">Regret uses true values, so lucky noise is not rewarded.</p>
       <a class="button orange" href="{{ url_for('play') }}">Play another world</a>

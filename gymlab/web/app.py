@@ -27,7 +27,7 @@ from gymlab.episode import runner
 from gymlab.web import content
 
 ROOT = Path(__file__).resolve().parents[2]
-MAX_CACHED = 4000  # explorer results kept on disk; the oldest are removed beyond this
+MAX_CACHED = 1500  # explorer results kept on disk (about 0.25 MB each); the oldest go first
 
 
 def explorer_seed(seed: int) -> bool:
@@ -160,8 +160,16 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         # the guide is the artifact's page (a fragment); the site is dark, so open it in its own
         # dark theme (its CSS defines one under data-theme="dark")
         html = page.read_text(encoding="utf-8")
+        back = ('<a href="/" style="position:fixed;top:10px;right:14px;z-index:1000;'
+                'padding:6px 12px;border-radius:8px;background:#1b2238;color:#e7eaf3;'
+                'font:600 14px system-ui,sans-serif;text-decoration:none;'
+                'border:1px solid #2c3553">&larr; GymLab site</a>')  # fmt: skip
         if not html.lstrip().lower().startswith("<!doctype"):
-            html = '<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8">' + html
+            html = (
+                '<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8">'
+                + back
+                + html
+            )  # a way back to the site (D-073)
         resp = Response(html, mimetype="text/html")
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
@@ -422,25 +430,27 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
     def episode_round(episode_id: str) -> Response:
         if not limiter.allow("round", client()):
             abort(429)
-        ep = load(episode_id)
-        _, pool = runner.config_and_pool(ep.config_name)
-        designs = []
-        for i in range(32):
-            if request.form.get(f"use_{i}") != "on":
-                continue
-            designs.append({c: request.form.get(f"{c}_{i}", "") for c in pool.columns})
-        try:
-            runner.play_round(ep, designs)
-            store.save(ep)
-        except runner.EpisodeError as e:
-            return redirect(url_for("episode_page", episode_id=ep.id, error=str(e)))
+        with store.locked(episode_id):
+            ep = load(episode_id)
+            _, pool = runner.config_and_pool(ep.config_name)
+            designs = []
+            for i in range(32):
+                if request.form.get(f"use_{i}") != "on":
+                    continue
+                designs.append({c: request.form.get(f"{c}_{i}", "") for c in pool.columns})
+            try:
+                runner.play_round(ep, designs)
+                store.save(ep)
+            except runner.EpisodeError as e:
+                return redirect(url_for("episode_page", episode_id=ep.id, error=str(e)))
         return redirect(url_for("episode_page", episode_id=ep.id))
 
     @app.post("/play/<episode_id>/finish")
     def episode_finish(episode_id: str) -> Response:
-        ep = load(episode_id)
-        runner.finish(ep)
-        store.save(ep)
+        with store.locked(episode_id):
+            ep = load(episode_id)
+            runner.finish(ep)
+            store.save(ep)
         return redirect(url_for("episode_page", episode_id=ep.id))
 
     # ---- agent API -----------------------------------------------------------------------
@@ -475,26 +485,29 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
     def api_round(episode_id: str) -> tuple[Response, int]:
         if not limiter.allow("round", client()):
             return api_error("too many requests from this address; try later", 429)
-        try:
-            ep = store.load(episode_id)
-        except KeyError:
-            return api_error("no such episode", 404)
         body: dict[str, Any] = request.get_json(silent=True) or {}
-        try:
-            rec = runner.play_round(ep, body.get("designs", []), body.get("claims"))
-        except runner.EpisodeError as e:
-            return api_error(str(e))
-        store.save(ep)
-        return jsonify({**rec, "budget_left": runner.public_card(ep)["budget_left"]}), 200
+        with store.locked(episode_id):
+            try:
+                ep = store.load(episode_id)
+            except KeyError:
+                return api_error("no such episode", 404)
+            try:
+                runner.play_round(ep, body.get("designs", []), body.get("claims"))
+            except runner.EpisodeError as e:
+                return api_error(str(e))
+            store.save(ep)
+        shown = runner.shown_rounds(ep)[-1]  # anonymous names where the card uses them (D-073)
+        return jsonify({**shown, "budget_left": runner.public_card(ep)["budget_left"]}), 200
 
     @app.post("/api/v1/episodes/<episode_id>/finish")
     def api_finish(episode_id: str) -> tuple[Response, int]:
-        try:
-            ep = store.load(episode_id)
-        except KeyError:
-            return api_error("no such episode", 404)
-        score = runner.finish(ep)
-        store.save(ep)
+        with store.locked(episode_id):
+            try:
+                ep = store.load(episode_id)
+            except KeyError:
+                return api_error("no such episode", 404)
+            score = runner.finish(ep)
+            store.save(ep)
         return jsonify({"episode_id": ep.id, "score": score}), 200
 
     @app.errorhandler(404)
