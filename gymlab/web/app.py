@@ -75,6 +75,10 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             )
         return resp
 
+    @app.context_processor
+    def descriptor_mode() -> dict[str, bool]:
+        return {"synthetic_descriptors": runner.synthetic_descriptors()}
+
     @app.get("/health")
     def health() -> tuple[str, int]:
         return "ok", 200
@@ -146,7 +150,8 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
     def world_view(seed: int) -> Response:
         if seed not in SHOWCASE:
             abort(404)
-        path = viewer_cache / f"shields_prior_{seed}.html"
+        mode = "_synthetic" if runner.synthetic_descriptors() else ""  # never mix the two (D-062)
+        path = viewer_cache / f"shields_prior_{seed}{mode}.html"
         if not path.exists():
             if not limiter.allow("viewer", client()):
                 abort(429)
@@ -157,7 +162,8 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             from gymlab.worlds.sampler import prior_world
 
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(render(export_world(prior_world(cfg, seed))), encoding="utf-8")
+            world = prior_world(cfg, seed, encoder=runner.site_encoder(cfg))
+            path.write_text(render(export_world(world)), encoding="utf-8")
         resp = Response(path.read_text(encoding="utf-8"), mimetype="text/html")
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' "

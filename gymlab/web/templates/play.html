@@ -16,5 +16,6 @@ the occasional failed run. When you finish, the evaluator scores how close you c
   </select>
   <button class="button orange" type="submit">Start an episode</button>
   <p class="small">Every episode draws a new hidden world. Bookmark the episode page to come back to it.</p>
+  {% if synthetic_descriptors %}<p class="small">Worlds on this public site use seeded synthetic descriptor values for each ligand, base and solvent: the catalogue's phosphine descriptors come from kraken, whose terms of reuse are not yet confirmed.</p>{% endif %}
 </form>
 {% endblock %}

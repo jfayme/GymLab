@@ -6,6 +6,7 @@
 heat maps of ligand × base for each solvent, the local optima, and a readout of every rate constant.</p>
 <p class="small">These showcase worlds are drawn from the priors of the catalysis model. Episodes never use them:
 the worlds you play have random seeds that the site does not reveal. The first view of a world takes a few seconds to build.</p>
+{% if synthetic_descriptors %}<p class="small"><b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries seeded synthetic descriptor values, not the catalogue's: the phosphine descriptors come from kraken, whose terms of reuse are not yet confirmed. The kinetic model and its priors are the real ones.</p>{% endif %}
 <div class="cards three">
 {% for seed, name in showcase.items() %}
   <a class="card teal link" href="{{ url_for('world_view', seed=seed) }}"><h3>{{ name }}</h3><p class="sub">Shields direct arylation · prior draw, seed {{ seed }}</p><span class="more">Open viewer</span></a>

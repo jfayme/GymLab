@@ -10,7 +10,10 @@ ENV PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PYTHONPATH=/app \
     GYMLAB_DATA=/app/data \
+    GYMLAB_SYNTHETIC_DESCRIPTORS=1 \
     JAX_PLATFORMS=cpu
+# GYMLAB_SYNTHETIC_DESCRIPTORS: the kraken-derived phosphine table is git-ignored and never in
+# this image (D-021), so public worlds use seeded synthetic descriptor tables (D-062).
 
 WORKDIR /app
 

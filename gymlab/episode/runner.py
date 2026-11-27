@@ -17,6 +17,7 @@ Storage is SQLite (standard library): one row per episode, the record as JSON.
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import sqlite3
 import threading
@@ -30,14 +31,34 @@ import numpy as np
 import pandas as pd
 
 from gymlab.config import ChemistryConfig, load_config
-from gymlab.worlds.design import candidate_pool
+from gymlab.worlds.design import DesignEncoder, candidate_pool, synthetic_z_tables
 from gymlab.worlds.measurement import FAILED, LOD, OK
-from gymlab.worlds.sampler import prior_world
+from gymlab.worlds.sampler import SYNTHETIC_Z_SEED, prior_world
 from gymlab.worlds.world import World
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAYABLE = ("shields_direct_arylation",)
 MIN_SEED = 1_000_000  # showcase worlds use seeds below this
+SYNTHETIC_ENV = "GYMLAB_SYNTHETIC_DESCRIPTORS"
+
+
+def synthetic_descriptors() -> bool:
+    """True where the site serves worlds on synthetic descriptor tables (D-062)."""
+    return os.environ.get(SYNTHETIC_ENV) == "1"
+
+
+def site_encoder(cfg: ChemistryConfig) -> DesignEncoder | None:
+    """The descriptor encoder for worlds this runner serves (D-062).
+
+    The catalogue's phosphine class comes from kraken, whose terms are unconfirmed (D-021): the
+    table is git-ignored and never in the website image. Where ``GYMLAB_SYNTHETIC_DESCRIPTORS=1``
+    (set only by the Dockerfile), worlds use seeded synthetic descriptor tables instead, and the
+    pages say so. Anywhere else this returns None, the real catalogue is used, and a missing
+    table still fails loudly: nothing in the research pipeline falls back silently.
+    """
+    if not synthetic_descriptors():
+        return None
+    return DesignEncoder(cfg, synthetic_z_tables(cfg, SYNTHETIC_Z_SEED))
 
 
 class EpisodeError(ValueError):
@@ -75,7 +96,7 @@ def config_and_pool(name: str) -> tuple[ChemistryConfig, pd.DataFrame]:
 @lru_cache(maxsize=64)
 def _world(config_name: str, seed: int, dials: tuple[tuple[str, float], ...]) -> World:
     cfg, _ = config_and_pool(config_name)
-    return prior_world(cfg, seed, dials=dict(dials))
+    return prior_world(cfg, seed, encoder=site_encoder(cfg), dials=dict(dials))
 
 
 def world_of(ep: Episode) -> World:

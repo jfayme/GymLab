@@ -13,11 +13,9 @@ A public site, deployed on Railway from this repository (D-046).
 
 ## Deploy on Railway (once)
 
-1. In Railway, create a project from the GitHub repository `jfayme/GymLab`. Railway reads `railway.json` and builds the `Dockerfile`. Every push to `main` redeploys.
-2. Optional: add a volume mounted at `/app/data`, so that episodes survive redeploys. Without one, episodes reset on each deploy.
-3. In Settings → Networking, generate a domain. No variables are required.
+Follow the step-by-step guide, [docs/deploy_railway.md](deploy_railway.md). In short: create a project from the GitHub repository `jfayme/GymLab`; Railway builds the `Dockerfile`. Set the health check `/health` in the service settings. `railway.json` is no longer read by Railway and was removed (D-062). Add a volume at `/app/data`, and generate a domain. No variables are required.
 
-The health check is `/health`.
+Public worlds use synthetic descriptor tables (`GYMLAB_SYNTHETIC_DESCRIPTORS=1`, set by the `Dockerfile`), because the kraken-derived phosphine table is never committed (D-021, D-062).
 
 ## Update what the site shows
 

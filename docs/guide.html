@@ -141,7 +141,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="figure"><b>P1.7–P1.10</b><span>Code committed; validation v1 passes M1–M8 (66 of 100 subsamples run)</span></div>
   <div class="figure"><b>P1.11–P1.12</b><span>P1.12 done: Reizman case i keeps the base structure; P1.11 awaits your data set</span></div>
   <div class="figure"><b>P2.1–P2.5</b><span>Solvers, data, priors, model, protocol and hypotheses written</span></div>
-  <div class="figure"><b>Website</b><span>Built and tested; waiting for you to connect Railway</span></div>
+  <div class="figure"><b>Website</b><span>Deployment rehearsed (D-062); ready for you to deploy on Railway, step by step</span></div>
   <div class="figure"><b>Sparsity dial</b><span>Built ahead of Phase 3 (D-048); the plan's four dials follow in Phase 3</span></div>
   <div class="figure"><b class="num">251</b><span>automated tests pass before every commit</span></div>
 </div>
@@ -737,8 +737,25 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
   <li><b>Hidden worlds stay hidden.</b> Each episode draws a world with a random seed of at least 10⁶, kept on the server and never returned. The viewer uses seeds 1–3, so it cannot reveal an episode's world. Only the evaluator reads a world's truth, to score a finished episode.</li>
   <li><b>Safe in public.</b> Limits on request size, limits per address on episodes, rounds and viewer builds, and security headers.</li>
   <li><b>A small server.</b> It installs only Flask, gunicorn and Markdown, pinned to the lock file, and none of the fitting software. Raw data, fits and posteriors never reach it.</li>
-  <li><b>Still needed from you:</b> connect the GitHub repository in Railway, and optionally add a volume at <code>/app/data</code> so episodes survive redeploys.</li>
+  <li><b>Still needed from you:</b> the deployment itself, below. The full guide, with troubleshooting, is <code>docs/deploy_railway.md</code>.</li>
 </ul>
+<h3>Deploying on Railway, step by step (about 20 minutes)</h3>
+<div class="callout warn">
+<p><b>Two things found while preparing this guide (D-062).</b></p>
+<ul>
+  <li><b>The interactive pages would have failed on Railway.</b> The world viewer and new episodes need the phosphine descriptor table, which comes from kraken and is never committed (D-021). The local tests passed only because the laptop has it. Public worlds now use seeded synthetic descriptor values, and the Worlds and Play pages say so. The kinetic model and priors are the real ones, and the research pipeline still refuses to run without the real table.</li>
+  <li><b>Railway no longer reads <code>railway.json</code>.</b> Its "Config as Code" format is deprecated: new services cannot use it, and existing files stop being read on 1 December 2026. The file is removed, and its settings move to the dashboard (step 2).</li>
+</ul>
+<p>Docker is not installed here, so the image was rehearsed from its parts: committed files minus <code>.dockerignore</code>, and only the web dependencies. All 27 pages answered, and an episode was created, played and scored.</p>
+</div>
+<ol>
+  <li><b>Create the project.</b> In Railway: <b>New Project</b> → <b>GitHub repo</b>. Let Railway's GitHub app see <b>GymLab</b> only (<b>Only select repositories</b>), pick it, then <b>Deploy Now</b>. Railway finds the <code>Dockerfile</code> by itself; the log says <i>Using detected Dockerfile!</i>. The first build takes a few minutes.</li>
+  <li><b>Set the health check.</b> Click the service, open <b>Settings</b>, and set the healthcheck path to <code>/health</code>. Check that the restart policy is <b>On Failure</b> and the branch is <b>main</b>. If a <b>Wait for CI</b> toggle appears, turn it on only if GitHub's checks are green on <code>main</code>.</li>
+  <li><b>Add a volume (recommended).</b> Right-click the canvas (or <b>Ctrl+K</b>), add a <b>Volume</b>, connect it to the service, mount path <code>/app/data</code>. Without it, every push to <code>main</code> erases played episodes. With it, each redeploy has a short downtime.</li>
+  <li><b>Make it public.</b> <b>Settings → Networking → Public Networking → Generate Domain</b>. If asked for a port, take the one Railway suggests: it is in the log line <code>Listening at: http://0.0.0.0:&lt;port&gt;</code>.</li>
+  <li><b>Check it.</b> <code>/health</code> says <code>ok</code>. Open the overview and <code>/results</code>. Open Prior world 1 in the viewer (the first build takes a few seconds). Start an episode in <code>/play</code>, submit a round, and finish: a score appears.</li>
+</ol>
+<p><b>Plan:</b> the Free plan sleeps when idle; Hobby ($5 a month, with $5 of usage included) keeps the site running. <b>No variables or secrets are needed.</b> After that, every push to <code>main</code> redeploys by itself.</p>
 </section>
 
 <section id="decisions">
@@ -976,7 +993,7 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <tr><td class="wrap-ok">Second solvent descriptor (STOP 0)</td><td class="wrap-ok">Keep Kamlet–Taft β (r = 0.86 with dielectric over the four solvents), or drop it.</td><td class="wrap-ok">Your call. The sensitivity run tests dropping it.</td></tr>
 <tr><td class="wrap-ok">How to check perturbed worlds, which by design do not match the real grid</td><td class="wrap-ok">Keep M1–M8 for the validated core only. Each perturbed world then passes four checks of its own: (1) physical validity, such as yields within 0–100%, conserved mass and rate constants in plausible ranges; (2) a plausibility envelope, with landscape statistics (optima, roughness, cliffs, zero-yield share) inside the range seen across real data sets (Shields, Perera, Ahneman, Reizman), not matched to one; (3) novelty, a measured distance from the core (rank correlation, shift of the optimum, overlap of the top 5%) that lies in a target band set by the dial; (4) solvability, meaning reference optimisers find a good recipe within the budget, so the task is neither trivial nor impossible.</td><td class="wrap-ok">Adopted as D-050, mapped onto checks the plan already has (Sections 9.4 and 9.5). One rule added: a real data set's landscape statistics are computed only after its own validation. What is built and what is not: <a href="#discuss">Decisions to discuss</a>, item 3.</td></tr>
 <tr><td class="wrap-ok">Sparsity dial (D-048)</td><td class="wrap-ok">Keep the stretch about the fastest system, accepting that the best yield falls in some worlds, or choose another anchor. Show the dial setting on the agent's card, or keep it off.</td><td class="wrap-ok">Keep it as built and off the card. Check its range in Phase 3 (P3.5).</td></tr>
-<tr><td class="wrap-ok">The website (D-046)</td><td class="wrap-ok">Connect the GitHub repository in Railway, and optionally add a volume at <code>/app/data</code>.</td><td class="wrap-ok">Needed before the site goes live.</td></tr>
+<tr><td class="wrap-ok">The website (D-046, D-062)</td><td class="wrap-ok">Deploy it on Railway with the five steps in <a href="#website">The website</a> (full guide: <code>docs/deploy_railway.md</code>).</td><td class="wrap-ok">Needed before the site goes live.</td></tr>
 <tr><td class="wrap-ok">The Sci. Adv. review</td><td class="wrap-ok">It is cited from the copy you attached in conversation.</td><td class="wrap-ok">Put it in <code>external/papers/</code> so it gets a checksum.</td></tr>
 <tr><td class="wrap-ok">Decisions marked "PI to review"</td><td class="wrap-ok">D-034, D-036, D-039 to D-044, D-047 to D-051 and D-053, above.</td><td class="wrap-ok">Review before reading the validation scores.</td></tr>
 </tbody></table></div>

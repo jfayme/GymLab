@@ -122,6 +122,41 @@ def test_browser_play_flow(client: Any) -> None:
     assert "Score (Finding)" in client.get(page).get_data(as_text=True)
 
 
+def test_public_site_runs_without_the_kraken_table(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-062: the website image has no kraken-derived table (D-021). With the switch the
+    Dockerfile sets, episodes and the viewer use synthetic descriptors and say so; without it,
+    nothing falls back silently."""
+    import gymlab.descriptors.lookup as lookup
+    from gymlab.episode import runner
+
+    monkeypatch.setattr(lookup, "PHOSPHINES", tmp_path / "absent.csv")
+    runner._world.cache_clear()
+    monkeypatch.delenv(runner.SYNTHETIC_ENV, raising=False)
+    cfg, _ = runner.config_and_pool("shields_direct_arylation")
+    assert runner.site_encoder(cfg) is None  # the research default: the real catalogue
+    with pytest.raises(FileNotFoundError):
+        runner.prior_world(cfg, 5, encoder=runner.site_encoder(cfg))
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    app = create_app(tmp_path / "site")
+    app.config["TESTING"] = True
+    c = app.test_client()
+    r = c.post("/api/v1/episodes", json={"config": "shields_direct_arylation"})
+    assert r.status_code == 201
+    eid = r.get_json()["episode_id"]
+    ok = c.post(f"/api/v1/episodes/{eid}/rounds", json={"designs": [DESIGN], "claims": {}})
+    assert ok.status_code == 200
+    assert c.post(f"/api/v1/episodes/{eid}/finish").status_code == 200
+    assert "Synthetic descriptors" in c.get("/worlds").get_data(as_text=True)
+    assert "synthetic descriptor values" in c.get("/play").get_data(as_text=True)
+    view = c.get("/worlds/1")
+    assert view.status_code == 200
+    assert (tmp_path / "site" / "viewer_cache" / "shields_prior_1_synthetic.html").exists()
+    runner._world.cache_clear()
+
+
 def test_episode_seeds_never_collide_with_showcase_worlds(tmp_path: Path) -> None:
     from gymlab.episode.runner import Store
 
