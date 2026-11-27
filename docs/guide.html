@@ -143,7 +143,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="figure"><b>P1.11–P1.12</b><span>P1.12 done: Reizman case i keeps the base structure; P1.11 awaits your data set</span></div>
   <div class="figure"><b>P2.1–P2.5</b><span>Solvers, data, priors, model, protocol and hypotheses written</span></div>
   <div class="figure"><b>Website</b><span>Deployment rehearsed (D-062); ready for you to deploy on Railway, step by step</span></div>
-  <div class="figure"><b>Sparsity dial</b><span>Built ahead of Phase 3 (D-048); the plan's four dials follow in Phase 3</span></div>
+  <div class="figure"><b>All five dials</b><span>Sparsity, roughness, noise, alignment and hidden phenomenon, live in episodes and the explorer (D-048, D-067)</span></div>
   <div class="figure"><b class="num">251</b><span>automated tests pass before every commit</span></div>
 </div>
 <h3>Added today (code only, no long runs)</h3>
@@ -511,7 +511,25 @@ yield = 100 · k′_cat / (k′_cat + k′_side) · (1 − exp(−(k′_cat + k�
 </section>
 
 <section id="dials">
-<h2>Making worlds harder: the sparsity dial (D-048)</h2>
+<h2>Making worlds harder: the five dials (D-048, D-067)</h2>
+<p>A dial is a number from 0 to 1. At 0 the world is exactly the calibrated one, and at 1 it is as hard as the dial can make it. All five of the plan's dials now exist: sparsity was built first, and the other four were brought forward from Phase 3 at your request (D-067). They work in episodes (the API and the Play page) and in the world explorer.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Dial</th><th>What it does to the world, in plain terms</th><th>Measured at 1 (8 prior worlds, median)</th></tr></thead>
+<tbody>
+<tr><td>Sparsity</td><td class="wrap-ok">Most reactions fail; only the best catalyst systems keep their activity.</td><td class="wrap-ok">Near-best conditions 79 → 12; random search needs 133 tries instead of 22.</td></tr>
+<tr><td>Roughness</td><td class="wrap-ok">Hills and dips everywhere: many small peaks to get stuck on. The good region keeps its size.</td><td class="wrap-ok">Local optima 12 → 84; the near-best region is unchanged.</td></tr>
+<tr><td>Noise</td><td class="wrap-ok">Measurements scatter more and drift between rounds; more runs fail; above 0.5 the detector saturates at a ceiling. The true landscape is unchanged.</td><td class="wrap-ok">Agreement between measured and true ranking 0.98 → 0.81; failed or unreadable runs 4% → 13%.</td></tr>
+<tr><td>Alignment</td><td class="wrap-ok">Chemical intuition misleads: some descriptor trends are reversed, or descriptors swap roles. Above 0.5 the agent sees anonymous names such as <code>ligand-C</code>.</td><td class="wrap-ok">Near-best conditions 79 → 40; random search needs 43 tries.</td></tr>
+<tr><td>Hidden phenomenon</td><td class="wrap-ok">A second reaction pathway, which the card never mentions, takes part of the turnover and favours other catalysts.</td><td class="wrap-ok">Near-best conditions 79 → 52; local optima 12 → 22.</td></tr>
+</tbody></table></div>
+<p><b>A lesson from building them.</b> These worlds saturate near 100% yield, the same cause as the M9 result. The first versions of alignment and the hidden phenomenon therefore made worlds <i>easier</i>: extra variety in the rates lifted many more conditions onto the 100% plateau. Three fixes followed (D-067):</p>
+<ul>
+  <li>alignment now flips a descriptor's effect on every process together;</li>
+  <li>the hidden pathway takes a share of the turnover instead of adding to it;</li>
+  <li>a guard stops any structural dial from enlarging the near-best region.</li>
+</ul>
+<p>The tables below describe the sparsity dial, the first one built.</p>
+<h3>Sparsity in detail (D-048)</h3>
 <p>Real screening data are often lopsided: in many published screens most reactions give almost nothing and a few work well (Haas, Kalyani and Sigman, <i>Sci. Adv.</i> 2025, p. 2, Fig. 1B). An agent in such a landscape learns little from most experiments, which is a different task from climbing a smooth hill. The sparsity dial sets how lopsided a world is. You proposed it; it was built ahead of Phase 3 because it needed no long run.</p>
 <div class="figures">
   <div class="figure"><b class="num">0 → 0.9</b><span>target inactive share: dial 0 is the calibrated world, dial 1 aims for 90% of reactions below 10% yield</span></div>
