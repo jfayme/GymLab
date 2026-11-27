@@ -118,6 +118,11 @@ class WorldParams:
     # scale (τ) of each structured residual, keyed by factor or "a×b": a new level (a kraken
     # ligand swapped in, D-070) draws its own effect at this scale
     residual_tau: dict[str, float] = field(default_factory=dict)
+    # version 3 (D-075): Student-t degrees of freedom of a factor's correction (change 3), and a
+    # Gaussian-process part over its descriptors (change 6a): (η, ℓ) and its values per level
+    residual_nu: dict[str, float] = field(default_factory=dict)
+    residual_gp: dict[str, tuple[float, float]] = field(default_factory=dict)
+    residual_gp_f: dict[str, np.ndarray] = field(default_factory=dict)
 
     def process_index(self, name: str) -> int:
         return self.processes.index(name)

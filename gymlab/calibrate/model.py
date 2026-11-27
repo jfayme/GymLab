@@ -94,6 +94,11 @@ class ModelSpec:
     y_high: float = 100.0  # at or above y_high = saturated
     censor_high: float | None = None  # right-censoring limit for saturated rows
     noise_form: str = "affine"  # "bounded" from version 3 (calibrate/noise.py; D-075)
+    # version 3 (D-075): Student-t corrections (factor, ν); the horseshoe on a component's
+    # slopes (factor, p0, slab df, slab scale); a GP correction (factor, level descriptor rows)
+    heavy_tail: tuple[tuple[str, float], ...] = ()
+    horseshoe: tuple[str, float, float, float] | None = None
+    gp_residual: tuple[str, tuple[tuple[float, ...], ...]] | None = None
     # structural options (P1.6)
     matching: tuple[tuple[str, str], ...] = ()  # component pairs with γ terms on ln k_cat
     product_inhibition: bool = False
@@ -188,9 +193,30 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
         ),
         residual_on_side="side" in priors.raw["random_effects"].get("targets", ["cat"]),
         noise_form=form_of(priors.raw),
+        **_version3(priors.raw, encoder),
         a0_m=a0,
         b_equiv=b_eq,
     )
+
+
+def _version3(raw: dict[str, Any], encoder: DesignEncoder) -> dict[str, Any]:
+    """The version 3 options the priors file switches on (D-075); none for version 2."""
+    re_ = raw.get("random_effects", {})
+    out: dict[str, Any] = {}
+    if re_.get("heavy_tail"):
+        out["heavy_tail"] = tuple((str(f), float(nu)) for f, nu in re_["heavy_tail"].items())
+    hs = raw.get("beta", {}).get("horseshoe")
+    if hs:
+        out["horseshoe"] = (str(hs["factor"]), float(hs["p0"]), float(hs.get("slab_df", 4.0)),
+                            float(hs.get("slab_scale", 1.0)))  # fmt: skip
+    gp = re_.get("gp")
+    if gp:
+        table = encoder.z_tables[str(gp["factor"])]
+        out["gp_residual"] = (
+            str(gp["factor"]),
+            tuple(tuple(float(x) for x in row) for row in table.to_numpy()),
+        )
+    return out
 
 
 def _beta_mask(processes: tuple[str, ...], names: tuple[str, ...],
@@ -216,6 +242,18 @@ def _beta(spec: ModelSpec, sd: float) -> Any:
     p, m = len(spec.processes), len(spec.descriptor_names)
     free = pm.Normal("beta_free", 0.0, sd, shape=(p, m))
     beta = free
+    if spec.horseshoe is not None:  # change 4 (D-075): regularised horseshoe, non-centred
+        factor, p0, slab_df, slab_scale = spec.horseshoe
+        cols = [i for i, r in enumerate(spec.descriptor_names) if r.startswith(f"{factor}.")]
+        q = len(cols)
+        # the information on these slopes comes from the factor's distinct levels (D-075)
+        tau0 = p0 / max(q - p0, 1.0) / np.sqrt(spec.n_levels[factor])
+        tau = pm.HalfCauchy(f"hs_tau_{factor}", tau0)
+        lam = pm.HalfCauchy(f"hs_lambda_{factor}", 1.0, shape=q)  # one per descriptor
+        c2 = pm.InverseGamma(f"hs_c2_{factor}", slab_df / 2.0, slab_df * slab_scale**2 / 2.0)
+        lam_t = pt.sqrt(c2 * lam**2 / (c2 + tau**2 * lam**2))
+        raw = pm.Normal(f"hs_raw_{factor}", 0.0, 1.0, shape=(p, q))
+        beta = pt.set_subtensor(beta[:, cols], tau * lam_t[None, :] * raw)
     if spec.signs:
         keys = sorted(spec.signs)
         mag = pm.HalfNormal("beta_signed", sd, shape=len(keys))
@@ -248,6 +286,8 @@ def _log_rates(spec: ModelSpec, enc: Encoded, v: dict[str, Any]) -> tuple[Any, A
     for f in spec.residual_levels:
         idx = enc.level_index[:, enc.component_names.index(f)]
         u_cat = u_cat + v[f"tau_{f}"] * v[f"re_{f}"][idx]
+        if f"gp_{f}" in v:  # change 6a
+            u_cat = u_cat + v[f"gp_{f}"][idx]
     for a, b in spec.residual_pairs:
         ia = enc.level_index[:, enc.component_names.index(a)]
         ib = enc.level_index[:, enc.component_names.index(b)]
@@ -388,9 +428,23 @@ def build_model(
             v[f"gate_width_{i}"] = pm.Deterministic(
                 f"gate_width_{i}", offset + pm.HalfNormal(f"gate_width_raw_{i}", sd)
             )
+        heavy = dict(spec.heavy_tail)
         for f in spec.residual_levels:
             v[f"tau_{f}"] = pm.HalfNormal(f"tau_{f}", priors.tau_sd)
-            v[f"re_{f}"] = pm.Normal(f"re_{f}", 0.0, 1.0, shape=spec.n_levels[f])
+            shape = spec.n_levels[f]
+            if f in heavy:  # change 3: Student-t corrections
+                v[f"re_{f}"] = pm.StudentT(f"re_{f}", nu=heavy[f], mu=0.0, sigma=1.0, shape=shape)
+            else:
+                v[f"re_{f}"] = pm.Normal(f"re_{f}", 0.0, 1.0, shape=shape)
+        if spec.gp_residual is not None:  # change 6a: a correction shared by similar levels
+            f, rows = spec.gp_residual
+            x = np.asarray(rows, dtype=float)
+            d2 = pt.as_tensor(((x[:, None, :] - x[None, :, :]) ** 2).sum(-1))
+            eta = pm.HalfNormal(f"gp_eta_{f}", priors.tau_sd)
+            ell = pm.LogNormal(f"gp_ell_{f}", float(np.log(np.sqrt(x.shape[1]))), 0.5)
+            k = eta**2 * pt.exp(-d2 / (2.0 * ell**2)) + 1e-6 * pt.eye(x.shape[0])
+            raw = pm.Normal(f"gp_raw_{f}", 0.0, 1.0, shape=x.shape[0])
+            v[f"gp_{f}"] = pm.Deterministic(f"gp_{f}", pt.dot(pt.linalg.cholesky(k), raw))
         for a, b in spec.residual_pairs:
             v[f"tau_{a}_{b}"] = pm.HalfNormal(f"tau_{a}_{b}", priors.tau_sd)
             v[f"re_{a}_{b}"] = pm.Normal(f"re_{a}_{b}", 0.0, 1.0,
@@ -531,6 +585,8 @@ def world_params(spec: ModelSpec, draw: dict[str, np.ndarray]) -> WorldParams:
         eff = np.zeros((spec.n_levels[f], p))
         for j in targets:
             eff[:, j] = float(draw[f"tau_{f}"]) * np.asarray(draw[f"re_{f}"])
+            if f"gp_{f}" in draw:  # change 6a
+                eff[:, j] += np.asarray(draw[f"gp_{f}"])
         level_effects[f] = eff
     pair_effects = {}
     for a, b in spec.residual_pairs:

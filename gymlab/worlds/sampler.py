@@ -92,10 +92,14 @@ def sample_prior_params(
     levels = component_levels(config)
     cat = processes.index("cat")
     if sr is not None and sr.mode == "on":
+        heavy = {
+            str(f): float(nu) for f, nu in pr.raw["random_effects"].get("heavy_tail", {}).items()
+        }  # change 3 (D-075)
         for f in sr.levels or []:
             tau = abs(rng.normal(0.0, pr.tau_sd))
             eff = np.zeros((len(levels[f]), len(processes)))
-            eff[:, cat] = rng.normal(0.0, tau, size=len(levels[f]))
+            eff[:, cat] = (tau * rng.standard_t(heavy[f], size=len(levels[f])) if f in heavy
+                           else rng.normal(0.0, tau, size=len(levels[f])))  # fmt: skip
             level_effects[f] = eff
             taus[f] = float(tau)
         for a, b in sr.pairs or []:
@@ -105,6 +109,7 @@ def sample_prior_params(
             pair_effects[(a, b)] = eff
             taus[f"{a}×{b}"] = float(tau)
 
+    v3 = _version3_draws(config, encoder, pr, seed, beta, level_effects, processes)
     n = pr.noise
 
     def scale(name: str) -> float:
@@ -153,7 +158,61 @@ def sample_prior_params(
         a0_m=a0,
         b_equiv=b_eq,
         residual_tau=taus,
+        **v3,
     )
+
+
+def _version3_draws(config: ChemistryConfig, encoder: DesignEncoder, pr: PriorSpec, seed: int,
+                    beta: np.ndarray, level_effects: dict[str, np.ndarray],
+                    processes: tuple[str, ...]) -> dict[str, Any]:  # fmt: skip
+    """Version 3's priors (D-075), from their own streams so version 2's draws stay the same:
+    the horseshoe overwrites the factor's slopes (change 4); a GP part joins its correction
+    (change 6a). ``beta`` and ``level_effects`` are updated in place."""
+    raw = pr.raw
+    out: dict[str, Any] = {}
+    heavy = raw["random_effects"].get("heavy_tail", {})
+    if heavy:
+        out["residual_nu"] = {str(f): float(nu) for f, nu in heavy.items()}
+    hs = raw["beta"].get("horseshoe")
+    refs = encoder.descriptor_names
+    if hs:
+        r = np.random.default_rng(np.random.SeedSequence([seed, 0x45]))
+        f = str(hs["factor"])
+        cols = [i for i, ref in enumerate(refs) if ref.startswith(f"{f}.")]
+        q = len(cols)
+        p0, df, s = float(hs["p0"]), float(hs.get("slab_df", 4.0)), float(hs.get("slab_scale", 1.0))
+        n_lv = len(component_levels(config)[f])
+        tau = abs(r.standard_cauchy()) * p0 / max(q - p0, 1.0) / np.sqrt(n_lv)
+        lam = np.abs(r.standard_cauchy(size=q))
+        c2 = 1.0 / r.gamma(df / 2.0, 2.0 / (df * s**2))
+        lam_t = np.sqrt(c2 * lam**2 / (c2 + tau**2 * lam**2))
+        slopes = tau * lam_t[None, :] * r.normal(size=(len(processes), q))
+        keep = beta[:, cols] != 0.0  # slopes the configuration fixes at zero stay zero
+        beta[:, cols] = np.where(keep, slopes, 0.0)
+        side_sd = raw["beta"].get("side_delta_sd")
+        if side_sd is not None and "side" in processes and "cat" in processes:
+            si, ci = processes.index("side"), processes.index("cat")
+            beta[si, cols] = beta[ci, cols] + r.normal(0.0, float(side_sd), size=q)
+    gp = raw["random_effects"].get("gp")
+    if gp and str(gp["factor"]) in level_effects:
+        r = np.random.default_rng(np.random.SeedSequence([seed, 0x47]))
+        f = str(gp["factor"])
+        x = encoder.z_tables[f].to_numpy(dtype=float)
+        eta = abs(r.normal(0.0, pr.tau_sd))
+        ell = float(np.exp(r.normal(np.log(np.sqrt(x.shape[1])), 0.5)))
+        k = gp_kernel(x, x, eta, ell) + 1e-6 * np.eye(len(x))
+        values = np.linalg.cholesky(k) @ r.normal(size=len(x))
+        level_effects[f][:, processes.index("cat")] += values
+        out["residual_gp"] = {f: (float(eta), ell)}
+        out["residual_gp_f"] = {f: values}
+    return out
+
+
+def gp_kernel(a: np.ndarray, b: np.ndarray, eta: float, ell: float) -> np.ndarray:
+    """The squared-exponential kernel of the GP correction (change 6a)."""
+    d2 = ((a[:, None, :] - b[None, :, :]) ** 2).sum(-1)
+    out: np.ndarray = eta**2 * np.exp(-d2 / (2.0 * ell**2))
+    return out
 
 
 def make_world(

@@ -132,14 +132,42 @@ def _tau(params: WorldParams, key: str, eff: np.ndarray) -> float:
 
 
 def swap_residuals(params: WorldParams, factor: str, old: list[str], names: list[str],
-                   entries: list[str], seed: int) -> WorldParams:  # fmt: skip
+                   entries: list[str], seed: int, z_old: pd.DataFrame | None = None,
+                   z_new: pd.DataFrame | None = None) -> WorldParams:  # fmt: skip
     """Residuals for a new ligand list: kept ligands keep theirs, new ones draw their own."""
 
     def rng(stream: int, entry: str) -> np.random.Generator:
         return np.random.default_rng(np.random.SeedSequence([seed, stream, _entry_number(entry)]))
 
     level = dict(params.level_effects)
-    if factor in level:
+    nu = params.residual_nu.get(factor)
+    gp = params.residual_gp.get(factor)
+    if factor in level and gp is not None and z_old is not None and z_new is not None:
+        eff = level[factor]
+        tau = _tau(params, factor, eff)
+        from gymlab.worlds.sampler import gp_kernel
+
+        eta, ell = gp
+        xo = z_old.loc[old].to_numpy(dtype=float)
+        f_old = params.residual_gp_f[factor]
+        kinv = np.linalg.inv(gp_kernel(xo, xo, eta, ell) + 1e-6 * np.eye(len(xo)))
+        rows = []
+        for n, e in zip(names, entries, strict=True):
+            if n in old:
+                rows.append(eff[old.index(n)])
+                continue
+            x = z_new.loc[[e]].to_numpy(dtype=float)
+            kx = gp_kernel(x, xo, eta, ell)[0]
+            mean = float(kx @ kinv @ f_old)  # inherited from similar ligands (change 6a)
+            var = max(eta**2 - float(kx @ kinv @ kx), 0.0)
+            r = rng(_STREAM_LEVEL, e)
+            own = tau * (r.standard_t(nu) if nu else r.normal())
+            row = np.zeros(eff.shape[1])
+            targets = np.flatnonzero(np.any(eff != 0, axis=0))
+            row[targets] = mean + np.sqrt(var) * r.normal() + own
+            rows.append(row)
+        level[factor] = np.stack(rows)
+    elif factor in level:
         eff, tau = level[factor], _tau(params, factor, level[factor])
         rows = [
             eff[old.index(n)] if n in old else _new_effect(eff, tau, rng(_STREAM_LEVEL, e), ())
@@ -179,7 +207,8 @@ def ligand_world(config: ChemistryConfig, encoder: DesignEncoder, params: WorldP
     z_tables = dict(encoder.z_tables)
     z_tables[f] = cat.z.loc[entries, list(cat.descriptors)].set_axis(names)
     enc = DesignEncoder(cfg, z_tables, c_ref=encoder.c_ref, t_ref=encoder.t_ref)
-    return cfg, enc, swap_residuals(params, f, old, names, entries, seed)
+    return cfg, enc, swap_residuals(params, f, old, names, entries, seed,
+                                    encoder.z_tables[f], cat.z)  # fmt: skip
 
 
 def catalogue_json(cat: LigandCatalogue) -> dict[str, Any]:
