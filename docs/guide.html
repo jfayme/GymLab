@@ -109,6 +109,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#safeguards">Safeguards</a></li>
     <li><a href="#runs">Long runs: the queue</a></li>
     <li><a href="#v2weak">Version 2: weaknesses and fixes</a></li>
+    <li><a href="#ideas">Improvement ideas (running list)</a></li>
     <li><a href="#discuss">Decisions to discuss</a></li>
     <li><a href="#open">Open questions</a></li>
   </ol>
@@ -146,7 +147,19 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
   <div class="figure"><b>All five dials</b><span>Sparsity, roughness, noise, alignment and hidden phenomenon, live in episodes and the explorer (D-048, D-067)</span></div>
   <div class="figure"><b class="num">251</b><span>automated tests pass before every commit</span></div>
 </div>
-<h3>Added today (code only, no long runs)</h3>
+<h3>Changes on 27 November</h3>
+<div class="table-scroll"><table>
+<thead><tr><th>What</th><th>In short</th><th>Record</th></tr></thead>
+<tbody>
+<tr><td class="wrap-ok">Overnight runs, fixed and resumed</td><td class="wrap-ok">A logging bug stopped the queue. Every long-run pool now keeps finished work and records errors. Runs moved to 14 workers, and a seed clash between subsample sizes was fixed.</td><td>D-059, D-060</td></tr>
+<tr><td class="wrap-ok">Version 2 validated</td><td class="wrap-ok">SBC 89 of 100. M1–M8 pass on 38 usable fits (ρ 0.69, recall 0.42), with no literature signs or gate.</td><td>D-061</td></tr>
+<tr><td class="wrap-ok">Why version 2 rejects fits</td><td class="wrap-ok">Its noise terms trade off against each other. No gate is ever kept at 50 points (selection recovery: 20%).</td><td>D-061</td></tr>
+<tr><td class="wrap-ok">P1.8, M9 and M10</td><td class="wrap-ok">Sensitivity is robust. M9 fails: the core worlds' best region is too broad, because of top-end noise and shrunk ligand effects.</td><td>D-063, D-064</td></tr>
+<tr><td class="wrap-ok">Website</td><td class="wrap-ok">Dark redesign with a one-page 3D explorer; what-if sliders with Compute; a "Start here" page for newcomers; synthetic descriptors and a step-by-step Railway guide.</td><td>D-062, D-065, D-066</td></tr>
+<tr><td class="wrap-ok">All five dials</td><td class="wrap-ok">Noise, roughness, alignment and hidden phenomenon added to sparsity. Measured before reporting, which led to three fixes.</td><td>D-067</td></tr>
+<tr><td class="wrap-ok">Dial ranges study</td><td class="wrap-ok">Running: GP-EI and random search on 8 worlds at every dial setting (a preview of P3.5).</td><td>D-068 (to come)</td></tr>
+</tbody></table></div>
+<h3>Added on 26 November (code only, no long runs)</h3>
 <ul>
   <li><b>Shields model version 2 (D-052).</b> At your decision: sign-free slopes and gates from the activity-cliff screen. Version 1's knowledge is kept as a sensitivity variant. Three faults that would have silently corrupted version 2 were found and fixed on the way.</li>
   <li><b>Universal prior predictive criteria and lifecycle slopes (D-051).</b> The check no longer fixes where the yield distribution must lie, and the deactivation rule no longer rests on a palladium-specific argument.</li>
@@ -1019,6 +1032,33 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
 <div class="callout">
 <p><b>My suggestion.</b> Test fixes 1 and 2.1 on simulated worlds first, separately and together. That is about a day of computing, and no validation data is used. A version 3 is worth a validation run only if acceptance rises clearly and the selection-recovery test still keeps no false gates. A version 3 would count towards the plan's limit of five validation versions.</p>
 </div>
+</section>
+
+<section id="ideas">
+<h2>Running list of improvement ideas</h2>
+<p>Every improvement suggested so far, so none is lost between sessions. <b>Confidence</b> is how likely the idea is to help, judged from the evidence behind it; it is not a promise. Ideas only become changes when you decide, and a change to the model becomes a new validation version (at most five without a pass).</p>
+<p class="small">Confidence: <span class="tag ok">high</span> strong evidence and a standard remedy · <span class="tag warn">medium</span> evidence points to it, untested · <span class="tag todo">low</span> plausible, weak or mixed evidence.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>#</th><th>Idea</th><th>Why (evidence)</th><th>Confidence</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="wrap-ok">Make the noise shrink towards 0% and 100% yield: scatter on the reaction rate or a logit scale, not a fixed share of the yield</td><td class="wrap-ok">M9 (D-064): near the best yield the worlds scatter by about ±15 points, and a cap at 100% turns that into many false near-best readings (about 40 → 62 conditions). A reaction near full conversion cannot scatter that much. It also tackles idea 2's cause.</td><td><span class="tag warn">medium-high</span></td><td class="wrap-ok">Proposed for version 3</td></tr>
+<tr><td>2</td><td class="wrap-ok">Reparameterise the noise as one total scale plus an absolute/relative split</td><td class="wrap-ok">Version 2's rejected fits (37 of 100) mixed poorly along a ridge of the noise terms; <code>sigma_rel</code> is set by its prior in 98% of fits and was SBC's one flag (D-061).</td><td><span class="tag warn">medium</span></td><td class="wrap-ok">Proposed for version 3; overlaps with idea 1</td></tr>
+<tr><td>3</td><td class="wrap-ok">Heavier-tailed ligand effects (Student-t instead of normal)</td><td class="wrap-ok">M9: the real best region is one exceptional ligand (CgMe-PPh); the model spreads it over about 3, because a 50-point fit shrinks "this ligand is special" towards zero (D-064).</td><td><span class="tag warn">medium</span></td><td class="wrap-ok">Proposed for version 3</td></tr>
+<tr><td>4</td><td class="wrap-ok">A gate that fades in by degrees (shrinkage prior) instead of a yes-or-no decision</td><td class="wrap-ok">No subsample kept a gate; the rule keeps a clear planted cliff only 20% of the time at 50 points (D-061).</td><td><span class="tag warn">medium</span> for the idea, <span class="tag todo">low</span> that gates appear at 50 points</td><td class="wrap-ok">Proposed; test on simulated worlds first</td></tr>
+<tr><td>5</td><td class="wrap-ok">A lower bar for keeping gates</td><td class="wrap-ok">Same evidence as 4; would keep more false gates, so the bar must be set on simulations only (D-052).</td><td><span class="tag todo">low-medium</span></td><td class="wrap-ok">Alternative to 4</td></tr>
+<tr><td>6</td><td class="wrap-ok">One pre-registered retry with longer chains when R̂ is the only failure</td><td class="wrap-ok">Many rejections involve R̂, but in the case examined the doubled-draw retry did not help: the cause is geometry (D-061).</td><td><span class="tag todo">low</span></td><td class="wrap-ok">Proposed</td></tr>
+<tr><td>7</td><td class="wrap-ok">State that "R̂ ≤ 1.01" means R̂ &lt; 1.015 (rounding), or compare unrounded values</td><td class="wrap-ok">The summary rounds R̂ to two decimals; consistent across versions, so comparisons hold (D-061).</td><td><span class="tag ok">high</span> that it is right, <span class="tag todo">low</span> impact</td><td class="wrap-ok">Proposed</td></tr>
+<tr><td>8</td><td class="wrap-ok">Replay GP-EI on the real grid with EDBO's exact settings</td><td class="wrap-ok">Our GP-EI needs 32 experiments on the real grid; EDBO's published runs need 18. Would settle whether M9's GP-EI ratio is our optimiser's fault (D-064).</td><td><span class="tag warn">medium</span> that it explains the GP-EI ratio</td><td class="wrap-ok">Check to run (no validation score involved)</td></tr>
+<tr><td>9</td><td class="wrap-ok">Revise the toy chemistry's priors</td><td class="wrap-ok">They fail the universal prior predictive rules: 18% dead worlds against a 10% limit (D-059).</td><td><span class="tag warn">medium</span></td><td class="wrap-ok">Your call; nothing scheduled uses the toy</td></tr>
+<tr><td>10</td><td class="wrap-ok">Fix the formulation model's pairwise sampling (non-centred form or tighter scales), or count a failed pairwise fit as "not kept"</td><td class="wrap-ok">Smoke test: base fit clean in 32 min; pairwise fit 37 divergences, R̂ 1.03, 2.2 h (D-059).</td><td><span class="tag warn">medium</span></td><td class="wrap-ok">Needed before the formulation validation</td></tr>
+<tr><td>11</td><td class="wrap-ok">Flag sensitivity moves of a share (M3) by count or a binomial interval, not by 0.05</td><td class="wrap-ok">M3 is a share over 12–17 fits, so one subsample moves it 6–8 points; the five flags in P1.8 are that granularity (D-064).</td><td><span class="tag ok">high</span></td><td class="wrap-ok">Proposed</td></tr>
+<tr><td>12</td><td class="wrap-ok">Confirm kraken's terms of reuse; then supply real ligand descriptors to the site privately</td><td class="wrap-ok">The public site runs on synthetic descriptors because the kraken table has no stated licence (D-021, D-062). Needed for real new ligands on the site.</td><td><span class="tag ok">high</span> that it is needed</td><td class="wrap-ok">Your action (contact the authors)</td></tr>
+<tr><td>13</td><td class="wrap-ok">Enforce the mechanistic-share floor (0.5) for worlds</td><td class="wrap-ok">Reported, not yet enforced; at roughness 1 it fell to 0.67, still above (D-067).</td><td><span class="tag warn">medium</span></td><td class="wrap-ok">With P3.5</td></tr>
+<tr><td>14</td><td class="wrap-ok">Add the role-switch operator to the hidden phenomenon</td><td class="wrap-ok">The plan lists two hidden operators; only the parallel pathway exists (D-067).</td><td><span class="tag warn">medium</span></td><td class="wrap-ok">With the operator library (P3.2)</td></tr>
+<tr><td>15</td><td class="wrap-ok">Show by-product and leftover starting material in the explorer</td><td class="wrap-ok">Your Gemini example had these overlays; the engine reports only the product yield so far (D-065).</td><td><span class="tag warn">medium</span> effort</td><td class="wrap-ok">Later</td></tr>
+<tr><td>16</td><td class="wrap-ok">A hydrogen-production world on the website</td><td class="wrap-ok">The formulation model exists for fitting, not yet as a world builder (Phase 2).</td><td><span class="tag ok">high</span> value</td><td class="wrap-ok">Phase 2</td></tr>
+<tr><td>17</td><td class="wrap-ok">Explorer redesign: worlds from any seed, the core world's validity metrics, new ligands, solvents and substrates</td><td class="wrap-ok">Your request of 27 November; see the questions in the conversation.</td><td>—</td><td class="wrap-ok">Under discussion</td></tr>
+</tbody></table></div>
 </section>
 
 <section id="discuss">

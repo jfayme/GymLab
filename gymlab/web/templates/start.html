@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Start here{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">Start here · about five minutes</p>
+  <h1>What GymLab is, and how to use it</h1>
+  <p class="lead">GymLab is a training ground for AI systems that plan experiments. Instead of a real laboratory,
+  the AI runs experiments in a simulated chemistry <b>world</b> that behaves like real chemistry but keeps its
+  answers hidden. GymLab then scores how quickly and how well the AI found good conditions, and what it understood.</p>
+</section>
+
+<h2>Why it exists</h2>
+<div class="steps">
+  <article class="step"><h3>Real experiments are slow</h3>
+  <p>Testing an AI chemist in a real lab costs weeks and materials for every attempt, and you never know the true best answer.</p></article>
+  <article class="step"><h3>Simulated worlds are fast, and their answers are known</h3>
+  <p>A world answers in milliseconds, and GymLab knows its true optimum and mechanism, so it can score the AI fairly.</p></article>
+  <article class="step"><h3>The worlds are built from real data</h3>
+  <p>Each world is a model of a real reaction, fitted on published experiments and checked against hundreds it never saw.</p></article>
+</div>
+
+<h2>How a game works</h2>
+<div class="loop" role="img" aria-label="The loop: the agent reads the card, plans a batch, the world measures it, repeat, then the evaluator scores">
+  <div class="loop-step"><b>1</b><span>The agent reads the <i>experiment card</i>: what it may change, how many experiments it has</span></div>
+  <div class="loop-arrow" aria-hidden="true">→</div>
+  <div class="loop-step"><b>2</b><span>It chooses a <i>batch</i> of reactions to run</span></div>
+  <div class="loop-arrow" aria-hidden="true">→</div>
+  <div class="loop-step"><b>3</b><span>The hidden world <i>measures</i> them, with realistic noise and the odd failed run</span></div>
+  <div class="loop-arrow" aria-hidden="true">↺</div>
+  <div class="loop-step"><b>4</b><span>When the budget is spent, the <i>evaluator</i> compares what was found with the world's true best</span></div>
+</div>
+
+<h2>Six words you need</h2>
+<dl class="terms-simple">
+  <dt>World</dt><dd>A simulated reaction. Its yields come from a kinetic model of competing reaction rates, with every number hidden from the player.</dd>
+  <dt>Experiment card</dt><dd>Everything the player is told: the goal (highest yield), the choices (which ligand, base, solvent, how concentrated, how hot), the batch size and the budget.</dd>
+  <dt>Batch and budget</dt><dd>Reactions are run in batches (5 at a time for the catalysis world), up to a budget (50 in total).</dd>
+  <dt>Measurement</dt><dd>What the player sees: a yield with noise, "below the detection limit", or "failed", as in a real lab.</dd>
+  <dt>Dials</dt><dd>Five settings that make a world harder: fewer working reactions, a bumpier landscape, noisier measurements, misleading chemical trends, or a hidden mechanism.</dd>
+  <dt>Score</dt><dd>How close the best reaction found came to the true best, and how fast. Later: how well the player's stated hypotheses matched the hidden mechanism.</dd>
+</dl>
+
+<h2>Use the site in four steps</h2>
+<div class="tiles">
+  <a class="tile purple" href="{{ url_for('worlds') }}"><div class="icon" aria-hidden="true">1</div><h3>Look at a world</h3>
+  <p>See a world's yield landscape in 3D. Hover to read any reaction, turn the dials, press Compute and watch it change.</p><span class="go">Open the explorer →</span></a>
+  <a class="tile green" href="{{ url_for('play') }}"><div class="icon" aria-hidden="true">2</div><h3>Play one yourself</h3>
+  <p>Start an episode: pick 5 reactions per round, read the yields, try to find the best within 50 experiments, then finish to get your score.</p><span class="go">Play a world →</span></a>
+  <a class="tile orange" href="{{ url_for('api_doc') }}"><div class="icon" aria-hidden="true">3</div><h3>Connect your AI</h3>
+  <p>Your agent plays the same game over four simple web calls: start, run a batch, read the record, finish.</p><span class="go">Read the API →</span></a>
+  <a class="tile teal" href="{{ url_for('results') }}"><div class="icon" aria-hidden="true">4</div><h3>Check the science</h3>
+  <p>See how well the worlds predict real experiments they were never shown, compared with standard machine learning.</p><span class="go">Open the results →</span></a>
+</div>
+
+<h2>Common questions</h2>
+<details class="more"><summary>Is this real chemistry?</summary>
+<p>The worlds are models, not a laboratory. They are built from a real reaction, a palladium-catalysed coupling with 1,728 published
+experiments (Shields et al., 2021), and checked: fitted on only 50 of those experiments, the model ranks the other 1,678 in close
+agreement with the real yields (ρ ≈ 0.7) and beats standard machine learning on most checks. A second world, hydrogen production
+by photocatalysis, is being built.</p></details>
+<details class="more"><summary>What is hidden from the player?</summary>
+<p>The world's parameters, its true yields, its best reaction and, with the dials, any extra mechanism. The player sees only the card
+and its own measurements. Each played world is drawn at random and its identity is never revealed.</p></details>
+<details class="more"><summary>Who is it for?</summary>
+<p>Researchers building AI systems that plan experiments (language-model agents, Bayesian optimisation, hybrids), and anyone curious
+about how hard it is to optimise a reaction with a small budget.</p></details>
+<details class="more"><summary>Where are the details?</summary>
+<p>Every report, decision and validation run is public: see <a href="{{ url_for('reports') }}">Reports</a>. The
+<a href="{{ url_for('guide') }}">build guide</a> is the developers' detailed account.</p></details>
+{% endblock %}

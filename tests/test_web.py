@@ -33,6 +33,7 @@ def client(tmp_path: Path) -> Any:
     "path",
     [
         "/",
+        "/start",
         "/reports",
         "/reports/phase1_validation",
         "/decisions",
