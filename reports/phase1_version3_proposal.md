@@ -151,4 +151,4 @@ Within each factor, the descriptors explain 7â€“13% of the ligand effect and 72â
 5. Change 5, bookkeeping: **approve or reject**.
 6. Change 6, the ligand description: **approve 6a, 6b and 6c**, or some of them. Also: does the 0.5 floor apply to calibrated core worlds?
 7. Change 7, the protocol corrections: **approve or reject**.
-8. P1.9: **confirm it waits for the final model** (recommended), or run it now on version 2, knowing it is spent.
+8. P1.9: **decided 27 November: it waits for the final model** (D-074).

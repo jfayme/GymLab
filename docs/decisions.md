@@ -736,3 +736,12 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **P1.9 not run.** The PI asked for it, but it is built on the reference fit, which did not converge (D-069). It is also the one-time test of the ligand extrapolation version 3 will change, so running it now would let test data shape version 3. The proposal asks the PI to confirm that it waits for the final model.
 
 *Gemini review via the PI; PI requests; Claude Code (checks, fixes, runs and proposal).*
+
+## D-074 (27 Nov 2026). PI decisions: P1.9 waits; the end-to-end slice waits for version 3's worlds; its scope
+
+- **P1.9 waits for the final model.** The extended test runs once, on version 3's final model, after a converged reference fit (D-073).
+- **The end-to-end slice waits for version 3.** It plays calibrated worlds only once a converged reference fit exists; version 2's 50-point fit draws are not used as playable calibrated worlds.
+- **Scope of the first slice.** Finding, Learning, Mechanism, Speed and Reasoning (Section 11.2), with random-search and GP-EI agents playing through the episode runner. Mechanism and Speed are first scored against all true links, labelled as such. The correct-structure agent and identifiable links (Section 11.3) follow as the second step.
+- **Next.** Version 3's sign-off (`reports/phase1_version3_proposal.md`, decisions 1–7) is the step everything else waits on.
+
+*PI decisions.*
