@@ -74,7 +74,7 @@ def _graph(designs: pd.DataFrame, components: list[str], conditions: list[str]) 
 def core_metrics(world: Any, designs: pd.DataFrame, components: list[str],
                  conditions: list[str], full_range: float = 100.0) -> dict[str, Any]:  # fmt: skip
     """The core world's statistics (dial 0 is the caller's job: pass the dial-0 world)."""
-    from gymlab.viz.fingerprint import CLIFF, fingerprint, mechanistic_share
+    from gymlab.viz.fingerprint import CLIFF, fingerprint, yield_mechanistic_share
     from gymlab.worlds.measurement import OK
     from gymlab.worlds.truth import truth
 
@@ -90,7 +90,7 @@ def core_metrics(world: Any, designs: pd.DataFrame, components: list[str],
     out["fingerprint"] = fingerprint(designs, seen, components, conditions, g, CLIFF)
     p = world.params
     mech = truth(replace(world, params=replace(p, level_effects={}, pair_effects={})), designs)
-    out["mechanistic_share"] = mechanistic_share(y, mech)
+    out["mechanistic_share"] = yield_mechanistic_share(y, mech)
     return out
 
 

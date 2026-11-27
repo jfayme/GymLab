@@ -59,8 +59,11 @@ def free_variables(model: pm.Model) -> list[str]:
     return [v.name for v in model.free_RVs]
 
 
-def diagnose(idata: Any, names: list[str]) -> Diagnostics:
-    summary = az.summary(idata, var_names=names, kind="diagnostics")
+def diagnose(idata: Any, names: list[str], exact: bool = False) -> Diagnostics:
+    """``exact`` (version 3, D-075): R̂ and ESS unrounded, so "R̂ ≤ 1.01" means what it says
+    (rounded to two decimals it accepted up to 1.0149; D-061)."""
+    summary = az.summary(idata, var_names=names, kind="diagnostics",
+                         round_to="none" if exact else 2)  # fmt: skip
     return Diagnostics(
         rhat_max=float(summary["r_hat"].max()),
         ess_bulk_min=float(summary["ess_bulk"].min()),
@@ -102,14 +105,14 @@ def fit(
         idata = pm.sample(draws=draws, tune=tune, chains=chains, target_accept=target_accept,
                           random_seed=seed, nuts_sampler="numpyro", progressbar=progressbar,
                           compute_convergence_checks=False)  # fmt: skip
-    diag = diagnose(idata, free_variables(model))
+    diag = diagnose(idata, free_variables(model), exact=spec.protocol_version >= 3)
     if retry_short_ess and diag.only_ess_short:
         with model:
             idata = pm.sample(draws=2 * draws, tune=tune, chains=chains,
                               target_accept=target_accept, random_seed=seed + 1,
                               nuts_sampler="numpyro", progressbar=progressbar,
                               compute_convergence_checks=False)  # fmt: skip
-        diag = diagnose(idata, free_variables(model))
+        diag = diagnose(idata, free_variables(model), exact=spec.protocol_version >= 3)
         idata.attrs["gymlab_retry"] = "doubled draws after short ESS"
     if pointwise or train is not None:
         idata.add_groups(log_likelihood=idata.posterior[["loglik"]].rename({"loglik": "y"}))

@@ -23,7 +23,7 @@ import numpy as np
 import pandas as pd
 
 from gymlab.worlds.design import GEOMETRIC, candidate_pool, component_levels, numeric_levels
-from gymlab.worlds.dials import mechanistic_share
+from gymlab.worlds.dials import descriptor_share
 from gymlab.worlds.measurement import FAILED, OK
 from gymlab.worlds.params import GateParams, WorldParams
 from gymlab.worlds.truth import truth
@@ -210,7 +210,7 @@ def landscape(world: World, fine: int = FINE) -> dict[str, Any]:
         "grid_max": round(float(np.max(y)), 2),
         "layers": list(world.layers),
         "names_hidden": bool(world.name_map()),
-        "mechanistic_share": round(mechanistic_share(world.params, world.encoder.encode(pool)), 3),
+        "mechanistic_share": round(descriptor_share(world.params, world.encoder.encode(pool)), 3),
         "pool": {
             "yield_u16": _pack(yp),
             "best": {

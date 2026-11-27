@@ -97,6 +97,7 @@ class ModelSpec:
     # version 3 (D-075): Student-t corrections (factor, ν); the horseshoe on a component's
     # slopes (factor, p0, slab df, slab scale); a GP correction (factor, level descriptor rows)
     heavy_tail: tuple[tuple[str, float], ...] = ()
+    protocol_version: int = 2  # the configuration's version: version 3's rules apply from 3
     horseshoe: tuple[str, float, float, float] | None = None
     gp_residual: tuple[str, tuple[tuple[float, ...], ...]] | None = None
     # structural options (P1.6)
@@ -193,6 +194,7 @@ def model_spec(config: ChemistryConfig, encoder: DesignEncoder, priors: PriorSpe
         ),
         residual_on_side="side" in priors.raw["random_effects"].get("targets", ["cat"]),
         noise_form=form_of(priors.raw),
+        protocol_version=int(config.version),
         **_version3(priors.raw, encoder),
         a0_m=a0,
         b_equiv=b_eq,

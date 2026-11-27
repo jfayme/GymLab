@@ -156,7 +156,7 @@ def cliff_share(y: np.ndarray, g: Graph, jump: float = CLIFF) -> float:
     return float(np.mean(np.asarray(diffs) >= jump)) if diffs else float("nan")
 
 
-def mechanistic_share(y_full: np.ndarray, y_mech: np.ndarray) -> float:
+def yield_mechanistic_share(y_full: np.ndarray, y_mech: np.ndarray) -> float:
     a, b = np.log(np.asarray(y_full) + 0.5), np.log(np.asarray(y_mech) + 0.5)
     return float(1.0 - np.var(a - b) / np.var(a))
 
@@ -197,7 +197,7 @@ def m10(version: int) -> str:
             clean = truth(w, designs)
             mech = truth(replace(w, params=replace(w.params, level_effects={}, pair_effects={})),
                          designs)  # fmt: skip
-            fp["mechanistic_share"] = mechanistic_share(clean, mech)
+            fp["mechanistic_share"] = yield_mechanistic_share(clean, mech)
             nf = fingerprint(designs, clean, CATEGORICAL, ORDERED, g, jump)
             fp.update({f"{k}_noise_free": v for k, v in nf.items()})
         rows.append((name, fp))

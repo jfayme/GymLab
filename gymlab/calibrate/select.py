@@ -391,7 +391,10 @@ def select(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, guard: D
         scores[c.name] = loo_score(idata, c.name, diag, s, enc, y)
 
     method = "loo"
-    if any(sc.pareto_bad_share > PARETO_SHARE_MAX for sc in scores.values()):
+    # version 3 (D-075, change 7): a gate the screen proposed from these same rows is scored
+    # by k-fold, re-screened in every fold; PSIS-LOO would flatter it
+    screened = spec.protocol_version >= 3 and any(c.per_fold for c in cands)
+    if screened or any(sc.pareto_bad_share > PARETO_SHARE_MAX for sc in scores.values()):
         method = "kfold"
         folds = kfold_folds(len(rows), seed)
         for name, (s, _, d) in list(fits.items()):  # the base model first

@@ -17,7 +17,8 @@ from scipy.stats import spearmanr
 from gymlab.config import load_config
 from gymlab.viz.fingerprint import candidate_graph, local_optima
 from gymlab.worlds.design import DesignEncoder, candidate_pool, synthetic_z_tables
-from gymlab.worlds.dials import KNOWN, mechanistic_share, near_best
+from gymlab.worlds.dials import KNOWN, near_best
+from gymlab.worlds.dials import mechanistic_share_with_conditions as mechanistic_share
 from gymlab.worlds.measurement import OK
 from gymlab.worlds.sampler import make_world, sample_prior_params
 from gymlab.worlds.truth import true_yield

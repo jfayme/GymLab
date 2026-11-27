@@ -162,7 +162,7 @@ def residual_part(params: WorldParams, pool: Encoded) -> np.ndarray:
     return np.asarray(log_rate_constants(params, pool) - log_rate_constants(bare, pool))
 
 
-def mechanistic_share(params: WorldParams, pool: Encoded) -> float:
+def mechanistic_share_with_conditions(params: WorldParams, pool: Encoded) -> float:
     """Share of the variance of ln k′_cat over the pool explained by the mechanistic terms
     (descriptors, conditions, gates aside), Section 9.1's world-level check."""
     cat = params.process_index("cat")
@@ -349,3 +349,16 @@ def apply_dials(params: WorldParams, pool: Encoded, dials: dict[str, float],
 
 def describe(dials: dict[str, Any]) -> str:
     return ", ".join(f"{k} {float(v):g}" for k, v in sorted(dials.items())) or "none"
+
+
+def descriptor_share(params: WorldParams, pool: Encoded) -> float:
+    """The mechanistic share, one definition from version 3 on (D-075, 6c): the share of the
+    variance of ln k′_cat over the pool explained by the descriptor terms, conditions and gates
+    excluded, against the structured residuals (per level, per pair, the GP part and any
+    roughness field). The plan's 0.5 floor applies to it, for calibrated core worlds too."""
+    cat = params.process_index("cat")
+    beta = np.asarray(params.lfer.beta)[cat]
+    desc = np.asarray(pool.z) @ beta
+    resid = residual_part(params, pool)[:, cat]
+    vd, vr = float(np.var(desc)), float(np.var(resid))
+    return vd / (vd + vr) if vd + vr > 0 else 1.0

@@ -59,6 +59,12 @@ def trend_sign(x: np.ndarray, y: np.ndarray) -> float:
     return float(r) if np.isfinite(r) else 0.0
 
 
+def _m3v(y: np.ndarray, mean: np.ndarray, val: np.ndarray) -> float:
+    rows = np.flatnonzero(val)
+    best = int(rows[np.argmax(mean[rows])])
+    return float(stats.percentileofscore(y[rows], y[best], kind="weak"))
+
+
 def subsample_metrics(grid: pd.DataFrame, y: np.ndarray, val: np.ndarray, pred: Predictions,
                       lod: float, components: list[str],
                       level_descriptors: dict[str, pd.DataFrame]) -> dict[str, Any]:  # fmt: skip
@@ -77,6 +83,10 @@ def subsample_metrics(grid: pd.DataFrame, y: np.ndarray, val: np.ndarray, pred: 
         "M2_top5_recall": len(set(top) & set(t_hat.tolist())) / len(top),
         "M3_best_percentile": float(stats.percentileofscore(y, y[best], kind="weak")),
         "M3_best_in_top5": bool(best in set(top.tolist())),
+        # change 7 (D-075): the predicted best among the validation rows only, so a model that
+        # reproduces its own calibration points gains nothing from them
+        "M3v_best_percentile": _m3v(y, pred.mean, val),
+        "M3v_best_in_top5": _m3v(y, pred.mean, val) >= 95.0,
         "M4_mae": float(np.mean(np.abs(mv - yv))),
         "M5_coverage90": float(np.mean((yv >= pred.q05) & (yv <= pred.q95))),
         "M6_deadzone_auc": float(roc_auc_score(yv == 0.0, pred.p_zero))

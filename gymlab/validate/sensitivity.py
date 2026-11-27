@@ -282,10 +282,12 @@ def report(version: int) -> str:
             if big:
                 moved.append(f"{v}: {label} {d:+.2f}")
             cells.append(f"**{ev[k]['median']:.2f}**" if big else f"{ev[k]['median']:.2f}")
-        d3 = ev["M3_share_top5"] - ev0["M3_share_top5"]
-        if abs(d3) > MOVE:
-            moved.append(f"{v}: M3 share {d3:+.0%}")
         acc = sum(r["accepted"] for r in recs)
+        d3 = ev["M3_share_top5"] - ev0["M3_share_top5"]
+        # from version 3 (D-075): flagged by count, a move of at least 3 subsamples; a share
+        # over 12-17 fits moves 6-8 points per subsample, so 0.05 flagged single fits (D-064)
+        if (abs(d3) * max(acc, 1) >= 3 - 1e-9) if version >= 3 else abs(d3) > MOVE:
+            moved.append(f"{v}: M3 share {d3:+.0%}")
         lines.append(f"| {v} | {acc}/{len(recs)} | " + " | ".join(cells)
                      + f" | {ev['M3_share_top5']:.0%} |")  # fmt: skip
     lines += ["", "Metrics that move by more than the threshold: "
