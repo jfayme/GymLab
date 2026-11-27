@@ -803,3 +803,11 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   - **The website:** a new pinned checksum for `phosphines_v1.csv` (upload Step 6).
 
 *Claude Code (progress record).*
+- **Update (D-076, later on 27 Nov).** The schema now allows more than three descriptors for a component only with `selection: horseshoe` (`e43dc5f`). The configuration switch to version 3 was tried and works:
+  - version 3 and catalogue v1;
+  - the 20 ligand candidates, plus `selection: horseshoe` on the ligand;
+  - solvent `[dielectric, hba]`;
+  - `vbur_vbur_min` in the literature signs, the literature gate and `alternative_descriptors`;
+  - priors: `noise.form: bounded` with `sigma_tot_lognormal {log_mu: 1.386, log_sd: 0.7}` and `noise_w_beta {a: 2, b: 12}`, `heavy_tail {ligand: 4}`, `gp {factor: ligand}`, and `horseshoe {factor: ligand, p0: 2, slab_df: 4, slab_scale: 1.0}`.
+
+  It was reverted before committing because 25 tests assume version 2's names or version number (test_ligands, test_web's kraken and what-if tests, test_config_schema, test_validate's version check, the threshold-screen tests, test_rates, test_catalogue and others). Next session: reapply the switch, update those tests and `ligands.catalogue` (catalogue version), then run the test chain.
