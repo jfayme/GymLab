@@ -108,6 +108,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
     <li><a href="#sources">Where the ideas came from</a></li>
     <li><a href="#safeguards">Safeguards</a></li>
     <li><a href="#runs">Long runs: the queue</a></li>
+    <li><a href="#v2weak">Version 2: weaknesses and fixes</a></li>
     <li><a href="#discuss">Decisions to discuss</a></li>
     <li><a href="#open">Open questions</a></li>
   </ol>
@@ -115,7 +116,7 @@ footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--line);
 
 <main>
 <header class="intro">
-  <p class="eyebrow">Project guide · state at 26 November 2026</p>
+  <p class="eyebrow">Project guide · state at 27 November 2026</p>
   <h1>GymLab Build Guide</h1>
   <p class="lead">What has been built so far, how each part works, why each design choice was made, and which paper, code base or idea it came from. It is written for someone new to the project. Every technical term is explained in the glossary.</p>
 </header>
@@ -918,6 +919,80 @@ pH from a charge balance over NaOH, sodium disilicate, cysteine and silicic acid
   <li><b>Validation:</b> log the start of version 2 in <code>docs/validation_log.md</code> (commit and priors file), then run <code>uv run python -m gymlab.validate.protocol run --version 2 --workers 6 --only n50</code>. Started around 21:00, it should finish around 11:00 tomorrow.</li>
 </ol>
 <p>Leave out tonight: version 1's learning curve, P1.8 on version 1, M9, P1.9 and the toy SBC.</p>
+</section>
+
+<section id="v2weak">
+<h2>Version 2: its weaknesses, and what to do about each</h2>
+<p>Version 2 passed validation, so nothing below is a reason it failed. These are the places where it is weaker than it could be, written for someone new to the project. <b>None of the fixes has been built or tested.</b> They are proposals for a possible version 3, and whether to make one is your decision.</p>
+<div class="callout">
+<p><b>Three words used below</b></p>
+<dl class="terms">
+  <dt>A fit</dt><dd>Teaching the model one set of 50 real experiments: finding the values of its unknown numbers (rates, slopes, noise levels) that agree with those 50 results.</dd>
+  <dt>Chains</dt><dd>A fit sends four independent explorers through the space of possible values. If all four end up describing the same answer, the fit is trusted.</dd>
+  <dt>A rejected fit</dt><dd>One where the explorers disagree (the agreement score R̂ is too high) or have not explored enough (too few effective samples, ESS). Its answer cannot be trusted, so it is set aside and does not count in the scores.</dd>
+</dl>
+</div>
+<div class="table-scroll"><table>
+<thead><tr><th>#</th><th>Weakness, in one line</th><th>Suggested fix</th><th>Confidence the fix helps</th></tr></thead>
+<tbody>
+<tr><td>1</td><td class="wrap-ok">Over a third of fits were set aside: 37 of 100 (version 1: 12 of 60 at 50 points)</td><td class="wrap-ok">Rebuild the noise part of the model so its settings cannot trade off against each other</td><td class="wrap-ok"><span class="tag warn">medium</span></td></tr>
+<tr><td>2</td><td class="wrap-ok">The model never learnt the activity cliff: no gate in any of the 100 fits</td><td class="wrap-ok">Let a gate fade in gradually, instead of a yes-or-no decision at a threshold</td><td class="wrap-ok"><span class="tag warn">medium</span> for the idea; <span class="tag todo">low</span> that it works at 50 points</td></tr>
+<tr><td>3</td><td class="wrap-ok">The rule "R̂ at most 1.01" is slightly looser than it reads: in practice it means below 1.015</td><td class="wrap-ok">Write the rule as applied, or compare unrounded values</td><td class="wrap-ok"><span class="tag ok">high</span> that it is right; <span class="tag todo">low</span> that it matters</td></tr>
+<tr><td>4</td><td class="wrap-ok">A fit that fails only on R̂ gets no second try; one that fails only on ESS does</td><td class="wrap-ok">One retry with longer chains, written into the rules before it is used</td><td class="wrap-ok"><span class="tag todo">low</span></td></tr>
+</tbody></table></div>
+
+<h3>1. Too many fits were set aside</h3>
+<p><b>What happened.</b> 37 of the 100 fits were rejected. Only 38 of the 60 fits with 50 experiments were usable for the scores, against 48 in version 1. The results still passed, but they rest on fewer fits, so they are less precise.</p>
+<p><b>Why.</b> I reran two rejected fits on their own 50 experiments, without touching any validation data, to see where the explorers disagreed. In both, the trouble was in the <i>noise</i> part of the model: how much measured yields scatter around the model's prediction. The model has three settings for this:</p>
+<ul>
+  <li>a fixed scatter, in yield points;</li>
+  <li>a scatter proportional to the yield;</li>
+  <li>how much ligands differ from each other beyond what their descriptors explain.</li>
+</ul>
+<p>With only 50 results these three can stand in for each other. For example, "more fixed scatter, less proportional scatter" fits almost as well as the reverse. The explorers then drift slowly along that trade-off and never agree. Two other signs point the same way: the proportional scatter was set mostly by its prior, not by the data, in 98% of fits, and it was the one parameter the simulation check (SBC) flagged.</p>
+<p><b>Suggested fix.</b> Describe the noise differently: one setting for the total scatter, and one for how that total splits between fixed and proportional. The data pin the total down well. The split can stay uncertain without dragging the rest of the fit with it. This is a standard remedy for this kind of trade-off.</p>
+<p><b>How confident: <span class="tag warn">medium</span>.</b> It is the right medicine for what I saw, but it is untested, and it may treat a symptom, since weakness 2 is a likely root cause. There is an early hint from the sensitivity runs. With the noise prior made twice as wide, 17 of 20 fits were accepted, against 14 of 20 for the unchanged model run with a different random seed. A change of seed alone moved acceptance from 12 to 14 of 20, though, so a gap of three is suggestive, not proof.</p>
+<p><b>How to check it cheaply first.</b> Rerun the simulation check (SBC), and refit the rejected fits on their own 50 experiments. If acceptance rises clearly, without any score being looked at, the fix is worth a validation run.</p>
+
+<h3>2. The model never learnt the activity cliff</h3>
+<p><b>What happened.</b> Some ligands simply do not work: below a certain size, yields collapse. This is the activity cliff, and the model represents it with a <i>gate</i>. Version 1 was told about the cliff from the literature. Version 2 must find it from the 50 experiments alone, and all 100 fits ended up without one.</p>
+<p><b>Why.</b> Finding a gate takes two steps. A screen proposes one, then a strict rule decides whether to keep it: the gate must improve the predicted fit by a clear margin (Δelpd at least 4, and at least 2 standard errors). A test on simulated worlds with a planted cliff gave these results:</p>
+<ul>
+  <li>the screen proposed the true cliff in two thirds of cases;</li>
+  <li>the rule kept it only one time in five;</li>
+  <li>it never kept a false gate.</li>
+</ul>
+<p>So the rule is safe, but very cautious at 50 experiments. Without a gate, the model has to explain the dead ligands some other way. It uses the noise settings, which feeds weakness 1.</p>
+<p><b>Suggested fixes, in order of preference.</b></p>
+<ol>
+  <li><b>A gate that fades in.</b> Always include a possible gate, with a prior saying "probably no effect". The data then decide how strong it is, by degrees, instead of a yes-or-no decision at a threshold. The screen's proposal is still used, without the all-or-nothing step.</li>
+  <li><b>A lower bar for keeping gates.</b> Simpler, but it would keep more false gates. The false-alarm rate would have to be measured again on simulated worlds, and the bar never chosen by looking at validation scores.</li>
+  <li><b>Accept the limit.</b> State that gates are rarely learnable from 50 experiments, and that they matter for larger data sets and the reference fit.</li>
+</ol>
+<p><b>How confident.</b> <span class="tag warn">medium</span> that fix 1 is the principled choice. <span class="tag todo">low</span> that it will make gates appear at 50 experiments, because 50 results carry little information about a cliff. Fix 1 also adds complexity, and it could make mixing worse rather than better. One hint that the cliff matters: with the literature's gate and signs imposed, 16 of 20 fits were accepted (14 of 20 without), including one that version 2 had rejected. Again, the gap is small.</p>
+<p><b>How to check it cheaply first.</b> The selection-recovery study on simulated worlds measures exactly this: how often a planted cliff is learnt, and how often a false one appears. It takes about 7 worker-hours.</p>
+<p><b>A caution.</b> Changing how gates are kept, after seeing that validation kept none, risks tuning the model towards a result. Any change must be argued for and tested on simulated worlds only (D-052).</p>
+
+<h3>3. The R̂ rule is slightly looser than it reads</h3>
+<p><b>What happened.</b> The rule says a fit is trusted when its agreement score R̂ is at most 1.01. The software rounds R̂ to two decimals first, so 1.014 counts as 1.01 and passes. In practice the rule has been "below 1.015", in every version and in the simulation checks alike.</p>
+<p><b>Suggested fix.</b> Write the rule as it is applied, or compare unrounded values from version 3 onwards.</p>
+<p><b>How confident.</b> <span class="tag ok">high</span> that it is right to fix; <span class="tag todo">low</span> that it matters. Every version was judged by the same rounded rule, so comparisons between them hold. The strict value would reject a few more fits.</p>
+
+<h3>4. A fit that fails only on R̂ gets no second try</h3>
+<p><b>What happened.</b> A fit that fails only because the explorers took too few effective samples is rerun once, with twice as many steps. A fit that fails on R̂ is not, even when it is only just over the line.</p>
+<p><b>Suggested fix.</b> One retry with longer chains when R̂ is at most 1.05 and nothing else fails, written into the rules before any version uses it.</p>
+<p><b>How confident: <span class="tag todo">low</span>.</b> It may rescue a few borderline fits. But in the one case I examined closely, longer chains did not help: the cause was the shape of the problem (weakness 1), not the length of the run. It treats a symptom.</p>
+
+<h3>Not weaknesses of the model: four bugs in the tools, all fixed</h3>
+<ul>
+  <li>A logging line stopped the overnight queue (D-059).</li>
+  <li>Learning-curve subsamples shared random seeds with the main ones when run on their own (D-060).</li>
+  <li>The public website could not build worlds without a data file that is never shared (D-062).</li>
+  <li>Two sensitivity variants changed the detection limit in one place but not the other (D-063).</li>
+</ul>
+<div class="callout">
+<p><b>My suggestion.</b> Test fixes 1 and 2.1 on simulated worlds first, separately and together. That is about a day of computing, and no validation data is used. A version 3 is worth a validation run only if acceptance rises clearly and the selection-recovery test still keeps no false gates. A version 3 would count towards the plan's limit of five validation versions.</p>
+</div>
 </section>
 
 <section id="discuss">
