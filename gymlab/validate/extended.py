@@ -64,8 +64,13 @@ def extended_context() -> dict[str, Any]:
     return c
 
 
-def extend_new_levels(draws: dict[str, np.ndarray], factor: str, n_new: int,
-                      rng: np.random.Generator, nu: float | None = None) -> dict[str, np.ndarray]:
+def extend_new_levels(
+    draws: dict[str, np.ndarray],
+    factor: str,
+    n_new: int,
+    rng: np.random.Generator,
+    nu: float | None = None,
+) -> dict[str, np.ndarray]:
     """Posterior draws for the model with ``n_new`` levels of ``factor`` appended (D-077).
 
     The model is non-centred, so each new level's standardised parts are drawn from their
@@ -79,7 +84,7 @@ def extend_new_levels(draws: dict[str, np.ndarray], factor: str, n_new: int,
     out = dict(draws)
     for k in list(out):
         if k == f"re_{factor}":
-            new = (rng.standard_t(nu, size=(s, n_new)) if nu else rng.normal(size=(s, n_new)))
+            new = rng.standard_t(nu, size=(s, n_new)) if nu else rng.normal(size=(s, n_new))
             out[k] = np.concatenate([out[k], new], axis=1)
         elif k.startswith(f"re_{factor}_"):
             extra = rng.normal(size=(s, n_new, *out[k].shape[2:]))
