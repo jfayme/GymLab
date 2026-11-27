@@ -778,3 +778,28 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **The website** keeps working throughout: with no tables installed it builds synthetic descriptors for whatever the configuration lists. Once catalogue v1 is in, the kraken upload (Step 6) uses the new table and checksum.
 
 *PI decisions; Claude Code (plan).*
+
+## D-076 (27 Nov 2026). Version 3 build: steps 1–7 done; what step 8 must do
+
+- **Done** (each with tests; version 2 unchanged throughout; 292 tests pass):
+  1. **Catalogue v1** (`824d613`). 20 kraken representatives, one medoid per correlation cluster, the cluster count set by the components for 90% of the variance. Jolliffe B4 picked one property twice in a test and was replaced. Plus Lapkin's solvents (dielectric, HBA).
+  2. **Bounded noise and matched censoring** (`7df995c`; `calibrate/noise.py`; priors `noise.form: bounded`).
+  3–5. **Student-t ligand corrections, the horseshoe and the GP correction** (`cede2b8`). Priors keys: `random_effects.heavy_tail`, `beta.horseshoe`, `random_effects.gp`. New kraken ligands inherit the GP part.
+  6. **Protocol corrections** (`aaa31cc`), keyed to configuration version ≥ 3. The canonical mechanistic share is `worlds/dials.descriptor_share`; `protocol.mechanistic_share` uses the same definition on posterior means.
+  7. **The reference-fit procedure** (`8382a5f`; `sensitivity.reference_procedure`).
+- **Step 8, still to do.**
+  - **Configuration version 3, in place** (as for version 2, D-052): `version: 3`, `catalogue: v1`, the 20 ligand representatives (`docs/descriptor_catalogue_v1.md`) and solvent `[dielectric, hba]`. Kraken's `vbur_vbur_min` replaces v0's `vbur_min` in the literature signs, the literature gate and `alternative_descriptors`.
+  - **Code and tests that still assume version 2's names:** `worlds/ligands.catalogue` must read `phosphine_table(config.catalogue)`. The tests naming `ligand.vbur_min` or `("vbur_min", "vmin")` must be updated.
+  - **Version 3 priors:** `noise.form: bounded` (σ_tot log-normal, w beta, set so that D-051's rules pass); `heavy_tail: {ligand: 4}`; `gp: {factor: ligand}`; `horseshoe: {factor: ligand, p0: placeholder}`.
+  - **Then the chain:**
+    1. the prior predictive check (D-051);
+    2. Arm B (a new `audit/data_requirements.py`, simulated worlds), which sets p0;
+    3. pre-registration (validation log: commit, configuration version, priors SHA-256, catalogue v1, seeds);
+    4. SBC (100);
+    5. validation (100 subsamples plus Arm A's learning curve to 800);
+    6. P1.8;
+    7. M9 and M10;
+    8. the dial study.
+  - **The website:** a new pinned checksum for `phosphines_v1.csv` (upload Step 6).
+
+*Claude Code (progress record).*
