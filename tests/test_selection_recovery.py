@@ -77,6 +77,7 @@ def test_summary_counts(arm: str) -> None:
 def test_wilson_interval_and_skipped_worlds() -> None:
     lo, hi = sr.wilson(6, 12)
     assert 0.2 < lo < 0.3 and 0.7 < hi < 0.8
+    assert sr.wilson(0, 10)[0] == 0.0 and sr.wilson(10, 10)[1] == 1.0  # no "-0%" in the report
     skipped = {"world": 1, "arm": "gated", "skipped": "no clear cliff", "seconds": 0.0}
     s = sr.summary([skipped])
     assert s["skipped"] == 1 and s["n_gated"] == 0

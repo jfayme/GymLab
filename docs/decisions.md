@@ -455,3 +455,21 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **The GPU (RTX 5090 Laptop) is not used, for two reasons.** JAX has no CUDA build for native Windows, so the GPU would need a separate WSL2 environment with new dependencies, and dependencies are not changed inside a phase. The fits are also a poor fit for a GPU: CLAUDE.md requires float64, which consumer GPUs run at about 1/64 of their float32 speed. Each fit is a sequential NUTS chain on 50 points, where kernel-launch overhead would dominate. Parallelism across fits, on the CPU, is the effective lever.
 
 *PI request; Claude Code (assessment and change).*
+**D-061 (27 Nov 2026). Selection recovery's result, and why version 2's fits mix poorly. For the PI's review.**
+- **Selection recovery** (`reports/phase1_selection_recovery_shields_direct_arylation.md`): 10 prior worlds with a planted clear cliff and the same 10 without one, at 50 random designs each. 4 further worlds had no clear cliff to plant.
+  - The screen nominated the planted gate in 6 of the 9 worlds whose base fit passed (D-053 measured 60% on clear cliffs).
+  - The elpd rule kept it in 2 of those 6 (Δelpd 4.1 and one other). The rest stayed below the rule: median Δelpd 3.2, against a threshold of 4 and 2 SE.
+  - Over all 10 gated worlds the rule kept the planted gate in 20% (95% Wilson interval 6–51%). It kept a gate in no null world (0 of 10; interval 0–28%), including one where the screen proposed a false gate.
+  - Reading: at 50 points the rule is conservative. It rarely adds a false gate but usually misses a true one. The cost is the Δelpd threshold, not the screen. Version 2's validation will therefore mostly score the base model.
+- **Version 2's rejected fits.** Early in the validation run, most finished fits failed their diagnostics on mixing (R̂ 1.02–1.05, bulk ESS 88–299). Rejected fits finish first because selection stops at once, so the early share is biased upwards; the final count comes with the report. To find the cause, one rejected subsample's base fit (`n50_random_04`) was refitted exactly as `select` runs it (same seed, calibration rows only, through its DataGuard; no validation row read, no metric computed).
+  - The worst-mixing parameters are not slopes or gates, and no chain sits in a mirror-image mode, so sign-free slopes are not the cause.
+  - The worst-mixing parameter is the noise term `sigma_abs`, with chain means 10.3, 10.2, 11.4 and 7.3 against a within-chain sd of about 6. Next come `sigma_rel` and `tau_ligand`, followed by the ligand random effects. One chain moves slowly along a ridge where absolute noise, relative noise and the ligand random-effect scale trade off.
+  - This matches the one SBC flag: `sigma_rel`, at 1% per parameter (D-058).
+  - Likely mechanism: version 1's literature gate on `vbur_min` explained the inactive-ligand dead zone. Version 2's base model, with no gate kept, leaves it to slopes, ligand effects and inflated noise. Every subsample so far has selected the base structure.
+- **Not acted on during the run.** Changing the noise model or the sampler mid-run would mix two configurations in one validation version. Rejected fits are excluded and named in the report, as in version 1.
+- **Options for a version 3,** none of which depends on a validation score:
+  1. Reparameterise the noise as a total scale and an absolute-to-relative split, which removes the ridge.
+  2. Fixed in advance: retry once with longer chains when R̂ ≤ 1.05 is the only failure, as already done for short ESS.
+  3. Revisit the Δelpd threshold for gates at small n, or keep a gate prior from the literature as the reference structure. The PI rejected a score-dependent adoption rule (D-052), so this needs care.
+
+*Claude Code (analysis); PI to review.*
