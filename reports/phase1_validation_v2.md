@@ -97,13 +97,56 @@ Comparison method: kfold 63, loo 37
   - beta_cat[solvent.dielectric] / beta_side[solvent.dielectric]: 16%
   - beta_cat[ligand.vbur_min] / beta_side[ligand.vbur_min]: 14%
 
-## M9
+## Sensitivity analyses (Section 6.8)
 
-Not yet run.
+20 n_cal = 50 subsamples (random and space-filling 00–09), each with the structure it selected in version 2. Medians; **bold** marks a move of more than 0.05 from version 2 on the same subsamples (M4 in yield points: more than 5).
 
-## M10
+| Variant | Fits accepted | M1 ρ | M2 | M5 | M6 | M4 (yield %) | M3 in top 5% |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| version 2 | 12/20 | 0.72 | 0.42 | 0.89 | 0.91 | 13.77 | 58% |
+| noise_half | 13/20 | 0.76 | 0.42 | 0.90 | 0.92 | 13.74 | 62% |
+| noise_double | 17/20 | 0.71 | 0.43 | 0.93 | 0.90 | 13.39 | 65% |
+| gate_off | 14/20 | 0.73 | 0.41 | 0.91 | 0.91 | 13.62 | 57% |
+| literature | 16/20 | 0.74 | 0.40 | 0.91 | 0.91 | 13.16 | 69% |
+| lod_0.5 | 16/20 | 0.70 | 0.41 | 0.90 | 0.90 | 13.64 | 69% |
+| lod_2 | 17/20 | 0.73 | 0.43 | 0.90 | 0.91 | 13.16 | 65% |
+| alt_descriptors | 15/20 | 0.71 | 0.38 | 0.92 | 0.91 | 13.47 | 73% |
+| template_T2 | 15/20 | 0.68 | 0.37 | 0.89 | 0.90 | 13.53 | 60% |
 
-Not yet run.
+Metrics that move by more than the threshold: noise_double: M3 share +6%; literature: M3 share +10%; lod_0.5: M3 share +10%; lod_2: M3 share +6%; alt_descriptors: M3 share +15%.
+
+
+## M9: optimiser behaviour
+
+GP-EI (BoTorch qLogEI, batch 5) and random search, 50 seeds each; experiments to reach 90% of the landscape maximum (cap 300; a run that never reaches it counts as 305).
+
+| Strategy | Real grid (median) | Sampled worlds (median, pooled) | World / real |
+| --- | --- | --- | --- |
+| gp_ei | 32 | 15 | 0.46 |
+| random | 68 | 20 | 0.30 |
+
+- Worlds: 12; median GP-EI effort per world ranges 10–25.
+- Ordering (GP-EI faster than random): real True, worlds True.
+- EDBO's published GP-EI runs (batch 5): median 18 experiments to 90% of the grid maximum (50 of 50 runs reach it within their 100 experiments).
+- **M9 pass (same ordering; ratios within 0.5–1.5): no.**
+
+
+## M10: landscape fingerprint (Appendix D)
+
+Real grid: measured yields. Worlds: 12 sampled dial-0 worlds, draw 0 of each accepted fit among the first 20 random n_cal = 50 subsamples (rejected fits are not used), measured once (as the real grid is) and, in the last column, noise-free. No pass level is agreed yet (R18); reported for version 0.1.
+
+| Statistic | Real grid | Worlds, measured (median; 10–90%) | Worlds, noise-free (median) |
+| --- | --- | --- | --- |
+| local_optima | 11 | 8 (4.2–17) | 2 |
+| global_basin_share | 0.0637 | 0.0394 (0.0134–0.129) | 0.809 |
+| interaction_share | 0.264 | 0.341 (0.228–0.488) | 0.0767 |
+| correlation_length | 0.979 | 0.995 (0.912–1.39) | 1.26 |
+| fitness_distance_corr | -0.19 | -0.192 (-0.252–-0.000913) | -0.333 |
+| cliff_share | 0.228 | 0.229 (0.163–0.278) | 0.207 |
+| gp_ei_effort | 32.5 | 17.5 (10–25) | nan |
+
+- Mechanistic share of the worlds (ln yield explained without residual effects): median 0.24 (range 0.00–0.48).
+
 
 ## Verdict
 

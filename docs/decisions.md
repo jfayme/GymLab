@@ -490,3 +490,23 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Fix:** the LOD variants now set both values. Every variant's model was then built without fitting to check the rest: all eight build, and `template_T2` needs only the B equivalents, which the configuration gives. Test: `test_lod_variants_change_the_configuration_too`. The variant code was fixed at 13:21 while the run was going. Tasks started afterwards used the fix and were accepted; the 34 that failed earlier are retried by a second `sensitivity run` once part b's first pass ends, and the sensitivity report is then rewritten. Only the LOD branch changed, so no other variant's result depends on when it ran.
 
 *Claude Code (found while monitoring; fix).*
+**D-064 (27 Nov 2026). P1.8, M9 and M10 on version 2: M9 fails. For the PI.** Part b finished at 13:42 (`reports/phase1_validation_v2.md`, now with all three sections).
+- **P1.8, sensitivity:** 160 variant fits, with the detection-limit variants retried after D-063. No variant moves M1, M2, M5, M6 or M4 beyond the plan's threshold (0.05; 5 yield points for M4). The report flags M3 in five variants, by +6 to +15 points, but M3 is a share over 12–17 accepted fits, so one subsample moves it by 6–8 points. A threshold of 0.05 is finer than that resolution, so these flags are not evidence of sensitivity. Acceptance rose in most variants, from 12 of 20 to between 13 and 17. With the literature's signs and gate imposed, M1 is 0.74 against 0.72, M2 0.40 against 0.42, and acceptance 16 of 20 against 12. So the literature knowledge helps the fits converge more than it changes the predictions.
+- **M9 fails** (Section 7: "same ordering, ratio of medians within 0.5–1.5"). Experiments to reach 90% of the maximum, median:
+  - GP-EI: 15 in the sampled worlds, 32 on the real grid (ratio 0.46);
+  - random search: 20 against 68 (ratio 0.30);
+  - the ordering is the same in both.
+  Two readings, not yet separated:
+  1. **The worlds are too easy.** Noise-free, the global basin covers 81% of a world's designs, against 6% on the real grid (M10).
+  2. **Our GP-EI replay on the real grid is weaker than EDBO's.** The published median is 18 experiments, against our 32. That would explain the GP-EI ratio but not the random-search one.
+  Deviation from the plan: 12 worlds instead of 20, because worlds are built only from accepted fits (draw 0 of the accepted fits among the first 20 random subsamples).
+- **M10** (no pass level yet, R18). Measured once, the worlds match the real grid closely on:
+  - cliff share: 0.229 against 0.228;
+  - correlation length: 1.00 against 0.98;
+  - fitness–distance correlation: −0.19 against −0.19.
+  Local optima are fewer (8 against 11), and the interaction share is higher (0.34 against 0.26).
+- **Failure protocol (Section 7).** Step 1, report the failed metric and its margin, is done above. Steps 2–4 are for the PI to start: ablations on calibration subsamples, a change justified by calibration evidence or a chemical argument (never by these scores), then a new version. Two checks would separate the readings without touching validation scores:
+  - replay GP-EI on the real grid with EDBO's own settings (features and initial design), to see whether our 32 becomes 18;
+  - measure how much of a world's top region is a broad plateau in the prior predictive worlds, which use no validation data.
+
+*Claude Code (report); PI to decide.*
