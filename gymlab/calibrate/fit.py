@@ -87,6 +87,7 @@ def fit(
     target_accept: float = 0.99,
     progressbar: bool = False,
     retry_short_ess: bool = True,
+    initvals: dict[str, Any] | None = None,
     pointwise: bool = False,
     train: np.ndarray | None = None,
 ) -> tuple[Any, Diagnostics]:
@@ -103,6 +104,7 @@ def fit(
     model = build_model(spec, priors, enc, y=y, pointwise=pointwise, train=train)
     with model:
         idata = pm.sample(draws=draws, tune=tune, chains=chains, target_accept=target_accept,
+                          initvals=initvals,
                           random_seed=seed, nuts_sampler="numpyro", progressbar=progressbar,
                           compute_convergence_checks=False)  # fmt: skip
     diag = diagnose(idata, free_variables(model), exact=spec.protocol_version >= 3)

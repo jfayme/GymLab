@@ -217,6 +217,70 @@ def worst_parameters(idata: Any, n: int = 12) -> dict[str, dict[str, Any]]:
             for k in worst.index}  # fmt: skip
 
 
+REF_STARTS, REF_CHAINS, REF_GAP = 20, 8, 10.0
+
+
+def reference_procedure(spec: Any, priors: Any, guard: Any, rows: list[int], enc: Any,
+                        y: np.ndarray, seed: int) -> tuple[Any, Any, dict[str, Any]]:  # fmt: skip
+    """Version 3's reference fit (D-075, change 4; pre-registered): the posterior mode from
+    ``REF_STARTS`` seeded optimiser starts, ``REF_CHAINS`` chains started at the best one, and,
+    if the chains still disagree, the split-chain rule. Chains are grouped by mean log density
+    (a gap above ``REF_GAP`` separates groups); the best group is kept only if it lies at least
+    ``REF_GAP`` above every other, otherwise the fit stays rejected and no fitted world is
+    built from it (D-069: the gap was about 35 there)."""
+    import pymc as pm
+
+    from gymlab.calibrate.fit import diagnose, fit
+    from gymlab.calibrate.model import build_model
+
+    model = build_model(spec, priors, enc, y=y)
+    names = [v.name for v in model.free_RVs]
+    starts: list[float] = []
+    best: dict[str, Any] | None = None
+    best_lp = -np.inf
+    with model:
+        logp = model.compile_logp()
+        base = model.initial_point()
+        for k in range(REF_STARTS):
+            r = np.random.default_rng(np.random.SeedSequence([seed, 0x5A, k]))
+            start = {n: v + r.normal(0.0, 1.0, size=np.shape(v)) for n, v in base.items()}
+            try:
+                point = pm.find_MAP(start=start, progressbar=False, maxeval=5000)
+                lp = float(logp({n: point[n] for n in base}))
+            except Exception:  # a start that fails to optimise is recorded and skipped
+                starts.append(float("nan"))
+                continue
+            starts.append(round(lp, 2))
+            if lp > best_lp:
+                best_lp, best = lp, point
+    init = {n: best[n] for n in names} if best is not None else None
+    idata, diag = fit(spec, priors, guard, rows, enc, y, seed=seed, chains=REF_CHAINS,
+                      initvals=init)  # fmt: skip
+    lp_chain = idata.sample_stats["lp"].values.mean(axis=1)
+    order = np.argsort(-lp_chain)
+    groups: list[list[int]] = [[int(order[0])]]
+    for i in order[1:]:
+        if lp_chain[groups[-1][-1]] - lp_chain[i] > REF_GAP:
+            groups.append([int(i)])
+        else:
+            groups[-1].append(int(i))
+    decision = "accepted" if diag.accepted else "rejected"
+    if not diag.accepted and len(groups) > 1:
+        top, nxt = groups[0], groups[1]
+        if min(lp_chain[top]) - max(lp_chain[nxt]) >= REF_GAP and len(top) >= 2:
+            kept = idata.sel(chain=sorted(top))
+            names_d = [v for v in kept.posterior.data_vars if kept.posterior[v][0, 0].size <= 200]
+            diag = diagnose(kept, names_d, exact=True)
+            idata = kept
+            state = "accepted" if diag.accepted else "still rejected"
+            decision = f"best group of {len(top)} chains kept ({state})"
+        else:
+            decision = "rejected: no group clearly best"
+    procedure = {"starts_logp": starts, "chain_logp": [round(float(x), 1) for x in lp_chain],
+                 "groups": groups, "decision": decision}  # fmt: skip
+    return idata, diag, procedure
+
+
 def reference_fit(version: int, seed: int) -> Path:
     """All 1,728 points, modal structure of version ``version``; saves the posterior."""
     from gymlab.validate.protocol import CONFIG as SHIELDS
@@ -233,7 +297,12 @@ def reference_fit(version: int, seed: int) -> Path:
     guard = DataGuard.build(f"{CONFIG}_reference_fit", calibration=rows)
     y = grid["yield"].to_numpy(dtype=float)
     start = time.perf_counter()
-    idata, diag = fit(spec, c["priors"], guard, rows, e_all, y, seed=seed)
+    procedure: dict[str, Any] | None = None
+    if version >= 3:  # D-075, change 4: several starts and the split-chain rule
+        idata, diag, procedure = reference_procedure(spec, c["priors"], guard, rows, e_all, y,
+                                                     seed)  # fmt: skip
+    else:
+        idata, diag = fit(spec, c["priors"], guard, rows, e_all, y, seed=seed)
     REF_OUT.mkdir(parents=True, exist_ok=True)
     draws = posterior_draws(idata, POSTERIOR_DRAWS, seed + 1)
     np.savez_compressed(REF_OUT / f"v{version}_posterior.npz",
@@ -243,7 +312,7 @@ def reference_fit(version: int, seed: int) -> Path:
                         for k, v in modal_structure(version).items()},
             "accepted": diag.accepted, "diagnostics": diag.__dict__,
             "seconds": time.perf_counter() - start, "seed": seed,
-            "worst_rhat": worst_parameters(idata)}  # fmt: skip
+            "worst_rhat": worst_parameters(idata), "procedure": procedure}  # fmt: skip
     path = REF_OUT / f"v{version}.json"
     path.write_text(json.dumps(meta, indent=1, default=float), encoding="utf-8")
     return path
