@@ -51,11 +51,40 @@ class World:
 
     @property
     def card(self) -> ExperimentCard:
-        return build_card(self.config, self.world_id)
+        return build_card(self.config, self.world_id, rename=self.name_map())
 
     def measure(self, designs: pd.DataFrame, round_index: int) -> Observations:
         """Noisy observations of a batch. Seeded by (world seed, round), so a replay of the
-        same round gives the same numbers."""
+        same round gives the same numbers. The noise dial's extra terms (D-067) draw from
+        their own streams, so at dial 0 nothing changes."""
         rng = np.random.default_rng(np.random.SeedSequence([self.seed, round_index]))
-        mu = true_yield(self.params, self.encoder.encode(designs))
-        return measure(mu, self.params.noise, rng)
+        enc = self.encoder.encode(designs)
+        n = self.params.noise
+        shift = None
+        if n.process_sd > 0:  # per-run shifts of each ln k′ before integration
+            prng = np.random.default_rng(np.random.SeedSequence([self.seed, round_index, 1]))
+            shift = prng.normal(0.0, n.process_sd, size=(len(designs), len(self.params.processes)))
+        mu = true_yield(self.params, enc, shift=shift)
+        offset = 0.0
+        if n.round_sd > 0:  # one offset shared by the batch
+            b = np.random.default_rng(np.random.SeedSequence([self.seed, round_index, 2]))
+            offset += float(b.normal(0.0, n.round_sd))
+        if n.drift_sd > 0 and round_index > 0:  # a random walk across rounds, fixed per world
+            walk = np.random.default_rng(np.random.SeedSequence([self.seed, 3]))
+            offset += float(walk.normal(0.0, n.drift_sd, size=round_index).sum())
+        return measure(mu, n, rng, offset=offset)
+
+    def name_map(self) -> dict[str, dict[str, str]]:
+        """Anonymous names for component levels on the card (alignment dial above 0.5,
+        D-067): factor -> {real level: anonymous ID}; empty when names are shown."""
+        if self.dials.get("alignment", 0.0) <= 0.5:
+            return {}
+        from gymlab.worlds.design import component_levels
+
+        out = {}
+        for k, (f, levels) in enumerate(component_levels(self.config).items()):
+            order = np.random.default_rng(np.random.SeedSequence([self.seed, 4, k])).permutation(
+                len(levels)
+            )
+            out[f] = {lv: f"{f}-{chr(65 + int(j))}" for lv, j in zip(levels, order, strict=True)}
+        return out

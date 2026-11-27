@@ -88,7 +88,7 @@ def test_explorer_is_one_page_and_serves_the_true_landscape(
     dialled = client.get("/api/v1/worlds/1/landscape?sparsity=0.52").get_json()
     assert dialled["dials"] == {"sparsity": 0.5}  # rounded to 0.05, so caches are shared
     assert dialled["pool"]["inactive_share"] > body["pool"]["inactive_share"]
-    assert client.get("/api/v1/worlds/1/landscape?noise=0.3").status_code == 400
+    assert client.get("/api/v1/worlds/1/landscape?colour=0.3").status_code == 400
     assert client.get("/api/v1/worlds/9/landscape").status_code == 404
     runner._world.cache_clear()
 
@@ -168,7 +168,7 @@ def test_sparsity_dial_through_the_api_and_the_play_form(client: Any) -> None:
     assert r.status_code == 201
     eid = r.get_json()["episode_id"]
     assert client.get(f"/api/v1/episodes/{eid}").get_json()["dials"] == {"sparsity": 0.5}
-    for bad in ({"sparsity": 3}, {"noise": 0.2}, "high"):
+    for bad in ({"sparsity": 3}, {"colour": 0.2}, "high"):
         r = client.post("/api/v1/episodes", json={"dials": bad})
         assert r.status_code == 400 and "dial" in r.get_json()["error"]
     assert client.post("/play/start", data={"sparsity": "1"}).status_code == 302

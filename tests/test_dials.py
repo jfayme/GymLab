@@ -83,7 +83,9 @@ def test_the_optimum_stays_high_and_inactive_designs_get_more_common() -> None:
 def test_unknown_or_out_of_range_dials_are_rejected() -> None:
     params = sample_prior_params(CFG, ENC, 1)
     with pytest.raises(ValueError, match="unknown dials"):
-        apply_dials(params, POOL, {"noise": 0.3})
+        apply_dials(params, POOL, {"colour": 0.3})
+    with pytest.raises(ValueError, match=r"\[0, 1\]"):
+        apply_dials(params, POOL, {"roughness": 2.0})
     with pytest.raises(ValueError, match=r"\[0, 1\]"):
         apply_sparsity(params, POOL, 1.5)
 
@@ -102,7 +104,8 @@ def test_episode_dials_are_checked_stored_and_applied(tmp_path: Path) -> None:
 
     assert check_dials(None) == {} and check_dials({"sparsity": "0"}) == {}
     assert check_dials({"sparsity": "0.5"}) == {"sparsity": 0.5}
-    for bad in ({"noise": 0.1}, {"sparsity": 2}, {"sparsity": "lots"}, ["sparsity"]):
+    assert check_dials({"noise": 0.1, "roughness": 1}) == {"noise": 0.1, "roughness": 1.0}
+    for bad in ({"colour": 0.1}, {"sparsity": 2}, {"sparsity": "lots"}, ["sparsity"]):
         with pytest.raises(EpisodeError):
             check_dials(bad)
     store = Store(tmp_path / "e.db")

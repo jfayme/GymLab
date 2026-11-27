@@ -47,7 +47,25 @@ def log_rate_constants(params: WorldParams, enc: Encoded) -> np.ndarray:
     out = ln_k(params.lfer, jnp.asarray(enc.z), jnp.asarray(params.pairs, dtype=int),
                jnp.asarray(enc.concentration), jnp.asarray(enc.temperature), params.c_ref,
                params.t_ref_c, u)  # fmt: skip
-    return np.asarray(out)
+    lk: np.ndarray = np.asarray(out)
+    if params.roughness is not None:  # roughness dial (D-067)
+        lk = lk + rough_field(params, enc)
+    return lk
+
+
+def field_inputs(enc: Encoded) -> np.ndarray:
+    """The roughness field's inputs: every descriptor, ln c and T (standardised by the field)."""
+    return np.column_stack([enc.z, np.log(enc.concentration), enc.temperature])
+
+
+def rough_field(params: WorldParams, enc: Encoded) -> np.ndarray:
+    """(D, P) contribution of the roughness field to ln k′ (zero where amp is zero)."""
+    r = params.roughness
+    assert r is not None
+    x = (field_inputs(enc) - r.centre) / r.scale
+    basis = np.sqrt(2.0 / len(r.phase)) * np.cos(x @ r.omega.T + r.phase)  # (D, K)
+    out: np.ndarray = (basis @ r.weight) * r.amp
+    return out
 
 
 def gate_factors(params: WorldParams, enc: Encoded) -> dict[str, np.ndarray]:
@@ -67,14 +85,22 @@ def gate_activity(params: WorldParams, enc: Encoded) -> np.ndarray:
     return gate_factors(params, enc).get("cat", np.ones(enc.z.shape[0]))
 
 
-def true_yield(params: WorldParams, enc: Encoded) -> np.ndarray:
-    """Noise-free yield (%, 0–100) at every design."""
+def true_yield(params: WorldParams, enc: Encoded, shift: np.ndarray | None = None) -> np.ndarray:
+    """Noise-free yield (%, 0–100) at every design. ``shift`` (D, P) adds to each ln k′ before
+    integration: the noise dial's per-run process noise (D-067); None for the true yield."""
     if params.family == "t2_ode":
         return _t2_yield(params, enc)
     lk = log_rate_constants(params, enc)
+    if shift is not None:
+        lk = lk + shift
     k = np.exp(lk)
     factors = gate_factors(params, enc)
     kc = k[:, params.process_index("cat")] * factors.get("cat", 1.0)
+    if params.parallel is not None:  # hidden phenomenon: a second route the gate does not act on
+        cat = params.process_index("cat")
+        own = enc.z @ np.asarray(params.lfer.beta)[cat]
+        kc = kc + np.exp(lk[:, cat] - own + enc.z @ params.parallel.beta
+                         + params.parallel.delta_alpha)  # fmt: skip
     ks = k[:, params.process_index("side")] * factors.get("side", 1.0)
     kd = k[:, params.process_index("dec")]
     t = jnp.asarray(enc.time_h) if enc.time_h is not None else params.time_h

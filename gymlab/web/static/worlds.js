@@ -13,11 +13,16 @@
   const API = root.dataset.api.replace(/\/0\/landscape$/, "");
   const SIZE = 8, H = 3.4;
   const $ = (id) => document.getElementById(id);
-  const S = { seed: +root.dataset.initial || 1, sparsity: 0, edits: {}, base: null, touched: new Set(),
-    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true };
+  const S = { seed: +root.dataset.initial || 1, dials: {}, edits: {}, base: null, touched: new Set(),
+    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth" };
+  const DIALS = [...document.querySelectorAll("input.dial")].map((el) => el.dataset.dial);
   const cache = new Map();
   let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
-  new URLSearchParams(location.search).forEach((v, k) => { if (k !== "world") (startEdits = startEdits || {})[k] = v; });
+  new URLSearchParams(location.search).forEach((v, k) => {
+    if (k === "view") { if (v === "measured") S.view = "measured"; return; }
+    if (k !== "world") (startEdits = startEdits || {})[k] = v;
+  });
+  document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.view === S.view)));
 
   // ---- colour map (magma-like), sRGB in, linear out -------------------------------------------
   const STOPS = [[0, 0.19, 0.06, 0.41], [0.2, 0.45, 0.12, 0.51], [0.45, 0.71, 0.21, 0.47],
@@ -35,6 +40,7 @@
     }
     return [1, 1, 1];
   }
+  const GREY = (() => { tmp.setRGB(0.22, 0.25, 0.32, THREE.SRGBColorSpace); return [tmp.r, tmp.g, tmp.b]; })(); // failed run
   const cssColour = (t) => { const c = STOPS.reduce((acc, s) => (t >= s[0] ? s : acc), STOPS[0]); return `rgb(${c[1] * 255 | 0},${c[2] * 255 | 0},${c[3] * 255 | 0})`; };
 
   // ---- data -------------------------------------------------------------------------------------
@@ -45,14 +51,16 @@
   }
   function prepare(d) {
     d.values = decode(d.yield_u16);
+    d.measured = d.measured_u16 ? decode(d.measured_u16) : d.values;
     d.strides = d.shape.map((_, i) => d.shape.slice(i + 1).reduce((a, b) => a * b, 1));
     return d;
   }
   const F = () => S.d.factors;
-  function yieldAt(levelIdx) { // levelIdx: one level index per factor
+  function yieldAt(levelIdx) { // levelIdx: one level index per factor; −1 marks a failed run
     let k = 0;
     for (let i = 0; i < levelIdx.length; i++) k += levelIdx[i] * S.d.strides[i];
-    return S.d.values[k] * S.d.scale;
+    const raw = (S.view === "measured" ? S.d.measured : S.d.values)[k];
+    return raw === S.d.failed_code ? -1 : raw * S.d.scale;
   }
   const fmt = (f, i) => {
     const v = F()[f].levels[i];
@@ -60,15 +68,27 @@
   };
   const isPool = (f, i) => F()[f].kind === "component" || F()[f].pool_levels.some((p) => Math.abs(p - F()[f].levels[i]) < 1e-6);
 
-  function query(sparsity, edits) {
+  function query(dials, edits) {
     const q = new URLSearchParams();
-    if (sparsity) q.set("sparsity", sparsity);
+    Object.keys(dials).sort().forEach((k) => { if (dials[k]) q.set(k, dials[k]); });
     Object.keys(edits).sort().forEach((k) => q.set(k, edits[k]));
     const s = q.toString();
     return s ? `?${s}` : "";
   }
+  function syncURL() {
+    const q = query(S.dials, S.edits);
+    history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}${S.view === "measured" ? "&view=measured" : ""}`);
+  }
+  function dialsFromUI() {
+    const out = {};
+    DIALS.forEach((k) => { const v = +(+$(k).value).toFixed(2); if (v) out[k] = v; });
+    return out;
+  }
+  function setDialsUI(values) {
+    DIALS.forEach((k) => { $(k).value = values[k] || 0; $(`v-${k}`).textContent = (+$(k).value).toFixed(2); });
+  }
   async function load() {
-    const q = query(S.sparsity, S.edits), key = `${S.seed}${q}`;
+    const q = query(S.dials, S.edits), key = `${S.seed}${q}`;
     showLoading(true);
     try {
       if (!cache.has(key)) {
@@ -86,12 +106,12 @@
         if (startEdits) { // a shared what-if link: set the sliders from it and compute once
           applyToUI(startEdits);
           startEdits = null;
-          S.sparsity = +(+$("sparsity").value).toFixed(2);
+          S.dials = dialsFromUI();
           S.edits = editsFromUI();
-          if (S.sparsity || Object.keys(S.edits).length) { load(); return; }
+          if (Object.keys(S.dials).length || Object.keys(S.edits).length) { load(); return; }
         }
       }
-      history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}`); // shareable
+      syncURL(); // shareable: the address holds the world, dials, edits and view
       rebuild();
       summary();
       pending();
@@ -192,28 +212,33 @@
       if (e.gate_width !== undefined) $("g-width").value = e.gate_width;
       $("g-on").dispatchEvent(new Event("input"));
     }
-    if (e.sparsity !== undefined) { $("sparsity").value = e.sparsity; $("v-sparsity").textContent = (+e.sparsity).toFixed(2); }
+    DIALS.forEach((k) => { if (e[k] !== undefined) { $(k).value = e[k]; $(`v-${k}`).textContent = (+e[k]).toFixed(2); } });
   }
   function pending() {
-    const ui = query(+(+$("sparsity").value).toFixed(2), editsFromUI()), now = query(S.sparsity, S.edits);
+    const ui = query(dialsFromUI(), editsFromUI()), now = query(S.dials, S.edits);
     const waiting = ui !== now;
     $("pending").hidden = !waiting;
     $("compute").classList.toggle("ready", waiting);
   }
   $("compute").addEventListener("click", () => {
-    S.sparsity = +(+$("sparsity").value).toFixed(2);
+    S.dials = dialsFromUI();
     S.edits = editsFromUI();
     load();
   });
   $("reset").addEventListener("click", () => {
     S.touched.clear();
-    $("sparsity").value = 0;
-    $("v-sparsity").textContent = "0.00";
+    setDialsUI({});
     if (S.base) initParams();
-    S.sparsity = 0;
+    S.dials = {};
     S.edits = {};
     load();
   });
+  document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
+    S.view = b.dataset.view;
+    syncURL();
+    rebuild();
+  }));
   function showLoading(on) { $("loading").hidden = !on; if (on) $("loading").innerHTML = "<span>Building the world…</span>"; }
 
   // ---- controls -----------------------------------------------------------------------------------
@@ -313,14 +338,12 @@
     S.seed = +b.dataset.world;
     S.base = null; // each world has its own parameters: sliders restart from the new world's values
     S.edits = {};
-    S.sparsity = 0;
+    S.dials = {};
     S.touched.clear();
-    $("sparsity").value = 0;
-    $("v-sparsity").textContent = "0.00";
+    setDialsUI({});
     load();
   }));
-  const sp = $("sparsity");
-  sp.addEventListener("input", () => { $("v-sparsity").textContent = (+sp.value).toFixed(2); pending(); });
+  DIALS.forEach((k) => $(k).addEventListener("input", () => { $(`v-${k}`).textContent = (+$(k).value).toFixed(2); pending(); }));
   $("show-pool").addEventListener("change", (e) => { S.showPool = e.target.checked; rebuild(); });
 
   function summary() {
@@ -330,7 +353,9 @@
       `<div>Best real experiment: <b>${p.best.yield.toFixed(1)}%</b></div>` +
       `<div class="small">${design}</div>` +
       `<div>Reactions below ${p.y_cut.toFixed(0)}% yield: <b>${(100 * p.inactive_share).toFixed(0)}%</b> · median <b>${p.median.toFixed(1)}%</b></div>` +
-      `<div class="small">World <span class="mono">${S.d.world_id}</span>${S.sparsity ? ` · sparsity ${S.sparsity.toFixed(2)}` : ""}</div>` +
+      `<div class="small">World <span class="mono">${S.d.world_id}</span>${Object.keys(S.dials).length ? " · " + Object.entries(S.dials).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ") : ""}</div>` +
+      `<div class="small">Mechanistic share ${(100 * S.d.mechanistic_share).toFixed(0)}%${S.d.mechanistic_share < 0.5 ? " (below the plan's 50% floor)" : ""}${S.d.names_hidden ? " · names hidden from the agent" : ""}</div>` +
+      (S.d.layers || []).map((l) => `<div class="small" style="color:var(--teal)">Hidden: a second pathway (${Math.round(100 * l.share_at_centre)}% of turnover at the centre) driven by ${Object.entries(l.beta).map(([d, b]) => `${d} ${b > 0 ? "+" : "−"}`).join(", ")}; the agent is not told.</div>`).join("") +
       (Object.keys(S.edits).length ? `<div class="small" style="color:var(--orange)">What-if world: ${Object.keys(S.edits).filter((k) => !k.startsWith("gate_")).map((k) => (PARAMS.find((p) => p.key === k) || { label: "steric gate" }).label.toLowerCase()).join(", ")} changed</div>` : "");
     $("synthetic-note").hidden = !S.d.synthetic_descriptors;
     const labs = document.querySelectorAll(".colorbar-labels span");
@@ -461,10 +486,10 @@
     for (const sx of X.segs) for (const sy of Y.segs) {
       const nx = sx.length, ny = sy.length, base = pos.length / 3, tops = [];
       for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) {
-        const y = yieldAt(design(sx[a].i, sy[b].i));
-        const h = y / 100 * H;
-        vert(sx[a].p, h, sy[b].p, cmap(y / cm));
-        tops.push([sx[a].p, h, sy[b].p, y]);
+        const y = yieldAt(design(sx[a].i, sy[b].i)), failed = y < 0;
+        const h = failed ? 0 : y / 100 * H;
+        vert(sx[a].p, h, sy[b].p, failed ? GREY : cmap(y / cm));
+        tops.push([sx[a].p, h, sy[b].p, Math.max(y, 0)]);
       }
       for (let a = 0; a < nx - 1; a++) for (let b = 0; b < ny - 1; b++) {
         const p = base + a * ny + b, q = p + ny;
@@ -503,7 +528,7 @@
   }
   function contours(X, Y) {
     const pts = [], nx = X.segs[0].length, ny = Y.segs[0].length, every = Math.max(1, Math.round(nx / 7));
-    const P = (a, b) => { const y = yieldAt(design(X.segs[0][a].i, Y.segs[0][b].i)); return [X.segs[0][a].p, y / 100 * H + 0.01, Y.segs[0][b].p]; };
+    const P = (a, b) => { const y = Math.max(0, yieldAt(design(X.segs[0][a].i, Y.segs[0][b].i))); return [X.segs[0][a].p, y / 100 * H + 0.01, Y.segs[0][b].p]; };
     for (let a = 0; a < nx; a += every) for (let b = 0; b < ny - 1; b++) pts.push(...P(a, b), ...P(a, b + 1));
     for (let b = 0; b < ny; b += every) for (let a = 0; a < nx - 1; a++) pts.push(...P(a, b), ...P(a + 1, b));
     const g = new THREE.BufferGeometry();
@@ -521,7 +546,7 @@
     const m = new THREE.Matrix4();
     let k = 0;
     for (const a of xs) for (const b of ys) {
-      m.makeTranslation(X.centre(a), yieldAt(design(a, b)) / 100 * H + 0.07, Y.centre(b));
+      m.makeTranslation(X.centre(a), Math.max(0, yieldAt(design(a, b))) / 100 * H + 0.07, Y.centre(b));
       inst.setMatrixAt(k++, m);
     }
     g.add(inst);
@@ -586,10 +611,11 @@
     const X = layout(S.ax[0]), Y = layout(S.ax[1]);
     const ix = locate(X, S.ax[0], hit.point.x), iy = locate(Y, S.ax[1], hit.point.z);
     const idx = design(ix, iy), y = yieldAt(idx);
-    marker.position.set(X.centre(ix), y / 100 * H, Y.centre(iy));
+    marker.position.set(X.centre(ix), Math.max(0, y) / 100 * H, Y.centre(iy));
     marker.visible = true;
     const real = F().every((_, i) => isPool(i, idx[i]));
-    tip.innerHTML = `<div class="y">${y.toFixed(1)}% yield</div>` +
+    const what = y < 0 ? "failed run" : `${y.toFixed(1)}% ${S.view === "measured" ? "measured" : "yield"}`;
+    tip.innerHTML = `<div class="y">${what}</div>` +
       F().map((f, i) => `${S.ax.includes(i) ? "<b>" : ""}${f.name}: ${fmt(i, idx[i])}${S.ax.includes(i) ? "</b>" : ""}`).join("<br>") +
       `<br><span class="small">${real ? "A real experiment an agent can run." : "Between real grid levels."}</span>`;
     tip.hidden = false;
@@ -613,18 +639,18 @@
     const xpos = (p) => pad + (p + SIZE / 2) / SIZE * pw, ypos = (y) => pad + ph * (1 - y / 100);
     if (X.kind === "c") {
       g.beginPath();
-      X.segs[0].forEach((s, k) => { const y = yieldAt(design(s.i, iy)); k ? g.lineTo(xpos(s.p), ypos(y)) : g.moveTo(xpos(s.p), ypos(y)); });
+      X.segs[0].forEach((s, k) => { const y = Math.max(0, yieldAt(design(s.i, iy))); k ? g.lineTo(xpos(s.p), ypos(y)) : g.moveTo(xpos(s.p), ypos(y)); });
       g.strokeStyle = "#a78bfa"; g.lineWidth = 2.5; g.stroke();
       g.lineTo(pad + pw, pad + ph); g.lineTo(pad, pad + ph); g.closePath(); g.fillStyle = "rgba(167,139,250,0.16)"; g.fill();
     } else {
       X.order.forEach((i) => {
-        const y = yieldAt(design(i, iy)), cx = xpos(X.centre(i)), bw = X.slot / SIZE * pw * 0.7;
+        const y = Math.max(0, yieldAt(design(i, iy))), cx = xpos(X.centre(i)), bw = X.slot / SIZE * pw * 0.7;
         g.fillStyle = h && h.ix === i ? "#4ade80" : cssColour(y / cmax());
         g.fillRect(cx - bw / 2, ypos(y), bw, pad + ph - ypos(y));
       });
     }
     if (h && X.kind === "c") {
-      const y = yieldAt(design(h.ix, iy));
+      const y = Math.max(0, yieldAt(design(h.ix, iy)));
       g.fillStyle = "#4ade80"; g.beginPath(); g.arc(xpos(X.centre(h.ix)), ypos(y), 4, 0, 7); g.fill();
     }
   }

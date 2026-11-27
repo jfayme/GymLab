@@ -8,12 +8,21 @@ the occasional failed run. When you finish, the evaluator scores how close you c
 <form method="post" action="{{ url_for('play_start') }}" class="card start">
   <label for="config">Chemistry</label>
   <select id="config" name="config">{% for c in playable %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
-  <label for="sparsity">Sparsity (share of dead reactions)</label>
-  <select id="sparsity" name="sparsity">
-    <option value="0">Off: the calibrated world</option>
-    <option value="0.5">Moderate: about half way to 90% inactive</option>
-    <option value="1">Strong: about 90% of reactions below 10% yield</option>
+  <p class="small" style="margin:6px 0 0"><b>Difficulty dials.</b> Each makes the hidden world harder in its own way; all off gives the calibrated world.</p>
+  {% set dials = [
+    ("sparsity", "Sparsity", "most reactions fail"),
+    ("roughness", "Roughness", "many local optima"),
+    ("noise", "Noise", "noisier measurements, drift, failed runs"),
+    ("alignment", "Alignment", "chemical trends reversed; names hidden above 0.5"),
+    ("hidden", "Hidden phenomenon", "an unannounced second pathway")] %}
+  {% for key, name, what in dials %}
+  <label for="{{ key }}">{{ name }} <span class="small">({{ what }})</span></label>
+  <select id="{{ key }}" name="{{ key }}">
+    <option value="0">Off</option>
+    <option value="0.5">Moderate (0.5)</option>
+    <option value="1">Strong (1)</option>
   </select>
+  {% endfor %}
   <button class="button orange" type="submit">Start an episode</button>
   <p class="small">Every episode draws a new hidden world. Bookmark the episode page to come back to it.</p>
   {% if synthetic_descriptors %}<p class="small">Worlds on this public site use seeded synthetic descriptor values for each ligand, base and solvent: the catalogue's phosphine descriptors come from kraken, whose terms of reuse are not yet confirmed.</p>{% endif %}

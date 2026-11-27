@@ -36,11 +36,11 @@
   </article>
 </div>
 <h2>Experiment record</h2>
-{% if ep.rounds %}
+{% if rounds %}
 <div class="table-scroll"><table class="record">
   <thead><tr><th>Round</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}<th>Yield (%)</th></tr></thead>
   <tbody>
-  {% for r in ep.rounds %}{% for d in r.designs %}{% set o = r.observations[loop.index0] %}
+  {% for r in rounds %}{% for d in r.designs %}{% set o = r.observations[loop.index0] %}
     <tr><td>{{ r.round }}</td>{% for f in card.factors %}<td>{{ d[f.name] }}</td>{% endfor %}
     <td class="num">{% if o.status == 'ok' %}{{ '%.1f' % o.value }}{% else %}<span class="state todo">{{ o.status }}</span>{% endif %}</td></tr>
   {% endfor %}{% endfor %}

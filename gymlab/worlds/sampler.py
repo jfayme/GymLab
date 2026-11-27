@@ -160,8 +160,9 @@ def make_world(
         from gymlab.worlds.design import candidate_pool
         from gymlab.worlds.dials import apply_dials
 
-        params = apply_dials(params, encoder.encode(candidate_pool(config)), dials,
-                             config.measurement.fraction(0.10))  # fmt: skip
+        params, extra = apply_dials(params, encoder.encode(candidate_pool(config)), dials,
+                                    config.measurement.fraction(0.10), seed=seed)  # fmt: skip
+        layers = (*layers, *extra)  # a hidden phenomenon joins the world's identity
     return World(config=config, params=params, encoder=encoder, draw_index=draw_index,
                  seed=seed, dials=dials, layers=layers)  # fmt: skip
 

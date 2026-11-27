@@ -240,7 +240,9 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
     def play_start() -> Response:
         if not limiter.allow("episode", client()):
             abort(429)
-        dials = {"sparsity": request.form.get("sparsity", "0")}
+        from gymlab.worlds.dials import KNOWN
+
+        dials = {k: request.form.get(k, "0") for k in KNOWN}
         try:
             ep = store.create(request.form.get("config", runner.PLAYABLE[0]), dials)
         except runner.EpisodeError:
@@ -257,12 +259,15 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
     def episode_page(episode_id: str) -> str:
         ep = load(episode_id)
         _, pool = runner.config_and_pool(ep.config_name)
-        levels = {c: [str(v) for v in pool[c].unique()] for c in pool.columns}
+        card = runner.public_card(ep)
+        shown = {f["name"]: f["levels"] for f in card["factors"] if f["levels"]}
+        levels = {c: [str(v) for v in shown.get(c) or pool[c].unique()] for c in pool.columns}
         return render_template(
             "episode.html",
             ep=ep,
-            card=runner.public_card(ep),
+            card=card,
             levels=levels,
+            rounds=runner.shown_rounds(ep),
             error=request.args.get("error"),
         )
 

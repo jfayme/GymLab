@@ -23,11 +23,14 @@ import numpy as np
 import pandas as pd
 
 from gymlab.worlds.design import GEOMETRIC, candidate_pool, component_levels, numeric_levels
+from gymlab.worlds.dials import mechanistic_share
+from gymlab.worlds.measurement import FAILED, OK
 from gymlab.worlds.params import GateParams, WorldParams
 from gymlab.worlds.truth import truth
 from gymlab.worlds.world import World
 
 FINE = 21  # points per continuous factor
+FAILED_CODE = 65535  # a failed run in the packed measured round
 MAX_DESIGNS = 400_000  # the grid is coarsened below this, whatever the configuration
 
 # What-if edits of a showcase world's parameters (D-066), each with its allowed range. Rates are
@@ -170,6 +173,11 @@ def landscape(world: World, fine: int = FINE) -> dict[str, Any]:
     grids = grid_values(world, fine)
     designs, shape = designs_on_grid(world, fine)
     y = truth(world, designs)
+    # one measured round over the same grid (noise dial, D-067): failed runs as the sentinel
+    obs = world.measure(designs, round_index=0)
+    measured = np.where(obs.status == OK, obs.value, 0.0)
+    measured_u16 = np.clip(np.round(measured * 100.0), 0, 65534).astype("<u2")
+    measured_u16[obs.status == FAILED] = FAILED_CODE
     pool = candidate_pool(cfg)
     yp = truth(world, pool)
     best = int(np.argmax(yp))
@@ -197,7 +205,12 @@ def landscape(world: World, fine: int = FINE) -> dict[str, Any]:
         "shape": shape,
         "scale": 0.01,
         "yield_u16": _pack(y),
+        "measured_u16": base64.b64encode(measured_u16.tobytes()).decode("ascii"),
+        "failed_code": FAILED_CODE,
         "grid_max": round(float(np.max(y)), 2),
+        "layers": list(world.layers),
+        "names_hidden": bool(world.name_map()),
+        "mechanistic_share": round(mechanistic_share(world.params, world.encoder.encode(pool)), 3),
         "pool": {
             "yield_u16": _pack(yp),
             "best": {

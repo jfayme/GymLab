@@ -575,3 +575,36 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Still open:** why our GP-EI replay needs 32 experiments on the real grid against EDBO's published 18. It matters for the GP-EI ratio, not for the random-search one.
 
 *PI question; Claude Code (diagnosis).*
+**D-067 (27 Nov 2026). The plan's other dials, brought forward from Phase 3 (P3.1) at the PI's request.** The PI asked for every dial before the version 3 fixes. `noise`, `roughness`, `alignment` and `hidden` (hidden phenomenon) now join `sparsity` (Section 9.1). They are available everywhere dials are: `make_world`, episodes (API and Play), and the explorer, where each is set and applied with Compute.
+- **At dial 0 nothing changes.** Measurement keeps the Phase 1 code path, the new terms draw from their own seeded streams, and validation, SBC and episodes replay identically. Each dial draws everything it needs whatever its setting, so a larger value extends the changes of a smaller one.
+- **Constants the plan leaves open** (PI to review; P3.5 chooses the ranges):
+  | Dial | Setting at 1 |
+  | --- | --- |
+  | Noise | Student-t₃ relative error, σ_rel × (1 + 4·dial) (plan); per-round offset sd 4 yield points; drift step 1.5 points per round; failed runs +10 points (plan); detector ceiling falling from 100% at 0.5 to 70% at 1; process noise sd 0.4 on each ln k′ |
+  | Roughness | Matérn-3/2 field from 512 random Fourier features, length scales 1.5 and 0.5 in standardised units, shortened by 70% (plan); amplitude raised from the calibrated a₀ to 1.5 in ln k′; extra per-level and per-pair effects with sd half the added amplitude; independent fields on turnover and side reaction (plan) |
+  | Alignment | each descriptor's effect flips sign on every process with probability 0.5·dial; above 0.3, descriptors swap roles (a joint permutation) with probability dial; above 0.5, the card shows anonymous level IDs |
+  | Hidden phenomenon | operator "parallel pathway": a second productive route with two descriptor slopes, \|β\| in [0.75, 1.5], on which the gate does not act. It takes a share of turnover at the design centre of 10% to 60%, rising with the dial (Section 9.2 ranges). The layer is recorded in the world's identity; the card never mentions it. |
+- **Three corrections found by measuring before reporting** (8 prior worlds, synthetic descriptors):
+  1. *Alignment*, as first written, flipped each slope independently. That broke the coupling between turnover and the side reaction (D-034) and made some designs implausibly selective; near-best conditions rose from 79 to 263, so the world got *easier*. A descriptor's effect now flips on every process at once.
+  2. *The hidden pathway* was first added on top of turnover. It is now a rate *share*: the routes split the turnover the world had at the centre, as the plan's operator specifies.
+  3. *Both still widened the top in saturating worlds*, through extra variance in the rates. This is the mechanism behind M9 (D-064). A guard, `keep_top`, now applies to roughness and the hidden phenomenon: structural dials may move the good region and add local optima, but not enlarge the near-best region (designs within 90% of the best). If it grew, ln k′_cat of both routes is lowered by the smallest constant that restores the world's own count, and the shift is recorded in the layer.
+- **Measured effect at dial 1** (median over the 8 worlds, against dial 0):
+  | Dial | Near-best designs | Random-search tries | Local optima | Other |
+  | --- | --- | --- | --- | --- |
+  | Dial 0 | 79 | 22 | 12 | — |
+  | Sparsity | 12 | 133 | 11 | — |
+  | Roughness | 79 | 22 | 84 | mechanistic share 0.78 → 0.67, above the plan's 0.5 floor |
+  | Hidden phenomenon | 52 | 40 | 22 | — |
+  | Alignment | 40 | 43 | 13 | — |
+  | Noise | truth unchanged | — | — | measured-versus-true rank ρ 0.98 → 0.81; failed or unreadable 4% → 13% |
+- **Integration.**
+  - Above alignment 0.5 the runner translates the card's IDs to real levels before measuring and scoring, and the agent's record and error messages never show a real name.
+  - The explorer has live sliders for all five dials, and a "One measured round" view in which noise, failed runs (grey) and the ceiling are visible. Its summary gives the mechanistic share and, since it is the evaluator's view, the hidden layer.
+  - The Play form offers all five dials. The explorer's world tabs are renamed "Catalysis 1–3", and the panel says they are three draws of the catalysis model, with the hydrogen-production world to come in Phase 2.
+- **Tests.** `tests/test_dials_more.py`: same seed, same world; dial 0 equals the calibrated draw; noise blurs measurements and leaves the truth; roughness more than doubles local optima without enlarging the top; alignment flips trends and hides names above 0.5; the hidden layer is recorded and never on the card; anonymous names round-trip through an episode. All 267 tests pass. The Railway rehearsal passes, and headless Edge renders roughness 1, and the hidden phenomenon with noise 1 in the measured view.
+- **Not yet done.**
+  - The plan's second hidden-phenomenon operator, the role switch, comes with the operator library (P3.2).
+  - The mechanistic-share floor of 0.5 is reported, not enforced, until P3.5 tunes it.
+  - P3.5's choice of dial ranges, using GP-EI, random search and the correct-structure agent, remains to run.
+
+*PI request; Claude Code (design, measurement and build).*

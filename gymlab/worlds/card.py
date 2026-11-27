@@ -2,8 +2,8 @@
 
 It holds the objective, the factors and their allowed levels, the analyses with their costs,
 the batch size and budget, and any resources. It holds no truth and no parameter values, and
-no seed data (Section 8.2: "No seed data"). Anonymised names (alignment dial above 0.5) come
-in Phase 3.
+no seed data (Section 8.2: "No seed data"). Above alignment dial 0.5, component names are
+anonymous IDs (D-067).
 """
 
 from __future__ import annotations
@@ -38,10 +38,15 @@ class ExperimentCard:
         return json.dumps(asdict(self), indent=1, sort_keys=False)
 
 
-def build_card(config: ChemistryConfig, world_id: str) -> ExperimentCard:
+def build_card(config: ChemistryConfig, world_id: str,
+               rename: dict[str, dict[str, str]] | None = None) -> ExperimentCard:  # fmt: skip
+    """``rename`` (alignment dial above 0.5, D-067) replaces component level names with
+    anonymous IDs; descriptors stay available through the configuration's resources."""
     factors = []
     for name, f in config.factors.items():
         levels = f.levels if isinstance(f.levels, list) else None
+        if levels is not None and rename and name in rename:
+            levels = sorted(rename[name][str(v)] for v in levels)
         factors.append(CardFactor(name=name, role=f.role, levels=levels, unit=f.unit))
     fixed = {k: f"{v.value}{' ' + v.unit if v.unit else ''}" for k, v in config.fixed.items()}
     return ExperimentCard(

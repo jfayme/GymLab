@@ -105,7 +105,7 @@ def world_of(ep: Episode) -> World:
 
 
 def check_dials(dials: Any) -> dict[str, float]:
-    """Dials an episode may set (Section 9.1; implemented: sparsity, D-048)."""
+    """Dials an episode may set (Section 9.1; sparsity D-048, the others D-067)."""
     from gymlab.worlds.dials import KNOWN
 
     if dials in (None, {}):
@@ -132,8 +132,32 @@ def public_card(ep: Episode) -> dict[str, Any]:
     return card
 
 
+def name_maps(ep: Episode) -> tuple[dict[str, dict[str, str]], dict[str, dict[str, str]]]:
+    """(real → shown, shown → real) level names; empty unless the alignment dial hides names
+    (above 0.5, D-067). The record keeps real names; agents only ever see the shown ones."""
+    fwd = world_of(ep).name_map()
+    return fwd, {f: {v: k for k, v in m.items()} for f, m in fwd.items()}
+
+
+def shown_rounds(ep: Episode) -> list[dict[str, Any]]:
+    """The record as the agent sees it (anonymous names where the card uses them)."""
+    fwd, _ = name_maps(ep)
+    if not fwd:
+        return ep.rounds
+    out = []
+    for r in ep.rounds:
+        designs = [{c: fwd.get(c, {}).get(str(v), v) for c, v in d.items()} for d in r["designs"]]
+        out.append({**r, "designs": designs})
+    return out
+
+
 def validate_designs(ep: Episode, designs: list[dict[str, Any]]) -> pd.DataFrame:
     cfg, pool = config_and_pool(ep.config_name)
+    _, back = name_maps(ep)
+    if back and isinstance(designs, list):  # the agent names levels as the card does
+        designs = [{c: back.get(c, {}).get(str(v), f"\0{v}") if c in back else v
+                    for c, v in d.items()} if isinstance(d, dict) else d
+                   for d in designs]  # fmt: skip
     if ep.finished:
         raise EpisodeError("the episode is finished")
     if not isinstance(designs, list) or not designs:
@@ -159,7 +183,8 @@ def validate_designs(ep: Episode, designs: list[dict[str, Any]]) -> pd.DataFrame
             else:
                 match = [a for a in allowed if str(a) == str(value)]
             if not match:
-                raise EpisodeError(f"design {i}: {col}={value!r} is not an allowed level")
+                shown = str(value).lstrip("\0")  # never echo a real name the card hides
+                raise EpisodeError(f"design {i}: {col}={shown!r} is not an allowed level")
             row[col] = match[0]
         rows.append(row)
     return pd.DataFrame(rows, columns=list(pool.columns))
@@ -282,7 +307,7 @@ def public_record(ep: Episode) -> dict[str, Any]:
         "episode_id": ep.id,
         "config": ep.config_name,
         "dials": ep.dials,
-        "rounds": ep.rounds,
+        "rounds": shown_rounds(ep),
         "finished": ep.finished,
         "score": ep.score,
     }

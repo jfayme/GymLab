@@ -33,6 +33,37 @@ class NoiseParams:
     lod: float = 1.0  # detection limit, yield %
     p_fail: float = 0.02  # failed runs at dial 0 (Section 9.1)
     y_max: float = 100.0  # upper end of the reported range (measurement.range, D-056)
+    # Noise dial (Section 9.1, D-067). All off at dial 0, where measurement is unchanged.
+    t_df: float | None = None  # Student-t degrees of freedom of the relative error (dial > 0)
+    round_sd: float = 0.0  # sd of a per-round offset, yield %
+    drift_sd: float = 0.0  # step sd of a random walk across rounds, yield %
+    process_sd: float = 0.0  # sd of a per-run shift of each ln k′ before integration
+    ceiling: float | None = None  # detector ceiling, yield % (dial > 0.5)
+
+
+@dataclass(frozen=True)
+class RoughField:
+    """Roughness dial (Section 9.1, D-067): a seeded Matérn-3/2 field over standardised
+    descriptors and conditions, as random Fourier features, added to ln k′ of some processes.
+
+        f_j(x) = amp_j · √(2/K) · Σ_k w_kj · cos(ω_k · (x − centre)/scale + b_k)
+    """
+
+    omega: np.ndarray  # (K, D_in) frequencies (two length scales mixed)
+    phase: np.ndarray  # (K,)
+    weight: np.ndarray  # (K, P) standard-normal weights, one column per process
+    amp: np.ndarray  # (P,) amplitude on ln k′ per process (0 where the field does not act)
+    centre: np.ndarray  # (D_in,) input centring over the candidate pool
+    scale: np.ndarray  # (D_in,) input scaling
+
+
+@dataclass(frozen=True)
+class ParallelPathway:
+    """Hidden-phenomenon dial, operator "parallel pathway" (Sections 9.1-9.2, D-067): a second
+    productive route with its own descriptor slopes, which the steric gate does not act on."""
+
+    delta_alpha: float  # ln of the pathway's rate relative to turnover at the design centre
+    beta: np.ndarray  # (M,) slopes over the descriptors, |β| ≤ 1.5
 
 
 @dataclass(frozen=True)
@@ -61,6 +92,8 @@ class WorldParams:
     ln_k_act: float | None = None  # ln k_act (h⁻¹), precatalyst activation (P1.12)
     ln_k_dec2_c0: float | None = None  # ln(k_dec2 · C0) (h⁻¹) at the reference loading
     loading_ref: float = 1.0  # mol%: k' scales with loading / loading_ref when loading varies
+    roughness: RoughField | None = None  # roughness dial (D-067)
+    parallel: ParallelPathway | None = None  # hidden-phenomenon dial (D-067)
 
     def process_index(self, name: str) -> int:
         return self.processes.index(name)

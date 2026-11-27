@@ -13,12 +13,17 @@
 
   <aside class="panel" aria-label="Explorer controls">
     <h1>World explorer</h1>
-    <p class="sub">A hidden catalysis world drawn from the model. Height and colour show the true yield, without measurement noise.</p>
+    <p class="sub">Three catalysis worlds (palladium direct arylation, the Shields layout: 12 ligands, 4 bases,
+    4 solvents), each a different random draw of the model. The hydrogen-production world arrives with Phase 2.</p>
 
     <div class="seg" role="tablist" aria-label="World">
       {% for seed, name in showcase.items() %}
-      <button type="button" role="tab" data-world="{{ seed }}" aria-selected="{{ 'true' if seed == initial else 'false' }}">World {{ seed }}</button>
+      <button type="button" role="tab" data-world="{{ seed }}" aria-selected="{{ 'true' if seed == initial else 'false' }}">Catalysis {{ seed }}</button>
       {% endfor %}
+    </div>
+    <div class="seg two" role="tablist" aria-label="View" style="margin-top:8px">
+      <button type="button" role="tab" data-view="truth" aria-selected="true">True yield</button>
+      <button type="button" role="tab" data-view="measured" aria-selected="false">One measured round</button>
     </div>
 
     <h2 class="panel-h">Axes</h2>
@@ -31,31 +36,20 @@
 
     <h2 class="panel-h">Difficulty dials</h2>
     <p class="small" style="margin:-4px 0 6px">Dials change the world itself, not just how you see it.</p>
-    <div class="ctl" id="dial-sparsity">
-      <div class="ctl-head"><span>Sparsity</span><span class="ctl-val" id="v-sparsity">0.00</span></div>
-      <input type="range" id="sparsity" min="0" max="1" step="0.05" value="0" aria-describedby="d-sparsity">
-      <p id="d-sparsity">More reactions fail: at 1, about 90% of designs fall below 10% yield. Applied with Compute.</p>
+    {% set dial_text = {
+      "sparsity": ("Sparsity", "Most reactions fail: at 1, about 90% of designs fall below 10% yield."),
+      "roughness": ("Roughness", "Hills and dips: many more local optima to get stuck in. The near-best region keeps its size."),
+      "noise": ("Noise", "Noisier, drifting measurements, more failed runs, a detector ceiling above 0.5. Shows in the measured view."),
+      "alignment": ("Alignment", "Chemical trends reversed or swapped between descriptors; above 0.5 the agent sees anonymous names."),
+      "hidden": ("Hidden phenomenon", "A second reaction pathway the card never mentions, with its own descriptor trends."),
+    } %}
+    {% for key in live_dials %}
+    <div class="ctl" id="dial-{{ key }}">
+      <div class="ctl-head"><span>{{ dial_text[key][0] }}</span><span class="ctl-val" id="v-{{ key }}">0.00</span></div>
+      <input type="range" class="dial" id="{{ key }}" data-dial="{{ key }}" min="0" max="1" step="0.05" value="0" aria-describedby="d-{{ key }}">
+      <p id="d-{{ key }}">{{ dial_text[key][1] }}</p>
     </div>
-    <div class="ctl off">
-      <div class="ctl-head"><span>Roughness</span><span class="tag soon">Phase 3</span></div>
-      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Roughness (Phase 3)">
-      <p>Adds hills and dips to the landscape: more local optima to get stuck in.</p>
-    </div>
-    <div class="ctl off">
-      <div class="ctl-head"><span>Noise</span><span class="tag soon">Phase 3</span></div>
-      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Noise (Phase 3)">
-      <p>Noisier measurements, drift between rounds, more failed runs. The true landscape shown here would not change.</p>
-    </div>
-    <div class="ctl off">
-      <div class="ctl-head"><span>Alignment</span><span class="tag soon">Phase 3</span></div>
-      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Alignment (Phase 3)">
-      <p>Makes chemical intuition less reliable: some trends flip, names are hidden.</p>
-    </div>
-    <div class="ctl off">
-      <div class="ctl-head"><span>Hidden phenomenon</span><span class="tag soon">Phase 3</span></div>
-      <input type="range" min="0" max="1" step="0.05" value="0" disabled aria-label="Hidden phenomenon (Phase 3)">
-      <p>Switches on a mechanism the card never mentions, such as a second pathway.</p>
-    </div>
+    {% endfor %}
 
     <h2 class="panel-h">Model parameters</h2>
     <p class="small" style="margin:-4px 0 6px">What if this world were different? Move the sliders, then press
@@ -99,8 +93,10 @@
     <li><b>Smooth axes and stepped axes.</b> Concentration and temperature can take any value, so they are drawn as smooth
     surfaces. Ligands, bases and solvents are separate chemicals, so each gets its own strip, with nothing drawn between them.</li>
     <li><b>White dots</b> mark the real experiment grid: the conditions an agent can actually run.</li>
-    <li><b>Dials</b> change the world itself. Sparsity is live. Roughness, noise, alignment and the hidden phenomenon are planned
-    for Phase 3 and will appear here as they are built.</li>
+    <li><b>Dials</b> change the world itself: sparsity, roughness, noise, alignment and a hidden phenomenon. Set them and press
+    Compute. Noise changes what an agent measures, not the true landscape, so switch the view to <i>One measured round</i> to see it.</li>
+    <li><b>Three catalysis worlds.</b> Each tab is an independent random draw of the catalysis model, a different hypothetical
+    palladium reaction with the same experiment layout as the Shields data. The world calibrated on the real data stays hidden.</li>
     <li id="synthetic-note" hidden><b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries
     seeded synthetic descriptor values: the catalogue's phosphine descriptors come from kraken, whose terms of reuse are not yet
     confirmed. The kinetic model and its priors are the real ones.</li>
