@@ -215,10 +215,12 @@ def write_report(folder: Path, version: int, report_name: str = "phase1_validati
     frequent = [(k, v) for k, v in corr.items() if v >= 0.1 * max(len(used), 1)]
     lines += ([f"  - {k}: {v / len(used):.0%}" for k, v in sorted(frequent, key=lambda x: -x[1])]
               or ["  - none"])  # fmt: skip
-    for extra in ("m9.md", "m10.md"):
+    # P1.8 (written by validate.sensitivity beside the results), then M9 and M10 (D-063)
+    titles = {"sensitivity.md": "Sensitivity analyses (P1.8)", "m9.md": "M9", "m10.md": "M10"}
+    for extra, title in titles.items():
         path = folder / extra
         lines += ["", path.read_text(encoding="utf-8") if path.exists() else
-                  f"## {extra[:-3].upper()}\n\nNot yet run."]  # fmt: skip
+                  f"## {title}\n\nNot yet run."]  # fmt: skip
     verdict = all(v for v in ok.values() if v is not None) and m8_pass
     lines += ["", "## Verdict", "",
               f"Pass levels M1–M8 for version {version}: **{'PASS' if verdict else 'FAIL'}**"

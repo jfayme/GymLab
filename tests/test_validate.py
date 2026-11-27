@@ -151,6 +151,8 @@ def test_report_is_written_under_its_own_name(
     assert sorted(p.name for p in (tmp_path / "reports").iterdir()) == ["phase1_validation_test.md"]
     # a subsample that raised an error is named, not hidden as "not run" (D-059)
     assert "Raised an error, no result" in text and "`n50_random_03`" in text
+    # P1.8 has its place in the report, before M9 and M10 (D-063)
+    assert text.index("## Sensitivity analyses (P1.8)") < text.index("## M9") < text.index("## M10")
 
 
 def test_seeds_follow_the_whole_plan_whatever_the_filter(tmp_path: Path) -> None:
