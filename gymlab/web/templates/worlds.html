@@ -7,165 +7,218 @@
   data-max-seed="{{ max_seed }}" data-live-dials="{{ live_dials | join(',') }}">
   <div class="viewport" id="viewport" aria-label="3D view of the world's yield landscape">
     <div class="loading" id="loading"><span>Building the world…</span></div>
-    <div class="hint">Drag: rotate · Scroll: zoom · Right-drag: pan · Hover: inspect</div>
+    <div class="hint">Drag: rotate · Scroll: zoom · Right-drag: pan · Hover surface: inspect</div>
     <div class="tooltip" id="tooltip" hidden></div>
   </div>
+  <div class="ui-tip" id="ui-tip" role="tooltip" hidden></div>
 
   <aside class="panel" aria-label="Explorer controls">
     <h1>World explorer</h1>
-    <p class="sub">Catalysis worlds: palladium direct arylation in the Shields layout (12 ligands, 4 bases,
-    4 solvents, 3 concentrations, 3 temperatures). The hydrogen-production world arrives with Phase 2.</p>
+    <p class="sub">Inspect simulated palladium-catalysed reactions in 3D. Hover any button or <b>?</b> icon for a quick explanation.</p>
 
+    <div class="panel-h" style="margin-top:4px">
+      <span class="hl">Reaction world #
+        <span class="tip-i" tabindex="0" data-tip="Each number from 1 to {{ '{:,}'.format(max_seed) }} opens a different simulated palladium reaction (a 'core world' before any difficulty dial). The same number always reproduces the exact same world, and explorer worlds are never used in scored AI games.">?</span>
+      </span>
+    </div>
     <form class="seed-row" id="seed-form" autocomplete="off">
-      <label class="field">World seed
-        <input type="number" id="seed" min="1" max="{{ max_seed }}" step="1" value="{{ initial }}" inputmode="numeric">
-      </label>
-      <button type="submit" class="button ghost">Open</button>
-      <button type="button" class="button ghost" id="seed-random">Random world</button>
+      <input type="number" id="seed" min="1" max="{{ max_seed }}" step="1" value="{{ initial }}" inputmode="numeric" aria-label="Reaction world number">
+      <button type="submit" class="button ghost" data-tip="Load the simulated reaction world for the number you typed in the box.">Load</button>
+      <button type="button" class="button ghost" id="seed-random" data-tip="Jump to a randomly chosen simulated reaction world.">Random</button>
     </form>
-    <p class="small" style="margin:4px 0 8px">Each seed from 1 to {{ "{:,}".format(max_seed) }} is a different <b>core world</b>:
-    one draw of the model, before any dial. Episodes use separate seeds, so no world here is ever scored.</p>
-    <div class="seg two" role="tablist" aria-label="Model">
-      <button type="button" role="tab" data-source="prior" aria-selected="true">Prior draw</button>
-      <button type="button" role="tab" data-source="fitted" aria-selected="false" disabled
-        title="Worlds drawn from the model fitted to all 1,728 Shields reactions: available once that fit passes its convergence checks">Fitted to Shields (soon)</button>
+
+    <div class="panel-h">
+      <span class="hl">Chemistry source
+        <span class="tip-i" tabindex="0" data-tip="Choose whether this reaction world is sampled from our chemistry rules alone or anchored directly to the 1,728 published palladium experiments.">?</span>
+      </span>
     </div>
-    <div class="seg two" role="tablist" aria-label="View" style="margin-top:8px">
-      <button type="button" role="tab" data-view="truth" aria-selected="true">True yield</button>
-      <button type="button" role="tab" data-view="measured" aria-selected="false">One measured round</button>
+    <div class="seg two" role="tablist" aria-label="Chemistry source">
+      <button type="button" role="tab" data-source="prior" aria-selected="true"
+        data-tip="Simulated (prior): a hypothetical palladium reaction sampled from our physical chemistry rules, not tied to one published optimum.">Simulated (prior)</button>
+      <span class="tip-wrap" data-tip="Real data (coming soon): worlds anchored directly to the 1,728 published Shields reactions — unlocked once Version 3 validation passes.">
+        <button type="button" role="tab" data-source="fitted" aria-selected="false" disabled>Real data (soon)</button>
+      </span>
     </div>
 
-    <h2 class="panel-h">Axes</h2>
-    <label class="field">Across <select id="ax-x" aria-label="Factor across"></select></label>
-    <label class="field">Depth <select id="ax-y" aria-label="Factor in depth"></select></label>
-    <div id="order-box"></div>
+    <div class="panel-h">
+      <span class="hl">What the 3D surface shows
+        <span class="tip-i" tabindex="0" data-tip="Switch between the hidden, noiseless yield surface and what a noisy laboratory run actually returns.">?</span>
+      </span>
+    </div>
+    <div class="seg two" role="tablist" aria-label="Surface display mode">
+      <button type="button" role="tab" data-view="truth" aria-selected="true"
+        data-tip="True yield: shows the exact, noiseless yield surface that stays hidden from players and AI agents.">True yield</button>
+      <button type="button" role="tab" data-view="measured" aria-selected="false"
+        data-tip="With lab noise: simulates one real lab run — adding measurement noise, &lt; 1% detection limits, and occasional failed runs. Turn up the Noise dial to see it clearly.">With lab noise</button>
+    </div>
 
-    <h2 class="panel-h">Held fixed</h2>
-    <div id="fixed"></div>
-
-    <h2 class="panel-h">Ligands <span class="ctl-val" id="lig-count"></span></h2>
-    <div id="lig-box">
-      <p class="small" id="lig-note">Loading the kraken phosphines…</p>
-      <div id="lig-ui" hidden>
-        <canvas id="lig-map" width="552" height="380" aria-label="Kraken phosphines by the model's two ligand descriptors"></canvas>
-        <p class="small lig-legend"><span><span class="sw world"></span>in this world</span>
-        <span><span class="sw shields"></span>Shields ligand</span> <span><span class="sw in"></span>inside the Shields domain</span>
-        <span><span class="sw out"></span>outside: extrapolation</span></p>
-        <p class="small lig-pick" id="lig-pick">Click a point to pick a phosphine.</p>
-        <div class="lig-actions">
-          <button type="button" class="button ghost" id="lig-add" disabled>Add</button>
-          <button type="button" class="button ghost" id="lig-random" title="12 kraken phosphines inside the Shields domain, none of them a Shields ligand">12 new, inside</button>
-          <button type="button" class="button ghost" id="lig-restore">Shields 12</button>
+    <details class="drawer" id="drawer-view" open>
+      <summary>
+        <span class="drawer-title">Axes &amp; fixed conditions
+          <span class="tip-i" tabindex="0" data-tip="Choose which two factors form the floor of the 3D plot. The remaining three factors stay held fixed below and update instantly.">?</span>
+        </span>
+        <span class="drawer-right"><span class="drawer-meta">instant</span></span>
+      </summary>
+      <div class="drawer-body">
+        <label class="field">Across <select id="ax-x" aria-label="Factor across"></select></label>
+        <label class="field">Depth <select id="ax-y" aria-label="Factor in depth"></select></label>
+        <div id="order-box"></div>
+        <div class="panel-h" style="margin:10px 0 4px">
+          <span class="hl">Held fixed
+            <span class="tip-i" tabindex="0" data-tip="Change these to slice through a different base, solvent, concentration or temperature.">?</span>
+          </span>
         </div>
-        <ul class="lig-list" id="lig-list"></ul>
+        <div id="fixed"></div>
       </div>
-    </div>
+    </details>
 
-    <h2 class="panel-h">Difficulty dials</h2>
-    <p class="small" style="margin:-4px 0 6px">Dials change the world itself, not just how you see it. Move sliders, then press <b>Compute</b>.</p>
-    {% set dial_text = {
-      "sparsity": ("Sparsity", "Most recipes stop working: at 1, about 90% of designs fall below 10% yield."),
-      "roughness": ("Roughness", "Adds hills and dips (trap local peaks) while keeping the best region a similar size."),
-      "noise": ("Noise", "Noisier, drifting readings, more failed runs, and a detector ceiling above 0.5. Switch to One measured round to see it."),
-      "alignment": ("Alignment", "Chemical trends reversed or swapped between properties; above 0.5 chemical names are anonymised."),
-      "hidden": ("Hidden phenomenon", "Adds a second reaction pathway the experiment card never mentions, with its own descriptor trends."),
-      "substrate": ("Substrates (invented)", "Swaps in real analogues of the Shields substrates (Tanimoto 0.60 down to 0.35) with invented kinetic effects so memory cannot cheat."),
-    } %}
-    {% for key in live_dials %}
-    <div class="ctl" id="dial-{{ key }}">
-      <div class="ctl-head"><span>{{ dial_text[key][0] }}</span><span class="ctl-val" id="v-{{ key }}">0.00</span></div>
-      <input type="range" class="dial" id="{{ key }}" data-dial="{{ key }}" min="0" max="1" step="0.05" value="0" aria-describedby="d-{{ key }}">
-      <p id="d-{{ key }}">{{ dial_text[key][1] }}</p>
-    </div>
-    {% endfor %}
-
-    <h2 class="panel-h">Model parameters</h2>
-    <p class="small" style="margin:-4px 0 6px">What if this reaction obeyed different kinetics? Adjust the sliders, then press
-    <b>Compute</b> to rebuild the landscape with the real model. Sliders start at this seed's own values.</p>
-    <div id="params"></div>
-    <div class="ctl gate-box">
-      <label class="check" style="margin:0"><input type="checkbox" id="g-on"> Steric gate: switch some ligands off</label>
-      <div id="gate-ctl">
-        <label class="field">Descriptor <select id="g-desc" aria-label="Gate descriptor"></select></label>
-        <label class="field">Active <select id="g-sign" aria-label="Gate direction"><option value="1">above the threshold</option><option value="-1">below the threshold</option></select></label>
-        <div class="ctl-head"><span>Threshold</span><span class="ctl-val" id="v-g-theta"></span></div>
-        <input type="range" id="g-theta" min="-3" max="3" step="0.05" aria-label="Gate threshold">
-        <div class="ctl-head"><span>Width (sharp to gradual)</span><span class="ctl-val" id="v-g-width"></span></div>
-        <input type="range" id="g-width" min="0.1" max="2" step="0.05" aria-label="Gate width">
+    <details class="drawer" id="drawer-dials">
+      <summary>
+        <span class="drawer-title">Difficulty dials
+          <span class="tip-i" tabindex="0" data-tip="Bend the hidden world from 0 (off) to 1 (strong) to test tougher optimisation challenges, then press Apply changes.">?</span>
+        </span>
+        <span class="drawer-right"><span class="drawer-meta" id="dial-badge">all off</span></span>
+      </summary>
+      <div class="drawer-body">
+        <p class="small">Move any slider, then press <b>Apply changes</b> below to recompute the landscape.</p>
+        {% set dial_text = {
+          "sparsity": ("Sparsity", "Shrinks the working zone: at 1, roughly 90% of recipes drop below 10% yield."),
+          "roughness": ("Roughness", "Adds hills and false trap peaks while keeping the winning zone a similar size."),
+          "noise": ("Noise", "Noisier, drifting measurements, more failed runs, and a detector ceiling above 0.5. Switch to 'With lab noise' above to see it."),
+          "alignment": ("Alignment", "Flips or swaps textbook chemical trends; above 0.5 chemical names are hidden behind anonymous labels."),
+          "hidden": ("Hidden pathway", "Adds a second competing reaction pathway the experiment card never mentions."),
+          "substrate": ("Analogue substrates", "Swaps the published reactants for real look-alike analogues (60 per role) with fresh hidden kinetics so memory cannot cheat."),
+        } %}
+        {% for key in live_dials %}
+        <div class="ctl" id="dial-{{ key }}">
+          <div class="ctl-head"><span>{{ dial_text[key][0] }}</span><span class="ctl-val" id="v-{{ key }}">0.00</span></div>
+          <input type="range" class="dial" id="{{ key }}" data-dial="{{ key }}" min="0" max="1" step="0.05" value="0" aria-describedby="d-{{ key }}">
+          <p id="d-{{ key }}">{{ dial_text[key][1] }}</p>
+        </div>
+        {% endfor %}
       </div>
-    </div>
+    </details>
 
-    <label class="check"><input type="checkbox" id="show-pool" checked> Mark the real experiment grid</label>
+    <details class="drawer" id="drawer-ligands">
+      <summary>
+        <span class="drawer-title">Swap ligands
+          <span class="tip-i" tabindex="0" data-tip="Replace any of the 12 default phosphine ligands with other real phosphines from the 1,558-ligand kraken library, then press Apply changes.">?</span>
+        </span>
+        <span class="drawer-right"><span class="drawer-meta" id="lig-count"></span></span>
+      </summary>
+      <div class="drawer-body" id="lig-box">
+        <p class="small" id="lig-note">Loading the phosphine library…</p>
+        <div id="lig-ui" hidden>
+          <canvas id="lig-map" width="552" height="380" aria-label="Phosphine ligands mapped by similarity across their physical properties"></canvas>
+          <p class="small lig-legend"><span><span class="sw world"></span>in this world</span>
+          <span><span class="sw shields"></span>original 12</span> <span><span class="sw in"></span>safe zone (in-domain)</span>
+          <span><span class="sw out"></span>extrapolation</span></p>
+          <p class="small lig-pick" id="lig-pick">Click any dot on the map to inspect a phosphine.</p>
+          <div class="lig-actions">
+            <button type="button" class="button ghost" id="lig-add" disabled data-tip="Add the clicked phosphine into this world's ligand list (up to 16).">Add selected</button>
+            <button type="button" class="button ghost" id="lig-random" data-tip="Pick 12 brand-new phosphines from inside the safe zone (none of the original 12).">12 random safe</button>
+            <button type="button" class="button ghost" id="lig-restore" data-tip="Restore the original 12 Shields phosphine ligands.">Reset to 12</button>
+          </div>
+          <ul class="lig-list" id="lig-list"></ul>
+        </div>
+      </div>
+    </details>
+
+    <details class="drawer" id="drawer-kinetics">
+      <summary>
+        <span class="drawer-title">Advanced: reaction kinetics
+          <span class="tip-i" tabindex="0" data-tip="Optional 'what-if' sliders: change reaction speeds, temperature sensitivity, reaction time, or turn on a steric cutoff — then press Apply changes.">?</span>
+        </span>
+        <span class="drawer-right"><span class="drawer-meta" id="param-badge">default</span></span>
+      </summary>
+      <div class="drawer-body">
+        <p class="small">Sliders start at this world's own kinetic values. Move any slider and press <b>Apply changes</b> to rebuild.</p>
+        <div id="params"></div>
+        <div class="ctl gate-box">
+          <label class="check" style="margin:0"><input type="checkbox" id="g-on"> Steric cutoff: switch bulky or mismatched ligands off</label>
+          <div id="gate-ctl">
+            <label class="field">Property <select id="g-desc" aria-label="Cutoff property"></select></label>
+            <label class="field">Active <select id="g-sign" aria-label="Cutoff direction"><option value="1">above threshold</option><option value="-1">below threshold</option></select></label>
+            <div class="ctl-head"><span>Threshold</span><span class="ctl-val" id="v-g-theta"></span></div>
+            <input type="range" id="g-theta" min="-3" max="3" step="0.05" aria-label="Cutoff threshold">
+            <div class="ctl-head"><span>Transition (sharp to gradual)</span><span class="ctl-val" id="v-g-width"></span></div>
+            <input type="range" id="g-width" min="0.1" max="2" step="0.05" aria-label="Cutoff width">
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <label class="check" data-tip="White dots mark the exact discrete recipes an AI agent is allowed to run."><input type="checkbox" id="show-pool" checked> Show allowed lab recipes</label>
     <div class="colorbar" aria-hidden="true"></div>
     <div class="colorbar-labels"><span>0%</span><span>50%</span><span id="cb-max">100%</span></div>
     <div class="summary" id="summary" aria-live="polite"></div>
     <div class="compute-bar">
-      <button type="button" class="button primary" id="compute">Compute</button>
-      <button type="button" class="button ghost" id="reset">Reset</button>
-      <span class="small" id="pending" hidden>Changes not computed yet</span>
+      <button type="button" class="button primary" id="compute" data-tip="Recomputes the 3D surface on the server with your new dials, ligand swaps or kinetic edits.">Apply changes</button>
+      <button type="button" class="button ghost" id="reset" data-tip="Resets all dials, ligand swaps and kinetic edits back to this world's original settings.">Reset</button>
+      <span class="small" id="pending" hidden>Press Apply changes</span>
     </div>
   </aside>
 
   <div class="hud" aria-hidden="true">
-    <h2 id="slice-title">Slice</h2>
+    <h2 id="slice-title">2D Slice</h2>
     <canvas id="slice" width="276" height="130"></canvas>
-    <p id="slice-note">Hover the landscape to slice it.</p>
+    <p id="slice-note">Hover the 3D surface to inspect a cross-section.</p>
   </div>
 </section>
 
 <section class="wrap below core" id="core" aria-live="polite">
   <h2>Is this core world realistic?</h2>
-  <p>A single simulated world cannot be validated on its own — full predictive validation happens across hundreds of unseen real experiments (see <a href="{{ url_for('results') }}">Results</a>). What this table checks is whether this seed's <b>core world</b> (before any difficulty dial) has a realistic shape compared with the real Shields palladium screen, using the landscape diagnostics behind checks <b>M9</b> and <b>M10</b>.</p>
+  <p>A single simulated world cannot prove a whole model right — full real-data checks happen across hundreds of unseen experiments (see <a href="{{ url_for('results') }}">Results</a>). What this table checks is whether this world number's <b>core world</b> (before any difficulty dial) has a realistic shape compared with the real published palladium dataset.</p>
   <p class="verdict" id="core-verdict"><span class="dot" aria-hidden="true"></span><span>Loading…</span></p>
   <div class="table-scroll"><table class="core-table">
-    <thead><tr><th>Statistic</th><th>This world</th><th>Real Shields grid</th><th>What it tells you</th></tr></thead>
+    <thead><tr><th>Landscape check</th><th>This world</th><th>Real lab dataset</th><th>What it means in plain English</th></tr></thead>
     <tbody id="core-rows"></tbody>
   </table></div>
   <p class="small" id="core-note"></p>
 </section>
 
 <section class="wrap below">
-  <h2>Plain-English guide to what you are seeing</h2>
-  <p class="explain">New to the 3D explorer? Each card below explains one part of the screen — or see the <a href="{{ url_for('home') }}#dials">Start here visual guide</a> for illustrated dial sketches.</p>
+  <h2>Quick guide to what you are seeing</h2>
+  <p class="explain">New to the 3D explorer? Each card below explains one part of the screen — or see <a href="{{ url_for('home') }}#dials">Start here</a> for illustrated dial sketches.</p>
 
   <div class="metric-grid">
     <article class="card">
       <h3>Reading the 3D surface</h3>
-      <p class="small" style="margin:0;color:#d4e0e4"><b>Height and coastal colour</b> show yield from 0% (deep harbour blue) through sea-glass sage to ~100% (warm shell cream). <b>Concentration and temperature</b> can vary continuously, so they form smooth hills; <b>ligands, bases and solvents</b> are separate chemicals, so each gets its own strip with a gap between them. <b>Bright dots</b> mark the exact discrete recipes an agent is allowed to run. Hover anywhere to see a 2D cross-section slice in the bottom-right box.</p>
+      <p class="small" style="margin:0;color:#d4e0e4"><b>Height and coastal colour</b> show yield from 0% (deep harbour blue) through sea-glass sage to ~100% (warm shell cream). <b>Concentration and temperature</b> vary continuously, so they form smooth hills; <b>ligands, bases and solvents</b> are separate chemicals, so each gets its own strip with a gap between them. <b>White dots</b> mark the exact discrete recipes an agent is allowed to run. Hover anywhere to see a 2D slice in the bottom-right box.</p>
     </article>
 
     <article class="card">
-      <h3>True yield vs One measured round</h3>
-      <p class="small" style="margin:0;color:#d4e0e4"><b>True yield</b> shows the hidden noiseless surface an agent never gets to see. <b>One measured round</b> overlays what a laboratory measurement actually returns — including random error, readings below the 1% detection limit (<code>&lt; LOD</code>), and occasional failed runs. Because the <b>Noise</b> dial changes measurements rather than the true chemistry, switch to <i>One measured round</i> to see it in action.</p>
+      <h3>True yield vs With lab noise</h3>
+      <p class="small" style="margin:0;color:#d4e0e4"><b>True yield</b> shows the hidden noiseless surface an agent never sees. <b>With lab noise</b> overlays what a laboratory run actually returns — including random error, readings below the 1% detection limit (<code>&lt; LOD</code>), and occasional failed runs. Because the <b>Noise</b> dial changes measurements rather than the true chemistry, switch to <i>With lab noise</i> to see it in action.</p>
     </article>
 
     <article class="card">
-      <h3>Seeds and shareable links</h3>
-      <p class="small" style="margin:0;color:#d4e0e4">Each seed from <code>1</code> to <code>{{ "{:,}".format(max_seed) }}</code> draws a different hypothetical palladium reaction (one set of rates for catalysis, side reaction and decomposition) with the same 5-factor layout as the Shields dataset. The same seed always reproduces the same core world, and your address bar updates with the seed, dials, ligands and parameter edits so you can bookmark or share any exact view.</p>
+      <h3>World numbers and shareable links</h3>
+      <p class="small" style="margin:0;color:#d4e0e4">Each world number from <code>1</code> to <code>{{ "{:,}".format(max_seed) }}</code> draws a different hypothetical palladium reaction (with its own competing rates for product, side-product and catalyst breakdown). The same number always reproduces the same core world, and your address bar updates automatically with your dials, ligand swaps and edits so you can bookmark or share any view.</p>
     </article>
 
     <article class="card">
-      <h3>Swapping ligands (two-gate safe domain, D-086)</h3>
-      <p class="small" style="margin:0 0 8px;color:#d4e0e4">Version 3 reads each ligand through <b>20 kraken DFT properties</b> (under a regularised horseshoe prior so only a few act in any one world) plus a similarity correction. On the ligand map:</p>
-      <svg viewBox="0 0 380 78" role="img" aria-label="Two-gate domain diagram: inside both the 20D Shields range and nearest-neighbour radius means interpolation; outside either gate means extrapolation.">
+      <h3>Swapping ligands (safe zone vs extrapolation)</h3>
+      <p class="small" style="margin:0 0 8px;color:#d4e0e4">Version 3 describes every phosphine ligand through <b>20 physical properties</b> (size, 3D shape, electronics) plus similarity-based quirks. On the ligand map:</p>
+      <svg viewBox="0 0 380 78" role="img" aria-label="Safe zone vs extrapolation: inside both the 20-property range and neighbour distance means safe interpolation; outside either means extrapolation.">
         <rect x="6" y="8" width="174" height="62" rx="9" fill="#142026" stroke="#7cbcc6" stroke-width="1.4"/>
         <circle cx="24" cy="28" r="5" fill="rgba(158,178,185,0.85)"/>
-        <text x="36" y="32" fill="#e8eef0" font-size="11.5" font-weight="700">Inside domain (safe)</text>
-        <text x="16" y="50" fill="#9eb2b9" font-size="10">Inside Shields range on all 20</text>
+        <text x="36" y="32" fill="#e8eef0" font-size="11.5" font-weight="700">Safe zone (in-domain)</text>
+        <text x="16" y="50" fill="#9eb2b9" font-size="10">Inside training range on all 20</text>
         <text x="16" y="63" fill="#9eb2b9" font-size="10">properties AND close to a neighbour</text>
 
         <rect x="196" y="8" width="178" height="62" rx="9" fill="#142026" stroke="#d4a373" stroke-width="1.4"/>
         <circle cx="214" cy="28" r="5" fill="#d4a373"/>
-        <text x="226" y="32" fill="#d4a373" font-size="11.5" font-weight="700">Outside (extrapolation)</text>
-        <text x="206" y="50" fill="#9eb2b9" font-size="10">Fails either gate: linear slopes</text>
-        <text x="206" y="63" fill="#9eb2b9" font-size="10">stretch past fitted data (caution)</text>
+        <text x="226" y="32" fill="#d4a373" font-size="11.5" font-weight="700">Extrapolation</text>
+        <text x="206" y="50" fill="#9eb2b9" font-size="10">Outside either boundary: model</text>
+        <text x="206" y="63" fill="#9eb2b9" font-size="10">stretches past known data (caution)</text>
       </svg>
-      <p class="small" style="margin:6px 0 0">The two extended-set ligands reserved for final real-data validation are never offered here. New ligands display their kraken ID so agents cannot recognise the published reaction.</p>
+      <p class="small" style="margin:6px 0 0">The two real ligands reserved for final validation are never offered here. New ligands show their library ID so AI agents cannot recognise the published reaction.</p>
     </article>
   </div>
 
   <div class="callout sand" id="synthetic-note" hidden>
-    <b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries seeded synthetic descriptor values because the real phosphine descriptor table (from the kraken database) is not yet installed on this server. The kinetic model and its priors are the real ones.
+    <b>Synthetic descriptors.</b> On this server each ligand, base and solvent currently carries seeded synthetic property values because the real phosphine table is not installed here. The kinetic model and its rules are the real ones.
   </div>
 </section>
 <script src="{{ url_for('three_js') }}"></script>

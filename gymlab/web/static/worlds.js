@@ -111,8 +111,11 @@
           startEdits = null;
           S.dials = dialsFromUI();
           S.edits = editsFromUI();
+          if (Object.keys(S.dials).length && $("drawer-dials")) $("drawer-dials").open = true;
+          if (Object.keys(S.edits).length && $("drawer-kinetics")) $("drawer-kinetics").open = true;
           if (Object.keys(S.dials).length || Object.keys(S.edits).length) { load(); return; }
         }
+        if (S.ligands && $("drawer-ligands")) $("drawer-ligands").open = true;
       }
       syncURL(); // shareable: the address holds the world, dials, edits and view
       loadCore();
@@ -137,8 +140,8 @@
     { key: "E_side", label: "Side-reaction activation energy", kind: "energy", proc: "side", help: "Higher: the side reaction gains more from heat." },
     { key: "E_dec", label: "Decomposition activation energy", kind: "energy", proc: "dec", help: "Higher: the catalyst dies faster when hot." },
     { key: "time_h", label: "Reaction time", kind: "time", help: "How long each reaction runs (24 h in the real experiments)." },
-    { key: "beta_scale", label: "Descriptor effects", kind: "scale", help: "How strongly ligand, base and solvent properties set the rates (×0: all alike)." },
-    { key: "re_scale", label: "Unexplained effects", kind: "scale", help: "Chemical-specific effects the descriptors do not capture." },
+    { key: "beta_scale", label: "Molecular property strength", kind: "scale", help: "How strongly ligand, base and solvent properties affect speed (×0: all molecules act alike)." },
+    { key: "re_scale", label: "Molecule-specific quirks", kind: "scale", help: "Individual quirks of each chemical not explained by its measured properties." },
   ];
   const SPEC = {
     mult: { min: -3, max: 3, step: 0.01, init: () => 0, show: (v) => `×${fmtNum(Math.exp(v))}`, send: (v) => +Math.min(20, Math.max(0.05, Math.exp(v))).toPrecision(3), same: (v) => Math.abs(v) < 1e-3 },
@@ -221,10 +224,23 @@
     DIALS.forEach((k) => { if (e[k] !== undefined) { $(k).value = e[k]; $(`v-${k}`).textContent = (+e[k]).toFixed(2); } });
   }
   function pending() {
-    const ui = query(dialsFromUI(), editsFromUI(), ligandsFromUI()), now = query(S.dials, S.edits, S.ligands);
+    const dials = dialsFromUI(), edits = editsFromUI(), ligs = ligandsFromUI();
+    const ui = query(dials, edits, ligs), now = query(S.dials, S.edits, S.ligands);
     const waiting = ui !== now;
     $("pending").hidden = !waiting;
     $("compute").classList.toggle("ready", waiting);
+    const db = $("dial-badge");
+    if (db) {
+      const n = Object.keys(dials).length;
+      db.textContent = n ? `${n} active` : "all off";
+      db.classList.toggle("active", n > 0);
+    }
+    const pb = $("param-badge");
+    if (pb) {
+      const n = Object.keys(edits).filter((k) => !k.startsWith("gate_")).length;
+      pb.textContent = n ? `${n} edited` : "default";
+      pb.classList.toggle("active", n > 0);
+    }
   }
   $("compute").addEventListener("click", () => {
     S.dials = dialsFromUI();
@@ -273,11 +289,8 @@
       L.work = S.ligands ? S.ligands.filter((e) => L.idx.has(e)) : originals();
       const [dx, dy] = body.map.labels, n = body.entry.length.toLocaleString();
       $("lig-note").innerHTML = body.map.region === "hull"
-        ? `${n} phosphines from kraken, placed by the model's ligand descriptors: <b>${dx}</b> across and <b>${dy}</b> up.
-           ${body.n_inside} lie inside the outline of the 12 Shields ligands. Swap any ligand, then press Compute.`
-        : `${n} phosphines from kraken, placed by the model's ${body.descriptors.length} ligand descriptors, shown on their
-           first two principal components: <b>${dx}</b> across and <b>${dy}</b> up. ${body.n_inside} lie within the range of the 12 Shields ligands on every
-           descriptor (grey); the rest extrapolate on at least one (orange). Swap any ligand, then press Compute.`;
+        ? `${n} real phosphines mapped by <b>${dx}</b> across and <b>${dy}</b> up. ${body.n_inside} sit inside the safe zone around the original 12 ligands. Click a dot to swap, then press <b>Apply changes</b>.`
+        : `${n} real phosphines mapped by overall similarity across ${body.descriptors.length} physical properties. <b>${body.n_inside}</b> sit inside the safe zone around the original 12 ligands (grey); the rest require extrapolation (sand). Click any dot to inspect or swap, then press <b>Apply changes</b>.`;
       $("lig-ui").hidden = false;
       drawLigands();
       listLigands();
@@ -318,7 +331,8 @@
     const [lx, ly] = L.cat.map.labels.map((s) => s.split(" (")[0]);
     g.fillText(`${lx} →`, c.width - 150, c.height - 8);
     g.save(); g.translate(18, 150); g.rotate(-Math.PI / 2); g.fillText(`${ly} →`, 0, 0); g.restore();
-    $("lig-count").textContent = `${L.work.length} in this world`;
+    $("lig-count").textContent = `${L.work.length} selected`;
+    $("lig-count").classList.toggle("active", !sameList(L.work, originals()));
   }
   function pickLigand(i) {
     L.sel = i;
@@ -328,8 +342,9 @@
     const head = document.createElement("div");
     const detail = d.length === 2
       ? `${d[0]} ${(+raw[0][i]).toFixed(1)} · ${d[1]} ${(+raw[1][i]).toFixed(4)}`
-      : `outside the Shields range on ${L.cat.n_outside_descriptors[i]} of ${d.length} descriptors`;
-    head.innerHTML = `<b></b> · <span class="tag ${inside ? "in" : "out"}">${inside ? "inside the Shields range" : "outside: extrapolation"}</span>
+      : (inside ? "within range on all 20 properties and close to an original ligand"
+        : `outside training range on ${L.cat.n_outside_descriptors[i]} of ${d.length} properties`);
+    head.innerHTML = `<b></b> · <span class="tag ${inside ? "in" : "out"}">${inside ? "safe zone" : "extrapolation"}</span>
       · ${detail}`;
     head.querySelector("b").textContent = nameOf(e);
     const smi = document.createElement("code");
@@ -522,36 +537,36 @@
     const w = body.world, real = body.real || {}, fw = w.fingerprint, fr = real.fingerprint || {};
     const rnd = (x) => (x == null ? "more than 300" : String(x));
     const rows = [
-      ["Plausible screen", w.dead ? "no: dead" : w.saturated ? "no: saturated" : "yes", "yes",
-        "Every world must not be dead (95% or more of reactions below 10%) or saturated (half or more above 99%)."],
-      ["Best yield", `${num(w.best_yield, 0)}%`, real.best_yield != null ? `${num(real.best_yield, 0)}%` : "—", "The highest true yield anywhere in the grid."],
-      ["Reactions below 10% yield", pct(w.inactive_share), pct(real.inactive_share), "How much of the grid is dead. Real screens range from a few percent to most of the grid."],
-      ["Reactions near the best (≥ 90% of it)", `${pct(w.near_best_share)} (${w.near_best_count})`,
+      ["Plausible reaction screen", w.dead ? "no: dead" : w.saturated ? "no: saturated" : "yes", "yes",
+        "Checks that the world is neither dead (95%+ of recipes below 10% yield) nor maxed out (half or more above 99%)."],
+      ["Highest true yield", `${num(w.best_yield, 0)}%`, real.best_yield != null ? `${num(real.best_yield, 0)}%` : "—", "The best yield achievable anywhere among the allowed recipes."],
+      ["Dead recipes (< 10% yield)", pct(w.inactive_share), pct(real.inactive_share), "How much of the experiment grid produces almost no product."],
+      ["Winning target (≥ 90% of best)", `${pct(w.near_best_share)} (${w.near_best_count})`,
         real.near_best_share != null ? `${pct(real.near_best_share)} (${real.near_best_count})` : "—",
-        "The size of the target. The larger it is, the easier the world: this is what made version 2's worlds too easy (M9)."],
-      ["Random search to land near the best", rnd(w.random_median), real.random_median != null ? rnd(real.random_median) : "—",
-        "Experiments by which blind guessing has an even chance of a near-best reaction (exact, from the share above)."],
-      ["Local optima (one measured round)", num(fw.local_optima, 0), num(fr.local_optima, 0), "Conditions better than all their one-change neighbours: places a search can get stuck."],
-      ["Global basin share", num(fw.global_basin_share), num(fr.global_basin_share), "Share of the grid from which always stepping uphill reaches the best."],
-      ["Interaction share", num(fw.interaction_share), num(fr.interaction_share), "How much of the yield depends on combinations (this ligand with that base) rather than each factor alone."],
-      ["Correlation length", num(fw.correlation_length), num(fr.correlation_length), "How many steps apart two reactions can be and still have similar yields."],
-      ["Cliff share", num(fw.cliff_share), num(fr.cliff_share), "Share of one-change neighbours whose yields differ by 30 points or more."],
-      ["Mechanistic share", num(w.mechanistic_share), "—", "How much of the world the kinetic model explains without per-chemical corrections (plan floor 0.5)."],
+        "How many recipes sit near the peak. A much wider target makes a world unrealistically easy to optimise."],
+      ["Random tries to hit near-best", rnd(w.random_median), real.random_median != null ? rnd(real.random_median) : "—",
+        "Number of blind random experiments needed for a 50/50 chance of landing near the peak."],
+      ["Trap peaks (local optima)", num(fw.local_optima, 0), num(fr.local_optima, 0), "Recipes better than every single-step neighbour — false hills where simple hill-climbers get stuck."],
+      ["Easy uphill zone", num(fw.global_basin_share), num(fr.global_basin_share), "Share of starting recipes from which simply stepping uphill reaches the true optimum."],
+      ["Combination effects", num(fw.interaction_share), num(fr.interaction_share), "How much yield depends on matching pairs (this ligand with that base) rather than each ingredient alone."],
+      ["Smoothness distance", num(fw.correlation_length), num(fr.correlation_length), "How many recipe steps apart two reactions can be and still have similar yields."],
+      ["Sharp activity cliffs", num(fw.cliff_share), num(fr.cliff_share), "Share of neighbouring recipes whose yields suddenly jump or drop by 30+ percentage points."],
+      ["Driven by chemistry", pct(w.mechanistic_share), "—", "Share of yield variation explained by measured molecular properties and kinetics rather than random quirks."],
     ];
     $("core-rows").replaceChildren(...rows.map((r) => {
       const tr = document.createElement("tr");
       r.forEach((c, i) => { const td = document.createElement(i ? "td" : "th"); td.textContent = c; if (i === 3) td.className = "wrap-ok"; tr.appendChild(td); });
       return tr;
     }));
-    let verdict = "Comparable with the real reaction in the size of its target.", ok = true;
-    if (w.dead || w.saturated) { verdict = "Not a plausible screen: at most 10% of prior worlds may look like this."; ok = false; }
-    else if (real.near_best_share && w.near_best_share > 3 * real.near_best_share) { verdict = `Easier than the real reaction: ${(w.near_best_share / real.near_best_share).toFixed(0)} times as many reactions near the best.`; ok = false; }
-    else if (real.near_best_share && w.near_best_share < real.near_best_share / 3) verdict = "Harder than the real reaction: a smaller target than the real grid's.";
+    let verdict = "Comparable with the real reaction in the size of its winning target.", ok = true;
+    if (w.dead || w.saturated) { verdict = "Not a plausible screen: too dead or too saturated compared with real lab screens."; ok = false; }
+    else if (real.near_best_share && w.near_best_share > 3 * real.near_best_share) { verdict = `Easier than the real reaction: ${(w.near_best_share / real.near_best_share).toFixed(0)} times as many recipes near the best.`; ok = false; }
+    else if (real.near_best_share && w.near_best_share < real.near_best_share / 3) verdict = "Harder than the real reaction: a narrower winning target than the real dataset.";
     $("core-verdict").className = `verdict ${ok ? "ok" : ""}`;
     $("core-verdict").lastElementChild.textContent = verdict;
     const m9 = real.m9 || {};
     const ligs = body.ligands, outside = ligs ? ligs.filter((x) => !x.inside).length : 0;
-    $("core-note").textContent = (ligs ? `This world has ${ligs.length} ligands of your choice, ${outside} outside the Shields range; the real grid's 12 are the Shields ligands. ` : "") + `Real grid: ${real.source || "not exported"}. On the real grid GP-EI needs ${m9.gp_ei_median ?? "—"} experiments and random search ${m9.random_median ?? "—"} (M9); EDBO's published GP-EI runs needed ${m9.edbo_published_gp_ei ?? "—"}. This world's fingerprint is taken from one measured round, as the real grid was measured once.` + (body.synthetic_descriptors ? " This site uses synthetic descriptor values, so its worlds are not the ones the research code builds." : "");
+    $("core-note").textContent = (ligs ? `This world uses ${ligs.length} custom ligands (${outside} outside the safe zone); the real lab dataset uses the original 12 ligands. ` : "") + `On the real dataset, Bayesian optimisation typically needs about ${m9.gp_ei_median ?? "—"} experiments and blind random search ${m9.random_median ?? "—"} to reach the top region. Shape statistics above are measured from one simulated noisy round, matching how the real dataset was measured once.` + (body.synthetic_descriptors ? " Note: this server is currently using synthetic property values rather than the real phosphine library." : "");
   }
 
   DIALS.forEach((k) => $(k).addEventListener("input", () => { $(`v-${k}`).textContent = (+$(k).value).toFixed(2); pending(); }));
@@ -573,13 +588,13 @@
     const p = S.d.pool, b = p.best;
     const design = F().map((f) => (f.kind === "component" ? b[f.name] : `${b[f.name]}${f.unit ? " " + unit(f.unit) : ""}`)).join(" · ");
     $("summary").innerHTML =
-      `<div>Best real experiment: <b>${p.best.yield.toFixed(1)}%</b></div>` +
+      `<div>Best allowed recipe: <b>${p.best.yield.toFixed(1)}%</b></div>` +
       `<div class="small">${design}</div>` +
-      `<div>Reactions below ${p.y_cut.toFixed(0)}% yield: <b>${(100 * p.inactive_share).toFixed(0)}%</b> · median <b>${p.median.toFixed(1)}%</b></div>` +
-      `<div class="small">World <span class="mono">${S.d.world_id}</span>${Object.keys(S.dials).length ? " · " + Object.entries(S.dials).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ") : ""}</div>` +
-      `<div class="small">Mechanistic share ${(100 * S.d.mechanistic_share).toFixed(0)}%${S.d.mechanistic_share < 0.5 ? " (below the plan's 50% floor)" : ""}${S.d.names_hidden ? " · names hidden from the agent" : ""}</div>` +
+      `<div>Below ${p.y_cut.toFixed(0)}% yield: <b>${(100 * p.inactive_share).toFixed(0)}%</b> · median <b>${p.median.toFixed(1)}%</b></div>` +
+      `<div class="small">Driven by chemistry: <b>${(100 * S.d.mechanistic_share).toFixed(0)}%</b>${S.d.names_hidden ? " · chemical names hidden" : ""}</div>` +
+      (Object.keys(S.dials).length ? `<div class="small">Active dials: ${Object.entries(S.dials).map(([k, v]) => `${k} ${v.toFixed(2)}`).join(", ")}</div>` : "") +
       (S.d.layers || []).map(layerText).join("") +
-      (Object.keys(S.edits).length ? `<div class="small" style="color:var(--orange)">What-if world: ${Object.keys(S.edits).filter((k) => !k.startsWith("gate_")).map((k) => (PARAMS.find((p) => p.key === k) || { label: "steric gate" }).label.toLowerCase()).join(", ")} changed</div>` : "");
+      (Object.keys(S.edits).length ? `<div class="small" style="color:var(--orange)">Custom kinetics: ${Object.keys(S.edits).filter((k) => !k.startsWith("gate_")).map((k) => (PARAMS.find((p) => p.key === k) || { label: "steric cutoff" }).label.toLowerCase()).join(", ")}</div>` : "");
     $("synthetic-note").hidden = !S.d.synthetic_descriptors;
     const labs = document.querySelectorAll(".colorbar-labels span");
     labs[1].textContent = `${cmax() / 2}%`;
@@ -875,6 +890,44 @@
     if (h && X.kind === "c") {
       const y = Math.max(0, yieldAt(design(h.ix, iy)));
       g.fillStyle = "#84bda4"; g.beginPath(); g.arc(xpos(X.centre(h.ix)), ypos(y), 4, 0, 7); g.fill();
+    }
+  }
+
+  // ---- instant hover / focus explanations for controls ([data-tip]) -------------------------------
+  const uiTip = $("ui-tip");
+  if (uiTip) {
+    let activeEl = null;
+    const placeTip = (el) => {
+      uiTip.textContent = el.dataset.tip;
+      uiTip.hidden = false;
+      const r = el.getBoundingClientRect();
+      const tw = uiTip.offsetWidth, th = uiTip.offsetHeight;
+      let left = r.right + 10;
+      if (left + tw > window.innerWidth - 12) left = Math.max(12, Math.min(r.left, window.innerWidth - tw - 12));
+      let top = r.top + (r.height - th) / 2;
+      if (left <= r.right) top = r.bottom + 8;
+      if (top + th > window.innerHeight - 12) top = Math.max(12, r.top - th - 8);
+      uiTip.style.left = `${Math.round(left)}px`;
+      uiTip.style.top = `${Math.round(Math.max(12, top))}px`;
+    };
+    const hideTip = () => { activeEl = null; uiTip.hidden = true; };
+    const panelEl = document.querySelector(".panel");
+    if (panelEl) {
+      panelEl.addEventListener("pointerover", (e) => {
+        const el = e.target.closest("[data-tip]");
+        if (el && el !== activeEl) { activeEl = el; placeTip(el); }
+      });
+      panelEl.addEventListener("pointerout", (e) => {
+        if (!activeEl) return;
+        const next = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("[data-tip]");
+        if (next !== activeEl) hideTip();
+      });
+      panelEl.addEventListener("focusin", (e) => {
+        const el = e.target.closest("[data-tip]");
+        if (el) { activeEl = el; placeTip(el); }
+      });
+      panelEl.addEventListener("focusout", hideTip);
+      panelEl.addEventListener("scroll", hideTip, { passive: true });
     }
   }
 
