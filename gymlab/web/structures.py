@@ -19,8 +19,25 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 STATIC_SUBSTRATES = Path(__file__).resolve().parent / "static" / "substrate_structures.json"
+STATIC_REAGENTS = Path(__file__).resolve().parent / "static" / "reagent_structures.json"
 LIGAND_FILENAME = "ligand_structures_v1.json"
 LIGAND_STRUCTURES_SHA256 = "7aeaf0385230dabf60fa77ee44806e50fa8127cdf87193c109647939c7755fa5"
+
+# Textbook SMILES for the named bases and solvents in shields_direct_arylation.yaml
+PLAY_REAGENT_SMILES: dict[str, dict[str, str]] = {
+    "base": {
+        "KOAc": "CC(=O)[O-].[K+]",
+        "KOPiv": "CC(C)(C)C(=O)[O-].[K+]",
+        "CsOAc": "CC(=O)[O-].[Cs+]",
+        "CsOPiv": "CC(C)(C)C(=O)[O-].[Cs+]",
+    },
+    "solvent": {
+        "BuOAc": "CCCCOC(C)=O",
+        "p-Xylene": "Cc1ccc(C)cc1",
+        "BuCN": "CCCC#N",
+        "DMAc": "CC(=O)N(C)C",
+    },
+}
 
 # Coastal dark atom palette (RGB 0..1) matching style.css
 _PALETTE: dict[int, tuple[float, float, float]] = {
@@ -32,8 +49,10 @@ _PALETTE: dict[int, tuple[float, float, float]] = {
     15: (0.52, 0.74, 0.64),  # P: coastal sage #84bda4
     16: (0.83, 0.69, 0.51),  # S: warm sand
     17: (0.49, 0.65, 0.77),  # Cl: cove sky
+    19: (0.72, 0.64, 0.83),  # K: soft lavender
     35: (0.83, 0.64, 0.45),  # Br: warm sand #d4a373
     53: (0.72, 0.64, 0.83),  # I: soft slate-lavender
+    55: (0.83, 0.64, 0.45),  # Cs: warm sand
 }
 
 
@@ -99,6 +118,34 @@ def build_substrate_structures_file(chemistry: str = "shields_direct_arylation")
         json.dumps(payload, separators=(",", ":"), sort_keys=True), encoding="utf-8"
     )
     return STATIC_SUBSTRATES
+
+
+def build_reagent_structures_file() -> Path:
+    """Generate static coastal 2D SVGs for the 20 named reagents in shields_direct_arylation."""
+    from gymlab.episode import runner
+    from gymlab.worlds.ligands import catalogue
+
+    cfg, _ = runner.config_and_pool("shields_direct_arylation")
+    cat = catalogue(cfg)
+    reagents: dict[str, dict[str, dict[str, str]]] = {"ligand": {}, "base": {}, "solvent": {}}
+    for name, entry in cat.original.items():
+        smi = str(cat.smiles[entry])
+        reagents["ligand"][name] = {"smiles": smi, "svg": render_svg(smi, width=180, height=112)}
+    for role in ("base", "solvent"):
+        for name, smi in PLAY_REAGENT_SMILES[role].items():
+            reagents[role][name] = {"smiles": smi, "svg": render_svg(smi, width=160, height=96)}
+    payload = {
+        "chemistry": cfg.chemistry,
+        "substrates": {
+            "1-bromo-2-fluorobenzene": "Fc1ccccc1Br",
+            "1-methyl-1H-imidazole-4-carbonitrile": "Cn1cnc(C#N)c1",
+        },
+        "reagents": reagents,
+    }
+    STATIC_REAGENTS.write_text(
+        json.dumps(payload, separators=(",", ":"), sort_keys=True), encoding="utf-8"
+    )
+    return STATIC_REAGENTS
 
 
 @lru_cache(maxsize=1)

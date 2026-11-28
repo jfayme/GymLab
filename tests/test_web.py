@@ -236,8 +236,26 @@ def test_browser_play_flow(client: Any) -> None:
     assert client.post(f"{page}/round", data=form).status_code == 302
     html = client.get(page).get_data(as_text=True)
     assert "Experiment record" in html and "BrettPhos" in html
+    assert "rxn-scheme" in html and "reagent_structures.json" in html and "record-rack" in html
     assert client.post(f"{page}/finish").status_code == 302
     assert "Score (Finding)" in client.get(page).get_data(as_text=True)
+
+    # Static Play reagent 2D structures (12 ligands, 4 bases, 4 solvents) served without RDKit
+    reag = client.get("/static/reagent_structures.json")
+    assert reag.status_code == 200
+    rb = reag.get_json()
+    assert len(rb["reagents"]["ligand"]) == 12
+    assert len(rb["reagents"]["base"]) == 4
+    assert len(rb["reagents"]["solvent"]) == 4
+    assert "<svg" in rb["reagents"]["ligand"]["BrettPhos"]["svg"]
+    assert "<svg" in rb["reagents"]["base"]["CsOPiv"]["svg"]
+    assert "<svg" in rb["reagents"]["solvent"]["DMAc"]["svg"]
+
+    # Blind mode hides chemical names on the Play page (no leakage)
+    br = client.post("/play/start", data={"config": "shields_direct_arylation", "alignment": "1"})
+    assert br.status_code == 302
+    bhtml = client.get(br.headers["Location"]).get_data(as_text=True)
+    assert "BrettPhos" not in bhtml and "ligand-A" in bhtml
 
 
 def test_public_site_runs_without_the_kraken_table(

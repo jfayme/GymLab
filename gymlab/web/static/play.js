@@ -29,8 +29,177 @@
   const factors = JSON.parse(bench.dataset.factors || "[]");
   const levels = JSON.parse(bench.dataset.levels || "{}");
   const rounds = JSON.parse(bench.dataset.rounds || "[]");
+  const fixedCard = JSON.parse(bench.dataset.fixed || "{}");
   const batchSize = +bench.dataset.batchSize || 5;
   const budgetLeft = +bench.dataset.budgetLeft || 0;
+  const isFinished = bench.dataset.finished === "1";
+  let REAGENTS = null, SUBS = null;
+  let currentSort = "oldest";
+
+  // ---- Cartoon Glass Reaction Tube SVG (reacts live to concentration & temperature) --------------
+  function cartoonTubeSvg(idKey, conc, temp, active) {
+    const cList = (levels.concentration || []).map(Number).sort((a, b) => a - b);
+    const tList = (levels.temperature || []).map(Number).sort((a, b) => a - b);
+    const ci = cList.length > 1 ? Math.max(0, cList.indexOf(+conc)) / (cList.length - 1) : 0.5;
+    const ti = tList.length > 1 ? Math.max(0, tList.indexOf(+temp)) / (tList.length - 1) : 0.5;
+    const fillH = Math.round(12 + ci * 18); // 12..30 px liquid depth
+    const fillY = 47 - fillH;
+    const col = !active ? "#3b5059" : (ti > 0.7 ? "#d4a373" : (ti > 0.3 ? "#84bda4" : "#7cbcc6"));
+    const bubbles = !active ? "" : (
+      ti > 0.7
+        ? `<circle cx="20" cy="${fillY + 5}" r="1.8" fill="#f3ebd8" opacity="0.85"/><circle cx="27" cy="${fillY + 9}" r="1.5" fill="#f3ebd8" opacity="0.75"/><circle cx="23" cy="${fillY + 13}" r="1.3" fill="#f3ebd8" opacity="0.7"/><path d="M16 7 Q18 4 16 1 M24 7 Q26 4 24 1 M32 7 Q34 4 32 1" fill="none" stroke="#d4a373" stroke-width="1.3" stroke-linecap="round" opacity="0.8"/>`
+        : (ti > 0.3
+          ? `<circle cx="21" cy="${fillY + 6}" r="1.6" fill="#e8eef0" opacity="0.7"/><circle cx="27" cy="${fillY + 11}" r="1.2" fill="#e8eef0" opacity="0.6"/>`
+          : `<circle cx="23" cy="${fillY + 8}" r="1.2" fill="#e8eef0" opacity="0.45"/>`)
+    );
+    const cid = `vc-${idKey}`;
+    return `<svg viewBox="0 0 48 54" role="img" aria-label="Reaction vial at ${conc} M and ${temp} C">
+      <rect x="16" y="8" width="16" height="4" rx="1.5" fill="#2d434e" stroke="rgba(168,194,202,0.45)" stroke-width="1"/>
+      <path d="M18 12v4l-4 6v21a8 8 0 0 0 8 8h4a8 8 0 0 0 8-8V22l-4-6v-4z" fill="#10191e" stroke="rgba(168,194,202,0.55)" stroke-width="1.3"/>
+      <clipPath id="${cid}">
+        <path d="M15.3 22.5v20.2a6.7 6.7 0 0 0 6.7 6.7h4a6.7 6.7 0 0 0 6.7-6.7V22.5z"/>
+      </clipPath>
+      <rect x="14" y="${fillY}" width="20" height="${fillH + 4}" fill="${col}" fill-opacity="0.72" clip-path="url(#${cid})"/>
+      <ellipse cx="24" cy="${fillY}" rx="8.4" ry="1.8" fill="${col}" opacity="0.9"/>
+      ${bubbles}
+      <line x1="17.5" y1="24" x2="17.5" y2="41" stroke="rgba(255,255,255,0.22)" stroke-width="1.4" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  function resultTubeSvg(idKey, status, val, isBest) {
+    const cid = `vr-${idKey}`;
+    if (status !== "ok" || val === null) {
+      const col = status === "failed" ? "#d4827a" : "#70868e";
+      const mark = status === "failed"
+        ? `<path d="M19 31l10 10M29 31l-10 10" stroke="${col}" stroke-width="2" stroke-linecap="round"/>`
+        : `<line x1="17" y1="43" x2="31" y2="43" stroke="${col}" stroke-width="1.6" stroke-dasharray="2 2"/>`;
+      return `<svg viewBox="0 0 48 54" role="img" aria-label="Reaction outcome ${status}">
+        <rect x="16" y="8" width="16" height="4" rx="1.5" fill="#253841" stroke="rgba(168,194,202,0.4)" stroke-width="1"/>
+        <path d="M18 12v4l-4 6v21a8 8 0 0 0 8 8h4a8 8 0 0 0 8-8V22l-4-6v-4z" fill="#10191e" stroke="${col}" stroke-width="1.3" opacity="0.85"/>
+        ${mark}
+      </svg>`;
+    }
+    const clamped = Math.max(2, Math.min(100, val));
+    const fillH = Math.round(4 + (clamped / 100) * 26); // 4..30 px proportional to yield
+    const fillY = 48 - fillH;
+    const col = isBest ? "#d4a373" : (val >= 50 ? "#84bda4" : "#7cbcc6");
+    const sparkle = isBest
+      ? `<circle cx="24" cy="4" r="2" fill="#d4a373"/><circle cx="15" cy="6" r="1.2" fill="#f3ebd8"/><circle cx="33" cy="6" r="1.2" fill="#f3ebd8"/>`
+      : "";
+    return `<svg viewBox="0 0 48 54" role="img" aria-label="Measured yield ${val.toFixed(1)} percent">
+      ${sparkle}
+      <rect x="16" y="8" width="16" height="4" rx="1.5" fill="${isBest ? "#4b3d2b" : "#2d434e"}" stroke="rgba(168,194,202,0.45)" stroke-width="1"/>
+      <path d="M18 12v4l-4 6v21a8 8 0 0 0 8 8h4a8 8 0 0 0 8-8V22l-4-6v-4z" fill="#10191e" stroke="${isBest ? "#d4a373" : "rgba(168,194,202,0.55)"}" stroke-width="1.3"/>
+      <clipPath id="${cid}">
+        <path d="M15.3 22.5v20.2a6.7 6.7 0 0 0 6.7 6.7h4a6.7 6.7 0 0 0 6.7-6.7V22.5z"/>
+      </clipPath>
+      <rect x="14" y="${fillY}" width="20" height="${fillH + 4}" fill="${col}" fill-opacity="0.78" clip-path="url(#${cid})"/>
+      <ellipse cx="24" cy="${fillY}" rx="8.4" ry="1.8" fill="${col}" opacity="0.95"/>
+      <line x1="17.5" y1="24" x2="17.5" y2="41" stroke="rgba(255,255,255,0.22)" stroke-width="1.4" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  function blindSlotHtml(label) {
+    return `<div class="vial-blind"><b>?</b> ${escHtml(label)} (hidden)</div>`;
+  }
+
+  function reagentSvgHtml(role, name) {
+    const entry = REAGENTS && REAGENTS.reagents && REAGENTS.reagents[role] && REAGENTS.reagents[role][name];
+    if (entry && entry.svg) return entry.svg;
+    if (REAGENTS) return blindSlotHtml(name);
+    return `<span class="vial-blind">Loading…</span>`;
+  }
+
+  function updateVialVisual(i) {
+    const cb = document.getElementById(`use_${i}`);
+    const on = cb ? cb.checked : true;
+    const val = (f) => {
+      const s = document.querySelector(`select[name="${f}_${i}"]`);
+      return s ? s.value : "";
+    };
+    const lig = val("ligand"), base = val("base"), solv = val("solvent");
+    const conc = val("concentration"), temp = val("temperature");
+
+    const tubeEl = document.getElementById(`vial-tube-${i}`);
+    if (tubeEl) tubeEl.innerHTML = cartoonTubeSvg(`bench-${i}`, conc, temp, on);
+    const condEl = document.getElementById(`vial-cond-${i}`);
+    if (condEl) {
+      const tCls = +temp >= 115 ? "hot" : (+temp >= 100 ? "mid" : "cool");
+      condEl.innerHTML = `<span>${escHtml(conc)} M</span><span class="${tCls}">${escHtml(temp)} °C</span>`;
+    }
+    const setChem = (role, name, nameId, svgId) => {
+      const nEl = document.getElementById(nameId), sEl = document.getElementById(svgId);
+      if (nEl) nEl.textContent = name;
+      if (!sEl) return;
+      sEl.innerHTML = reagentSvgHtml(role, name);
+    };
+    setChem("ligand", lig, `vc-lig-name-${i}`, `vc-lig-svg-${i}`);
+    setChem("base", base, `vc-base-name-${i}`, `vc-base-svg-${i}`);
+    setChem("solvent", solv, `vc-solv-name-${i}`, `vc-solv-svg-${i}`);
+  }
+
+  function renderReactionScheme() {
+    if (!SUBS) return;
+    const mapName = (REAGENTS && REAGENTS.substrates) || {
+      "1-bromo-2-fluorobenzene": "Fc1ccccc1Br",
+      "1-methyl-1H-imidazole-4-carbonitrile": "Cn1cnc(C#N)c1",
+    };
+    const showSub = (rawVal, svgId, nameId) => {
+      const svgEl = document.getElementById(svgId), nameEl = document.getElementById(nameId);
+      if (!svgEl || !rawVal) return;
+      const smi = mapName[rawVal] || rawVal;
+      if (SUBS.svgs && SUBS.svgs[smi]) svgEl.innerHTML = SUBS.svgs[smi];
+      else svgEl.innerHTML = `<span class="small mono">${rawVal}</span>`;
+      if (nameEl) nameEl.textContent = rawVal;
+    };
+    showSub(fixedCard.limiting_reagent || "1-bromo-2-fluorobenzene", "rxn-sub-1", "rxn-name-1");
+    showSub(fixedCard.coupling_partner || "1-methyl-1H-imidazole-4-carbonitrile", "rxn-sub-2", "rxn-name-2");
+  }
+
+  function renderReagentShelf() {
+    const shelf = document.getElementById("reagent-shelf");
+    if (!shelf || !REAGENTS) return;
+    const isBlind = (levels.ligand || []).some((x) => x.startsWith("ligand-"));
+    if (isBlind) {
+      shelf.innerHTML = `<p class="small">Blind Discovery mode is active — chemical identities and structures are hidden so you optimise from measured yields alone.</p>`;
+      return;
+    }
+    const groups = [
+      ["Ligands (12 phosphines)", "ligand", levels.ligand || []],
+      ["Bases (4 carboxylates)", "base", levels.base || []],
+      ["Solvents (4 media)", "solvent", levels.solvent || []],
+    ];
+    shelf.innerHTML = groups.map(([title, role, names]) => {
+      const cards = names.map((n) => {
+        const item = REAGENTS.reagents[role] && REAGENTS.reagents[role][n];
+        const svg = item ? item.svg : `<span class="small">${n}</span>`;
+        return `<div class="mol-card"><div class="mol-card-top"><b>${n}</b></div><div class="mol-card-svg" style="min-height:66px">${svg}</div></div>`;
+      }).join("");
+      return `<div><div class="studio-sec-h"><span>${title}</span></div><div class="shelf-grid">${cards}</div></div>`;
+    }).join("");
+  }
+
+  // Load committed static reagent & substrate 2D SVGs
+  Promise.all([
+    bench.dataset.reagentUrl ? fetch(bench.dataset.reagentUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null,
+    bench.dataset.subUrl ? fetch(bench.dataset.subUrl).then((r) => (r.ok ? r.json() : null)).catch(() => null) : null,
+  ]).then(([rData, sData]) => {
+    REAGENTS = rData;
+    SUBS = sData;
+    renderReactionScheme();
+    renderReagentShelf();
+    for (let i = 0; i < batchSize; i++) updateVialVisual(i);
+    renderRecordRack(currentSort);
+  });
+
+  // Listen to every dropdown change to update that cartoon vial live
+  bench.querySelectorAll("select[data-vial]").forEach((sel) => {
+    sel.addEventListener("change", () => updateVialVisual(+sel.dataset.vial));
+  });
 
   // Flatten observations for analytics
   const obsList = [];
@@ -60,6 +229,7 @@
       const on = cb.checked;
       card.classList.toggle("on", on);
       card.classList.toggle("off", !on);
+      updateVialVisual(i);
       if (on) count++;
     }
     if (runBtn) {
@@ -224,19 +394,114 @@
     }
   }
 
-  // ---- Sortable Experiment Record table ---------------------------------------------------------
+  // ---- Experiment Record: Cartoon Reaction Vial Rack + Sortable Table ---------------------------
+  const rackEl = document.getElementById("record-rack");
+  const tableWrap = document.getElementById("record-table-wrap");
   const tbody = document.getElementById("record-body");
+  const viewBtns = [...document.querySelectorAll("[data-view]")];
   const sortBtns = [...document.querySelectorAll("[data-sort]")];
+
+  function sortKey(o) {
+    if (o.status === "ok" && o.value !== null) return o.value;
+    return o.status === "< LOD" ? -1 : -2;
+  }
+
+  function renderRecordRack(mode) {
+    if (!rackEl || !obsList.length) return;
+    const list = obsList.slice();
+    if (mode === "yield") list.sort((a, b) => sortKey(b) - sortKey(a));
+    else if (mode === "newest") list.reverse();
+
+    rackEl.innerHTML = list.map((o) => {
+      const d = o.design || {};
+      const isBest = !!(bestRun && o.status === "ok" && o.value !== null && o.value === bestRun.value);
+      const isHi = !isBest && o.status === "ok" && o.value !== null && o.value >= 50;
+      const cls = isBest ? "best" : (isHi ? "hi" : "");
+      const lig = String(d.ligand ?? ""), base = String(d.base ?? ""), solv = String(d.solvent ?? "");
+      const conc = String(d.concentration ?? ""), temp = String(d.temperature ?? "");
+      let yHtml = "";
+      if (o.status === "ok" && o.value !== null) {
+        const yCls = isBest ? "best" : (o.value >= 50 ? "hi" : "low");
+        yHtml = `<div class="rec-yield-big ${yCls}">${o.value.toFixed(1)}%${isBest ? " ★" : ""}</div>`;
+      } else if (o.status === "< LOD") {
+        yHtml = `<div class="rec-yield-big bad" style="color:var(--orange)">&lt; LOD</div>`;
+      } else {
+        yHtml = `<div class="rec-yield-big bad">${escHtml(o.status)}</div>`;
+      }
+      const loadBtn = !isFinished
+        ? `<button type="button" class="rec-load-btn" data-load-run="${o.run}">↩ Load into Vial 1</button>`
+        : "";
+      return `<article class="rec-vial ${cls}">
+        <div class="rec-cap"><span>Run #${o.run}</span><span>Round ${o.round}</span></div>
+        <div class="rec-neck" aria-hidden="true"></div>
+        <div class="rec-body">
+          <div class="rec-top">
+            <div class="rec-top-svg">${resultTubeSvg(`r${o.run}`, o.status, o.value, isBest)}</div>
+            <div class="rec-top-info">
+              ${yHtml}
+              <div class="rec-meta">${escHtml(conc)} M · ${escHtml(temp)} °C</div>
+            </div>
+          </div>
+          <div class="vial-chems">
+            <div class="vial-chem-slot">
+              <div class="c-lbl"><span>Ligand</span><b>${escHtml(lig)}</b></div>
+              <div class="vial-chem-svg">${reagentSvgHtml("ligand", lig)}</div>
+            </div>
+            <div class="vial-chem-pair">
+              <div class="vial-chem-slot">
+                <div class="c-lbl"><span>Base</span><b>${escHtml(base)}</b></div>
+                <div class="vial-chem-svg">${reagentSvgHtml("base", base)}</div>
+              </div>
+              <div class="vial-chem-slot">
+                <div class="c-lbl"><span>Solvent</span><b>${escHtml(solv)}</b></div>
+                <div class="vial-chem-svg">${reagentSvgHtml("solvent", solv)}</div>
+              </div>
+            </div>
+          </div>
+          ${loadBtn}
+        </div>
+      </article>`;
+    }).join("");
+
+    rackEl.querySelectorAll("[data-load-run]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const runNo = +btn.dataset.loadRun;
+        const found = obsList.find((x) => x.run === runNo);
+        if (!found) return;
+        setVial(0, found.design, true);
+        syncVials();
+        const v0 = document.getElementById("vial-0");
+        if (v0) v0.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+    });
+  }
+
+  if (rackEl && tableWrap && obsList.length) {
+    renderRecordRack(currentSort);
+    // Default to cartoon vial rack when JS is active; table remains 1 click away
+    tableWrap.classList.add("view-hidden");
+    viewBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.view;
+        viewBtns.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+        rackEl.classList.toggle("view-hidden", mode !== "rack");
+        tableWrap.classList.toggle("view-hidden", mode !== "table");
+      });
+    });
+  }
+
   if (tbody && sortBtns.length) {
     const origRows = [...tbody.querySelectorAll("tr")];
     sortBtns.forEach((btn) => {
       btn.addEventListener("click", () => {
         sortBtns.forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
         const mode = btn.dataset.sort;
+        currentSort = mode;
         const rows = origRows.slice();
         if (mode === "yield") rows.sort((a, b) => (+b.dataset.yield || -9) - (+a.dataset.yield || -9));
         else if (mode === "newest") rows.reverse();
         tbody.replaceChildren(...rows);
+        renderRecordRack(mode);
       });
     });
   }

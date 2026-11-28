@@ -22,8 +22,12 @@
   data-factors='{{ factor_names | tojson }}'
   data-levels='{{ levels | tojson }}'
   data-rounds='{{ rounds | tojson }}'
+  data-fixed='{{ card.fixed | tojson }}'
+  data-reagent-url="{{ url_for('static', filename='reagent_structures.json') }}"
+  data-sub-url="{{ url_for('static', filename='substrate_structures.json') }}"
   data-batch-size="{{ card.batch_size }}"
   data-budget-left="{{ card.budget - card.budget_used }}"
+  data-finished="{{ '1' if ep.finished else '0' }}"
   {% if ep.finished and ep.score.regret %}data-regret='{{ ep.score.regret | tojson }}'{% endif %}>
 
   <p class="eyebrow">Virtual Lab Bench · Episode <span class="mono">{{ ep.id }}</span></p>
@@ -47,12 +51,41 @@
     <div class="hud-tile">
       <div class="hud-k">Chemist rank</div>
       <div class="hud-v sand" style="font-size:1.18rem;padding-top:4px">{{ rank_label }}</div>
-      <div class="hud-s">Round {{ rounds | length }} completed · batches of {{ card.batch_size }}</div>
+      <div class="hud-s">Round {{ rounds | length }} completed · {{ card.batch_size }} vials/plate</div>
     </div>
     <div class="hud-tile">
       <div class="hud-k">Vial outcomes</div>
       <div class="hud-v" style="font-size:1.18rem;padding-top:4px">{{ ns.ok }} ok · {{ ns.lod }} &lt; LOD</div>
       <div class="hud-s">{% if ns.failed %}{{ ns.failed }} failed vial{{ 's' if ns.failed != 1 }}{% else %}No failed vials yet{% endif %}</div>
+    </div>
+  </div>
+
+  <!-- Target Reaction Scheme Banner (2D Substrate Structures) -->
+  <div class="rxn-scheme" id="rxn-scheme" aria-label="Reaction scheme">
+    <div class="rxn-mol">
+      <div class="rxn-mol-role">Aryl bromide (limiting)</div>
+      <div class="rxn-mol-svg" id="rxn-sub-1"><span class="small">Loading…</span></div>
+      <div class="rxn-mol-name" id="rxn-name-1">{{ card.fixed.limiting_reagent if card.fixed else '1-bromo-2-fluorobenzene' }}</div>
+    </div>
+    <div class="rxn-plus" aria-hidden="true">+</div>
+    <div class="rxn-mol">
+      <div class="rxn-mol-role">Heteroarene (2 equiv)</div>
+      <div class="rxn-mol-svg" id="rxn-sub-2"><span class="small">Loading…</span></div>
+      <div class="rxn-mol-name" id="rxn-name-2">{{ card.fixed.coupling_partner if card.fixed else '1-methyl-1H-imidazole-4-carbonitrile' }}</div>
+    </div>
+    <div class="rxn-arrow">
+      <div class="rxn-arrow-top">[Pd(allyl)Cl]₂ (4.5 mol%) · Ligand</div>
+      <div class="rxn-arrow-line" aria-hidden="true">━━━━━▶</div>
+      <div class="rxn-arrow-bot">Base · Solvent · Conc · Temp · 24 h</div>
+    </div>
+    <div class="rxn-target">
+      <svg width="36" height="36" viewBox="0 0 36 36" role="img" aria-label="Target product flask">
+        <path d="M13 5h10M15 5v7l-8 14a4 4 0 0 0 3.5 6h15a4 4 0 0 0 3.5-6l-8-14V5" fill="none" stroke="#84bda4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M10.5 23h15l2.2 3.8A2.5 2.5 0 0 1 25.5 30h-15a2.5 2.5 0 0 1-2.2-3.2z" fill="rgba(132,189,164,0.38)"/>
+        <circle cx="16" cy="25" r="1.4" fill="#d4a373"/><circle cx="20.5" cy="27" r="1.2" fill="#7cbcc6"/>
+      </svg>
+      <b>Target Yield</b>
+      <span>Maximise (%)</span>
     </div>
   </div>
 
@@ -95,7 +128,7 @@
   </article>
 
   {% else %}
-  <!-- ==================== ACTIVE 5-VIAL LAB BENCH ==================== -->
+  <!-- ==================== ACTIVE 5-VIAL CARTOON LAB BENCH ==================== -->
   {% if rounds %}
   <div class="cards two" style="margin-bottom:16px">
     <article class="card">
@@ -116,8 +149,8 @@
   <article class="card orange">
     <div class="plate-toolbar">
       <div>
-        <h3 style="margin:0">Prepare Round {{ (rounds | length) + 1 }} · 5-Vial Reaction Plate</h3>
-        <p class="small" style="margin:2px 0 0">Toggle vials on/off, tweak conditions, or use a quick lab helper below.</p>
+        <h3 style="margin:0">Prepare Round {{ (rounds | length) + 1 }} · 5-Vial Screening Plate</h3>
+        <p class="small" style="margin:2px 0 0">Fill up to {{ card.batch_size }} reaction vials — watch the reagents, fill level and heat update live!</p>
       </div>
       <div class="plate-helpers">
         <button type="button" class="button ghost" id="btn-diverse" title="Fill all 5 vials with diverse ligands, bases, solvents, concentrations and temperatures">🎲 Diverse 5-vial screen</button>
@@ -130,21 +163,52 @@
       <div class="vial-grid">
         {% for i in range(card.batch_size) %}
         <div class="vial-card {{ 'on' if i == 0 else 'off' }}" id="vial-{{ i }}">
-          <div class="vial-head">
+          <div class="vial-cap">
             <label class="vial-toggle" for="use_{{ i }}">
               <input type="checkbox" name="use_{{ i }}" id="use_{{ i }}" {% if i == 0 %}checked{% endif %} aria-label="Run vial {{ i + 1 }}">
               <span>Vial {{ i + 1 }}</span>
             </label>
             <span class="vial-dot" aria-hidden="true"></span>
           </div>
-          {% for f in card.factors %}
-          <div class="vial-field">
-            <label for="{{ f.name }}_{{ i }}">{{ f.name }}{% if f.unit %} ({{ f.unit }}){% endif %}</label>
-            <select id="{{ f.name }}_{{ i }}" name="{{ f.name }}_{{ i }}" aria-label="{{ f.name }}, row {{ i + 1 }}">
-              {% for v in levels[f.name] %}<option>{{ v }}</option>{% endfor %}
-            </select>
+          <div class="vial-neck" aria-hidden="true"></div>
+          <div class="vial-body">
+            <!-- Dynamic cartoon glass tube + live Conc / Temp badges -->
+            <div class="vial-visual">
+              <div class="vial-tube-svg" id="vial-tube-{{ i }}"></div>
+              <div class="vial-cond-tags" id="vial-cond-{{ i }}">
+                <span class="cool">0.057 M</span>
+                <span class="cool">90 °C</span>
+              </div>
+            </div>
+
+            <!-- Live 2D Chemical Structures of reagents inside this vial -->
+            <div class="vial-chems" id="vial-chems-{{ i }}">
+              <div class="vial-chem-slot">
+                <div class="c-lbl"><span>Ligand</span><b id="vc-lig-name-{{ i }}"></b></div>
+                <div class="vial-chem-svg" id="vc-lig-svg-{{ i }}"><span class="vial-blind">Loading…</span></div>
+              </div>
+              <div class="vial-chem-pair">
+                <div class="vial-chem-slot">
+                  <div class="c-lbl"><span>Base</span><b id="vc-base-name-{{ i }}"></b></div>
+                  <div class="vial-chem-svg" id="vc-base-svg-{{ i }}"></div>
+                </div>
+                <div class="vial-chem-slot">
+                  <div class="c-lbl"><span>Solvent</span><b id="vc-solv-name-{{ i }}"></b></div>
+                  <div class="vial-chem-svg" id="vc-solv-svg-{{ i }}"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Reagent & Condition Pickers -->
+            {% for f in card.factors %}
+            <div class="vial-field">
+              <label for="{{ f.name }}_{{ i }}">{{ f.name }}{% if f.unit %} ({{ f.unit }}){% endif %}</label>
+              <select id="{{ f.name }}_{{ i }}" name="{{ f.name }}_{{ i }}" data-vial="{{ i }}" data-factor="{{ f.name }}" aria-label="{{ f.name }}, row {{ i + 1 }}">
+                {% for v in levels[f.name] %}<option>{{ v }}</option>{% endfor %}
+              </select>
+            </div>
+            {% endfor %}
           </div>
-          {% endfor %}
         </div>
         {% endfor %}
       </div>
@@ -155,15 +219,21 @@
       </div>
     </form>
 
-    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
-      <details style="flex:1 1 320px">
-        <summary class="small" style="cursor:pointer;font-weight:700;color:var(--purple-2)">Need a chemistry hint? What the 5 factors control</summary>
-        <ul class="small" style="margin:6px 0 0;padding-left:18px;color:#d4e0e4">
-          <li><b>Ligand:</b> tunes bulk and electronics around palladium — often the biggest lever.</li>
-          <li><b>Base &amp; Solvent:</b> control proton removal and catalyst solubility; strong ligand×base pairs often exist.</li>
-          <li><b>Concentration &amp; Temperature:</b> higher heat speeds catalysis, but can also accelerate side reactions or kill the catalyst!</li>
-        </ul>
-      </details>
+    <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+      <div style="flex:1 1 360px;display:grid;gap:8px">
+        <details>
+          <summary class="small" style="cursor:pointer;font-weight:700;color:var(--purple-2)">🧪 Browse all reagent structures (12 ligands, 4 bases, 4 solvents)</summary>
+          <div class="reagent-shelf" id="reagent-shelf"><p class="small">Loading reagent shelf…</p></div>
+        </details>
+        <details>
+          <summary class="small" style="cursor:pointer;font-weight:700;color:var(--muted)">Need a chemistry hint? What the 5 factors control</summary>
+          <ul class="small" style="margin:6px 0 0;padding-left:18px;color:#d4e0e4">
+            <li><b>Ligand:</b> tunes 3D bulk and electronics around palladium — often the biggest lever.</li>
+            <li><b>Base &amp; Solvent:</b> control proton removal and catalyst solubility; strong ligand×base pairs often exist.</li>
+            <li><b>Concentration &amp; Temperature:</b> higher heat speeds catalysis, but can also accelerate side reactions or decompose the catalyst!</li>
+          </ul>
+        </details>
+      </div>
       <form method="post" action="{{ url_for('episode_finish', episode_id=ep.id) }}" style="margin:0">
         <button class="button ghost" type="submit" style="margin:0">Finish &amp; reveal score</button>
       </form>
@@ -175,16 +245,23 @@
   <div class="record-head">
     <h2>Experiment record</h2>
     {% if rounds %}
-    <div class="sort-pills" role="tablist" aria-label="Sort experiment record">
-      <button type="button" role="tab" data-sort="oldest" aria-selected="true">Chronological</button>
-      <button type="button" role="tab" data-sort="newest" aria-selected="false">Newest first</button>
-      <button type="button" role="tab" data-sort="yield" aria-selected="false">Highest yield</button>
+    <div class="record-controls">
+      <div class="sort-pills" role="tablist" aria-label="Experiment record view">
+        <button type="button" role="tab" data-view="rack" aria-selected="true">🧪 Vial rack</button>
+        <button type="button" role="tab" data-view="table" aria-selected="false">📋 Table</button>
+      </div>
+      <div class="sort-pills" role="tablist" aria-label="Sort experiment record">
+        <button type="button" role="tab" data-sort="oldest" aria-selected="true">Chronological</button>
+        <button type="button" role="tab" data-sort="newest" aria-selected="false">Newest first</button>
+        <button type="button" role="tab" data-sort="yield" aria-selected="false">Highest yield</button>
+      </div>
     </div>
     {% endif %}
   </div>
   {% if rounds %}
   <p class="small" style="margin:6px 0 10px">Measured yields include realistic lab noise. <code>&lt; LOD</code> = below 1% detection limit; <code>failed</code> = vial gave no reading.</p>
-  <div class="table-scroll"><table class="record">
+  <div class="rec-rack" id="record-rack" aria-label="Completed reaction vials"></div>
+  <div class="table-scroll" id="record-table-wrap"><table class="record">
     <thead><tr><th>Round</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}<th>Yield (%)</th></tr></thead>
     <tbody id="record-body">
     {% for r in rounds %}{% for d in r.designs %}{% set o = r.observations[loop.index0] %}
@@ -195,7 +272,14 @@
         {% for f in card.factors %}<td>{{ d[f.name] }}</td>{% endfor %}
         <td class="num">
           {% if o.status == 'ok' %}
+            {% set fill_h = (o.value / 100.0 * 14.0) if o.value <= 100 else 14.0 %}
+            {% set fill_col = '#d4a373' if is_best else ('#84bda4' if o.value >= 50 else '#7cbcc6') %}
             <div class="yield-cell">
+              <svg class="rec-tube" viewBox="0 0 16 22" aria-hidden="true">
+                <rect x="4" y="1" width="8" height="2.5" rx="1" fill="#4f94a1"/>
+                <rect x="4.5" y="4" width="7" height="16" rx="3.5" fill="#10191e" stroke="rgba(168,194,202,0.45)" stroke-width="1"/>
+                <rect x="5.2" y="{{ '%.1f' % (19.5 - fill_h) }}" width="5.6" height="{{ '%.1f' % fill_h }}" rx="2.2" fill="{{ fill_col }}"/>
+              </svg>
               <div class="yield-mini"><i class="{{ 'top' if is_best else ('hi' if o.value >= 50 else '') }}" style="width:{{ '%.0f' % (o.value if o.value <= 100 else 100) }}%"></i></div>
               <span><b>{{ '%.1f' % o.value }}%</b>{% if is_best %} <span class="badge sand">★ Best</span>{% endif %}</span>
             </div>
