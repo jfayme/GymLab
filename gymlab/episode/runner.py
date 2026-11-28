@@ -185,7 +185,9 @@ def shown_rounds(ep: Episode) -> list[dict[str, Any]]:
     return out
 
 
-def validate_designs(ep: Episode, designs: list[dict[str, Any]]) -> pd.DataFrame:
+def validate_designs(
+    ep: Episode, designs: list[dict[str, Any]], max_batch: int | None = None
+) -> pd.DataFrame:
     cfg, pool = config_and_pool(ep.config_name)
     _, back = name_maps(ep)
     if back and isinstance(designs, list):  # the agent names levels as the card does
@@ -196,8 +198,9 @@ def validate_designs(ep: Episode, designs: list[dict[str, Any]]) -> pd.DataFrame
         raise EpisodeError("the episode is finished")
     if not isinstance(designs, list) or not designs:
         raise EpisodeError("send a non-empty list of designs")
-    if len(designs) > cfg.card.batch_size:
-        raise EpisodeError(f"batch too large: {len(designs)} > batch size {cfg.card.batch_size}")
+    limit = cfg.card.batch_size if max_batch is None else max_batch
+    if len(designs) > limit:
+        raise EpisodeError(f"batch too large: {len(designs)} > batch size {limit}")
     if ep.used + len(designs) > cfg.card.budget:
         raise EpisodeError(f"budget exceeded: {cfg.card.budget - ep.used} experiments left")
     rows = []
@@ -239,8 +242,13 @@ def observe(ep: Episode, designs: pd.DataFrame) -> list[dict[str, Any]]:
     return out
 
 
-def play_round(ep: Episode, designs: list[dict[str, Any]], claims: Any = None) -> dict[str, Any]:
-    df = validate_designs(ep, designs)
+def play_round(
+    ep: Episode,
+    designs: list[dict[str, Any]],
+    claims: Any = None,
+    max_batch: int | None = None,
+) -> dict[str, Any]:
+    df = validate_designs(ep, designs, max_batch=max_batch)
     observations = observe(ep, df)
     record = {
         "round": len(ep.rounds) + 1,

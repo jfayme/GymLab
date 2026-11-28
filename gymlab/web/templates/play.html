@@ -2,9 +2,9 @@
 {% block title %}Play{% endblock %}
 {% block content %}
 <div id="play-lobby">
-  <p class="eyebrow">Virtual Lab Challenge · beat the hidden reaction</p>
+  <p class="eyebrow">Virtual Lab Challenge · Human vs. AI Optimisers</p>
   <h1>Play a hidden chemistry world</h1>
-  <p class="lead">You have <b>50 experiments</b> (run in plates of up to 5 vials at a time) to discover the highest-yielding recipe inside a secret palladium reaction. Pick a mission below — or customise the difficulty dials — and see how close you get to the hidden optimum!</p>
+  <p class="lead">You have <b>50 test vials</b> (run in custom plates of <b>1 to 12 vials</b> at a time) to discover the highest-yielding recipe inside a secret palladium reaction — racing head-to-head against <b>Random Search</b> and <b>Bayesian Optimisation</b> (<code>lengthscale_bo</code>)!</p>
 
   <h2><span class="num">1</span>Choose a mission preset</h2>
   <div class="mission-grid" role="group" aria-label="Mission presets">
@@ -75,16 +75,16 @@
   <h2><span class="num">3</span>How the virtual lab works (30-second rules)</h2>
   <div class="steps">
     <article class="step">
-      <h3>Fill a 5-vial plate</h3>
-      <p>Choose up to 5 recipes each round (Ligand, Base, Solvent, Concentration, Temperature) — or use our one-click <i>Diverse screen</i> and <i>Vary around my best</i> lab helpers.</p>
+      <h3>1 · Prepare your plate (1–12 vials)</h3>
+      <p>Each round, decide how many vials to put on your screening tray — small 2–4 vial probes to adapt fast, or big 8–12 vial sweeps to cover the map quickly.</p>
     </article>
     <article class="step">
-      <h3>Read realistic lab results</h3>
-      <p>Each vial returns a noisy yield (e.g. <b>74.2%</b>), <code>&lt; LOD</code> (below the 1% detection limit), or an occasional <code>failed</code> run — just like real high-throughput screening.</p>
+      <h3>2 · Click the 2D map or dial vials</h3>
+      <p>Click reactions directly on the interactive <b>2D reaction map</b> — or pick Ligand, Base, Solvent, Concentration &amp; Temperature inside each cartoon glass vial with live 2D structures.</p>
     </article>
     <article class="step">
-      <h3>Climb to Gold medal</h3>
-      <p>Finish anytime (or after 50 runs) to reveal the hidden true optimum, your medal grade, and how fast you closed the gap — scored on noiseless true yields.</p>
+      <h3>3 · Beat Random Search &amp; Bayesian Opt</h3>
+      <p>Both AI rivals run matching plates on the exact same hidden world. Finish anytime (or after 50 vials) to compare true noiseless yields on the final podium!</p>
     </article>
   </div>
 </div>

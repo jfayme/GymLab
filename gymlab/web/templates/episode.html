@@ -14,49 +14,109 @@
     {% set ns.failed = ns.failed + 1 %}
   {% endif %}
 {% endfor %}{% endfor %}
+{% set budget_left = card.budget - card.budget_used %}
 {% set pct = (100 * card.budget_used / card.budget) if card.budget else 0 %}
 {% set factor_names = card.factors | map(attribute='name') | list %}
 {% set rank_label = 'Reaction Master' if ns.best >= 90 else ('High-Yield Pro' if ns.best >= 80 else ('Promising Lead' if ns.best >= 65 else ('Catalyst Scout' if ns.best >= 40 else ('First Signal' if ns.best >= 10 else 'Ready to Screen')))) %}
+{% set bo = rivals.bo %}
+{% set rnd = rivals.random %}
 
 <div id="play-bench"
+  data-episode-id="{{ ep.id }}"
   data-factors='{{ factor_names | tojson }}'
   data-levels='{{ levels | tojson }}'
   data-rounds='{{ rounds | tojson }}'
   data-fixed='{{ card.fixed | tojson }}'
+  data-rivals='{{ rivals | tojson }}'
   data-reagent-url="{{ url_for('static', filename='reagent_structures.json') }}"
   data-sub-url="{{ url_for('static', filename='substrate_structures.json') }}"
-  data-batch-size="{{ card.batch_size }}"
-  data-budget-left="{{ card.budget - card.budget_used }}"
+  data-map-url="{{ url_for('episode_space_map', episode_id=ep.id) }}"
+  data-max-plate="{{ max_plate }}"
+  data-default-plate="{{ [5, budget_left] | min if budget_left > 0 else 1 }}"
+  data-budget-left="{{ budget_left }}"
   data-finished="{{ '1' if ep.finished else '0' }}"
   {% if ep.finished and ep.score.regret %}data-regret='{{ ep.score.regret | tojson }}'{% endif %}>
 
-  <p class="eyebrow">Virtual Lab Bench · Episode <span class="mono">{{ ep.id }}</span></p>
-  <h1>{% if ep.finished %}Lab Report &amp; Final Score{% else %}Run your hidden palladium reaction{% endif %}</h1>
+  <p class="eyebrow">Virtual Lab Challenge · Episode <span class="mono">{{ ep.id }}</span></p>
+  <h1>{% if ep.finished %}Lab Report &amp; Final Podium{% else %}Run your hidden palladium reaction{% endif %}</h1>
+
+  {% if not ep.finished %}
+  <div class="game-intro">
+    <p><b>Welcome to the virtual chemistry lab!</b> Somewhere among <b>1,728 possible recipes</b> hides the best way to join two molecules together. You have a budget of <b>{{ card.budget }} test vials</b> to hunt for the highest <b>yield</b> (0% = nothing formed, 100% = perfect reaction). Each vial combines five choices — a catalyst helper (<b>Ligand</b>), an acid mop-up salt (<b>Base</b>), a liquid (<b>Solvent</b>), how crowded the mix is (<b>Concentration</b>), and how hot you cook it (<b>Temperature</b>). <b>How to play:</b> first choose how many vials to place on your plate (<b>1 to {{ max_plate }}</b>), then fill them by <b>clicking dots on the 2D reaction map</b> or picking from the vial menus, and run your plate — while racing head-to-head against <b>Random Search</b> and <b>Bayesian Optimisation</b>!</p>
+  </div>
+  {% else %}
+  <p class="lead" style="margin-top:0">Your campaign is complete — see how your strategy stacked up against <b>Bayesian Optimisation</b> (<code>lengthscale_bo</code>) and <b>Random Search</b> on the hidden noiseless yields.</p>
+  {% endif %}
+
   {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
 
-  <!-- Live 4-Tile Lab HUD -->
-  <div class="lab-hud">
-    <div class="hud-tile">
-      <div class="hud-k">Best measured yield</div>
-      <div class="hud-v sage">{% if ns.best >= 0 %}{{ '%.1f' % ns.best }}%{% else %}—{% endif %}</div>
-      <div class="hud-s">Highest reading so far (with lab noise)</div>
-    </div>
-    <div class="hud-tile">
-      <div class="hud-k">Lab budget used</div>
-      <div class="hud-v">{{ card.budget_used }} / {{ card.budget }}</div>
-      <div class="plate-bar" role="progressbar" aria-valuenow="{{ card.budget_used }}" aria-valuemin="0" aria-valuemax="{{ card.budget }}" aria-label="Experiment budget used">
-        <div class="plate-bar-fill" style="width:{{ '%.0f' % pct }}%"></div>
+  <!-- ==================== LIVE ARENA: YOUR STATUS + RIVAL RACE ==================== -->
+  <div class="arena-grid">
+    <div class="lab-hud-compact">
+      <div class="hud-tile">
+        <div class="hud-k">Your best reading</div>
+        <div class="hud-v sage">{% if ns.best >= 0 %}{{ '%.1f' % ns.best }}%{% else %}—{% endif %}</div>
+        <div class="hud-s">{{ rank_label }}</div>
+      </div>
+      <div class="hud-tile">
+        <div class="hud-k">Lab budget used</div>
+        <div class="hud-v">{{ card.budget_used }} / {{ card.budget }}</div>
+        <div class="plate-bar" role="progressbar" aria-valuenow="{{ card.budget_used }}" aria-valuemin="0" aria-valuemax="{{ card.budget }}" aria-label="Experiment budget used">
+          <div class="plate-bar-fill" style="width:{{ '%.0f' % pct }}%"></div>
+        </div>
+      </div>
+      <div class="hud-tile">
+        <div class="hud-k">Rounds played</div>
+        <div class="hud-v">{{ rounds | length }}</div>
+        <div class="hud-s">{{ budget_left }} vials remaining</div>
+      </div>
+      <div class="hud-tile">
+        <div class="hud-k">Vial outcomes</div>
+        <div class="hud-v" style="font-size:1.15rem;padding-top:4px">{{ ns.ok }} ok · {{ ns.lod }} &lt; LOD</div>
+        <div class="hud-s">{% if ns.failed %}{{ ns.failed }} failed vial{{ 's' if ns.failed != 1 }}{% else %}No failed vials{% endif %}</div>
       </div>
     </div>
-    <div class="hud-tile">
-      <div class="hud-k">Chemist rank</div>
-      <div class="hud-v sand" style="font-size:1.18rem;padding-top:4px">{{ rank_label }}</div>
-      <div class="hud-s">Round {{ rounds | length }} completed · {{ card.batch_size }} vials/plate</div>
-    </div>
-    <div class="hud-tile">
-      <div class="hud-k">Vial outcomes</div>
-      <div class="hud-v" style="font-size:1.18rem;padding-top:4px">{{ ns.ok }} ok · {{ ns.lod }} &lt; LOD</div>
-      <div class="hud-s">{% if ns.failed %}{{ ns.failed }} failed vial{{ 's' if ns.failed != 1 }}{% else %}No failed vials yet{% endif %}</div>
+
+    <div class="rival-card">
+      <div class="rival-head">
+        <div>
+          <div class="hud-k">Head-to-head race · same hidden world</div>
+          <div class="small" style="margin-top:2px">Both AI rivals run the exact same plate sizes &amp; lab noise you do.</div>
+        </div>
+        {% if ns.total > 0 and bo.best_measured is not none %}
+          {% set diff_bo = (ns.best if ns.best >= 0 else 0) - bo.best_measured %}
+          {% if diff_bo >= 0.5 %}
+            <span class="badge sage">You lead BO by +{{ '%.1f' % diff_bo }}%</span>
+          {% elif diff_bo <= -0.5 %}
+            <span class="badge sand">BO ahead by {{ '%.1f' % (-diff_bo) }}%</span>
+          {% else %}
+            <span class="badge ocean">Neck &amp; neck with BO</span>
+          {% endif %}
+        {% else %}
+          <span class="badge ocean">Ready at starting line</span>
+        {% endif %}
+      </div>
+
+      {% set you_val = ns.best if ns.best >= 0 else 0 %}
+      {% set bo_val = bo.best_measured if bo.best_measured is not none else 0 %}
+      {% set rnd_val = rnd.best_measured if rnd.best_measured is not none else 0 %}
+      <div class="race-rows">
+        <div class="race-row">
+          <div class="race-lbl"><b>🧑‍🔬 You</b><span>{% if ns.best >= 0 %}{{ '%.1f' % ns.best }}%{% else %}—{% endif %}</span></div>
+          <div class="race-bar"><i class="you" style="width:{{ '%.0f' % (you_val if you_val <= 100 else 100) }}%"></i></div>
+        </div>
+        <div class="race-row">
+          <div class="race-lbl"><b>🧠 Bayesian Opt</b><span class="small" style="color:var(--purple-2)">{% if bo.best_measured is not none %}{{ '%.1f' % bo.best_measured }}%{% else %}—{% endif %}</span></div>
+          <div class="race-bar"><i class="bo" style="width:{{ '%.0f' % (bo_val if bo_val <= 100 else 100) }}%"></i></div>
+        </div>
+        <div class="race-row">
+          <div class="race-lbl"><b>🎲 Random Search</b><span class="small" style="color:#c1b3e0">{% if rnd.best_measured is not none %}{{ '%.1f' % rnd.best_measured }}%{% else %}—{% endif %}</span></div>
+          <div class="race-bar"><i class="rnd" style="width:{{ '%.0f' % (rnd_val if rnd_val <= 100 else 100) }}%"></i></div>
+        </div>
+      </div>
+      <div class="small" style="font-size:0.78rem;margin-top:6px">
+        BO uses <code>lengthscale_bo</code> (geometric Matérn-5/2 ARD prior{% if bo.ell_0 %} ℓ₀={{ '%.2f' % bo.ell_0 }}{% endif %} + LogEI). Rival recipes stay hidden until you finish.
+      </div>
     </div>
   </div>
 
@@ -90,11 +150,11 @@
   </div>
 
   {% if ep.finished %}
-  <!-- ==================== FINAL SCORECARD ==================== -->
+  <!-- ==================== FINAL SCORECARD & RIVAL PODIUM ==================== -->
   {% set fin_reg = ep.score.regret[-1] if ep.score.regret else 1.0 %}
-  {% set medal = ('🏆', 'Gold Chemist', 'Remarkable optimisation — you landed right at the hidden peak!') if fin_reg <= 0.05 else (('🥈', 'Silver Optimiser', 'Strong screening — you found conditions very close to the hidden optimum.') if fin_reg <= 0.20 else (('🥉', 'Bronze Explorer', 'Good progress — you uncovered productive chemistry inside the hidden world.') if fin_reg <= 0.45 else ('🧪', 'Lab Apprentice', 'Tough hidden landscape! Try a diverse Round 1 screen next time.'))) %}
+  {% set medal = ('🏆', 'Gold Chemist', 'Remarkable optimisation — you landed right at the hidden peak!') if fin_reg <= 0.05 else (('🥈', 'Silver Optimiser', 'Strong screening — you found conditions very close to the hidden optimum.') if fin_reg <= 0.20 else (('🥉', 'Bronze Explorer', 'Good progress — you uncovered productive chemistry inside the hidden world.') if fin_reg <= 0.45 else ('🧪', 'Lab Apprentice', 'Tough hidden landscape! Try a wide Round 1 sweep across the 2D map next time.'))) %}
   <article class="card purple">
-    <h3>Score (Finding)</h3>
+    <h3>Score (Finding) · Final Podium</h3>
     <div class="medal-banner">
       <div class="medal-icon" aria-hidden="true">{{ medal[0] }}</div>
       <div>
@@ -103,72 +163,221 @@
       </div>
     </div>
 
-    <div class="score-grid">
-      <div class="score-box">
-        <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>
-        <span>Your best true yield<br>(hidden world optimum: {{ ep.score.y_star }}%)</span>
-      </div>
-      <div class="score-box">
-        <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b>
-        <span>Final normalised regret<br>(0 = exact optimum · 1 = random avg)</span>
-      </div>
-      <div class="score-box">
-        <b>{{ ep.score.hits }}</b>
-        <span>True top-1% hits found<br>(speed / regret area: {{ ep.score.regret_area }})</span>
-      </div>
+    {% set sc_you = ep.score %}
+    {% set sc_bo = bo.score or {} %}
+    {% set sc_rnd = rnd.score or {} %}
+    {% set entries = [
+      ("🧑‍🔬 You", sc_you, "you"),
+      ("🧠 Bayesian Opt (lengthscale_bo)", sc_bo, "bo"),
+      ("🎲 Random Search", sc_rnd, "rnd")
+    ] %}
+    <div class="table-scroll" style="margin:12px 0">
+      <table class="podium-table">
+        <thead>
+          <tr>
+            <th>Competitor</th>
+            <th class="num">Best true yield (of {{ sc_you.y_star }}%)</th>
+            <th class="num">Final regret (0 = optimum)</th>
+            <th class="num">Speed (regret area ↓)</th>
+            <th class="num">Top-1% hits</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set best_true_all = [sc_you.best_true_found or -1, sc_bo.get('best_true_found') or -1, sc_rnd.get('best_true_found') or -1] | max %}
+          {% for label, sc, cls in entries %}
+            {% set bt = sc.get('best_true_found') %}
+            {% set is_win = bt is not none and bt == best_true_all and best_true_all >= 0 %}
+            <tr class="{{ 'podium-win' if is_win else '' }}">
+              <td><b>{{ label }}</b>{% if is_win %} <span class="badge sand">👑 Top yield</span>{% endif %}</td>
+              <td class="num"><b>{{ ('%.1f%%' % bt) if bt is not none else '—' }}</b></td>
+              <td class="num">{{ sc.get('regret')[-1] if sc.get('regret') else '1.0' }}</td>
+              <td class="num">{{ sc.get('regret_area', '—') }}</td>
+              <td class="num">{{ sc.get('hits', 0) }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
     </div>
 
     <div class="svg-box" id="regret-svg" style="padding:10px;margin:12px 0"></div>
 
     <div class="callout sage" style="margin:10px 0 14px">
-      <b>Why your score may differ slightly from your best reading:</b> the evaluator scores every recipe you tried using its noiseless <i>true</i> yield, so lucky measurement spikes never inflate your score. Lower <b>regret area</b> rewards finding high yields early.
+      <b>Fair noiseless scoring:</b> every competitor is judged on the noiseless <i>true</i> yield of the recipes they chose, so lucky measurement spikes never inflate a score. Lower <b>regret area</b> rewards discovering high yields early.
     </div>
     <a class="button green" href="{{ url_for('play') }}">Play a new hidden world →</a>
     <a class="button ghost" href="{{ url_for('worlds') }}">Explore worlds in 3D</a>
   </article>
 
-  {% else %}
-  <!-- ==================== ACTIVE 5-VIAL CARTOON LAB BENCH ==================== -->
-  {% if rounds %}
-  <div class="cards two" style="margin-bottom:16px">
-    <article class="card">
-      <h3>Yield discovery curve</h3>
-      <p class="small" style="margin:0 0 8px">Hover any dot to inspect that run. The sage line tracks your rising personal best.</p>
-      <div class="svg-box" id="play-progress-svg" style="padding:8px;margin:0"></div>
-    </article>
-    <article class="card">
-      <h3>Best signals so far</h3>
-      <p class="small" style="margin:0 0 4px">Highest measured yield seen for each reaction factor across your runs:</p>
-      <ul class="insight-list" id="play-insights">
-        <li class="small">Run your first batch to unlock factor signals.</li>
-      </ul>
-    </article>
-  </div>
-  {% endif %}
-
-  <article class="card orange">
-    <div class="plate-toolbar">
+  <!-- Post-game 2D Reaction Space Review Map -->
+  <article class="card" style="margin-top:16px">
+    <div class="map-header">
       <div>
-        <h3 style="margin:0">Prepare Round {{ (rounds | length) + 1 }} · 5-Vial Screening Plate</h3>
-        <p class="small" style="margin:2px 0 0">Fill up to {{ card.batch_size }} reaction vials — watch the reagents, fill level and heat update live!</p>
+        <h3 style="margin:0">Post-Game 2D Reaction Space Review</h3>
+        <p class="small" style="margin:2px 0 0">Compare where you explored against Bayesian Optimisation and Random Search across all 1,728 recipes.</p>
       </div>
-      <div class="plate-helpers">
-        <button type="button" class="button ghost" id="btn-diverse" title="Fill all 5 vials with diverse ligands, bases, solvents, concentrations and temperatures">🎲 Diverse 5-vial screen</button>
-        <button type="button" class="button ghost" id="btn-vary-best" title="Copy your best recipe so far into all 5 vials and vary one factor per vial">🎯 Vary around my best</button>
-        <button type="button" class="button ghost" id="btn-copy-v1" title="Duplicate Vial 1 settings into all vials">📋 Copy Vial 1 → all</button>
+      <div class="map-toolbar">
+        <div class="sort-pills" role="tablist" aria-label="2D map view">
+          <button type="button" role="tab" data-map-mode="pca" aria-selected="true">🗺️ Chemical space</button>
+          <button type="button" role="tab" data-map-mode="grid" aria-selected="false">▦ 48×36 grid</button>
+        </div>
+        <div class="map-review-toggles">
+          <label><input type="checkbox" id="rev-show-you" checked> You</label>
+          <label><input type="checkbox" id="rev-show-bo" checked> Bayesian Opt</label>
+          <label><input type="checkbox" id="rev-show-rnd"> Random</label>
+        </div>
       </div>
     </div>
+    <div class="map-canvas-wrap">
+      <canvas id="space-map-canvas" aria-label="Interactive 2D map of all 1,728 reactions"></canvas>
+      <div class="map-zoom-controls" id="map-zoom-controls">
+        <button type="button" id="map-zoom-in" title="Zoom in">+</button>
+        <button type="button" id="map-zoom-out" title="Zoom out">−</button>
+        <button type="button" id="map-zoom-reset" title="Reset view">Reset</button>
+      </div>
+    </div>
+    <div class="map-footer">
+      <div class="map-hover-readout" id="map-hover-readout">Hover any dot on the map to inspect its full recipe and outcome.</div>
+      <div class="map-legend">
+        <span><i class="dot untested"></i>Untested</span>
+        <span><i class="dot ok"></i>You: positive</span>
+        <span><i class="dot bad"></i>You: failed / &lt; LOD</span>
+        <span><i class="dot bo-m"></i>Bayesian Opt</span>
+        <span><i class="dot rnd-m"></i>Random</span>
+      </div>
+    </div>
+  </article>
 
-    <form method="post" action="{{ url_for('episode_round', episode_id=ep.id) }}">
-      <div class="vial-grid">
-        {% for i in range(card.batch_size) %}
-        <div class="vial-card {{ 'on' if i == 0 else 'off' }}" id="vial-{{ i }}">
+  {% else %}
+  <!-- ==================== ACTIVE 2-STEP LAB BENCH ==================== -->
+  {% if budget_left <= 0 %}
+  <article class="card orange">
+    <h3>All {{ card.budget }} vials used!</h3>
+    <p class="small">You've completed your full experimental budget. Click below to unlock the hidden true optimum and final podium against Bayesian Optimisation and Random Search.</p>
+    <form method="post" action="{{ url_for('episode_finish', episode_id=ep.id) }}" style="margin:0">
+      <button class="button green" type="submit">Reveal final podium &amp; score 🏆</button>
+    </form>
+  </article>
+  {% else %}
+  <article class="card orange bench-shell">
+    <!-- 2-Step Bench Stepper -->
+    <div class="bench-steps" role="tablist" aria-label="Plate preparation steps">
+      <button type="button" class="bench-step-pill active" id="tab-step-prepare" role="tab" aria-selected="true">
+        <span class="snum">1</span> Prepare your plate
+      </button>
+      <span class="bench-step-sep" aria-hidden="true">───</span>
+      <button type="button" class="bench-step-pill" id="tab-step-design" role="tab" aria-selected="false">
+        <span class="snum">2</span> Design vials &amp; 2D map
+      </button>
+      <span class="bench-round-tag">Round {{ (rounds | length) + 1 }} · {{ budget_left }} vials left in budget</span>
+    </div>
+
+    <!-- STEP 1: PREPARE YOUR PLATE (1–12 VIALS) -->
+    <section class="plate-prep-panel" id="step-prepare" aria-label="Step 1: Prepare your plate">
+      <div class="prep-top">
+        <div>
+          <h3 style="margin:0">Step 1 · Prepare your plate</h3>
+          <p class="small" style="margin:3px 0 0">How many reaction vials do you want to run in Round {{ (rounds | length) + 1 }}? Click any slot (1 to {{ [max_plate, budget_left] | min }}) to size your tray.</p>
+        </div>
+        <div class="prep-quick-btns" aria-label="Quick plate sizes">
+          {% for q in [1, 3, 5, 8, 12] %}
+            {% if q <= budget_left %}
+              <button type="button" class="prep-chip" data-pick-size="{{ q }}">{{ q }} vial{{ 's' if q != 1 }}</button>
+            {% endif %}
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="prep-tray" id="prep-tray" role="radiogroup" aria-label="Choose plate size from 1 to {{ max_plate }} vials">
+        {% for k in range(1, max_plate + 1) %}
+        <button type="button"
+          class="prep-slot {{ 'disabled' if k > budget_left else '' }}"
+          data-size="{{ k }}"
+          {% if k > budget_left %}disabled title="Only {{ budget_left }} vials remain in budget"{% endif %}
+          aria-label="Use {{ k }} vial{{ 's' if k != 1 }}">
+          <svg viewBox="0 0 28 36" aria-hidden="true">
+            <rect x="8" y="2" width="12" height="4" rx="1.5" class="ps-cap"/>
+            <path d="M10 6v3l-3 4v14a5 5 0 0 0 5 5h4a5 5 0 0 0 5-5V13l-3-4V6z" class="ps-glass"/>
+            <rect x="8.5" y="18" width="11" height="12" rx="3" class="ps-liq"/>
+          </svg>
+          <span>{{ k }}</span>
+        </button>
+        {% endfor %}
+      </div>
+
+      <div class="prep-footer">
+        <div>
+          <b id="prep-summary" style="color:var(--ink)">5-vial plate selected</b>
+          <span class="small" id="prep-tip" style="margin-left:8px">Balanced screening plate — great mix of speed and exploration.</span>
+        </div>
+        <button type="button" class="button green" id="btn-confirm-plate" style="margin:0">Design my 5-vial plate &amp; open 2D map →</button>
+      </div>
+    </section>
+
+    <!-- STEP 2: DESIGN YOUR VIALS (2D REACTION SPACE MAP + CARTOON VIALS) -->
+    <form method="post" action="{{ url_for('episode_round', episode_id=ep.id) }}" id="step-design">
+      <div class="design-bar">
+        <div class="design-bar-left">
+          <span class="badge sage" id="plate-size-badge">5-vial plate</span>
+          <button type="button" class="button ghost sm-btn" id="btn-edit-plate">← Change plate size</button>
+        </div>
+        <div class="plate-helpers">
+          <button type="button" class="button ghost sm-btn" id="btn-diverse" title="Fill active vials with diverse combinations spread across chemical space">🎲 Diverse fill</button>
+          <button type="button" class="button ghost sm-btn" id="btn-vary-best" title="Copy your best recipe so far and vary one factor per vial">🎯 Vary around best</button>
+          <button type="button" class="button ghost sm-btn" id="btn-copy-v1" title="Duplicate Vial 1 settings into all active vials">📋 Copy Vial 1 → all</button>
+          <button class="button green sm-btn" type="submit" id="run-batch-btn-top">Run plate ▶</button>
+        </div>
+      </div>
+
+      <!-- INTERACTIVE 2D REACTION SPACE MAP -->
+      <div class="space-map-panel" id="space-map-panel">
+        <div class="map-header">
+          <div>
+            <h3 style="margin:0">2D Reaction Space Map <span class="small" id="map-var-note">(1,728 recipes)</span></h3>
+            <p class="small" style="margin:2px 0 0">Click any dot to load that exact recipe into your active vial — or adjust the vial menus below to watch its gold marker move live!</p>
+          </div>
+          <div class="map-toolbar">
+            <div class="sort-pills" role="tablist" aria-label="2D map projection">
+              <button type="button" role="tab" data-map-mode="pca" aria-selected="true">🗺️ Chemical space (PCA)</button>
+              <button type="button" role="tab" data-map-mode="grid" aria-selected="false">▦ Full 48×36 grid</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="map-target-bar" id="map-target-bar">
+          <span class="small" style="font-weight:700;color:var(--ink)">Click map to fill:</span>
+          <div class="target-pills" id="target-pills" role="radiogroup" aria-label="Select which vial receives map clicks"></div>
+        </div>
+
+        <div class="map-canvas-wrap">
+          <canvas id="space-map-canvas" aria-label="Interactive 2D map of all 1,728 reactions"></canvas>
+          <div class="map-zoom-controls" id="map-zoom-controls">
+            <button type="button" id="map-zoom-in" title="Zoom in">+</button>
+            <button type="button" id="map-zoom-out" title="Zoom out">−</button>
+            <button type="button" id="map-zoom-reset" title="Reset view">Reset</button>
+          </div>
+        </div>
+
+        <div class="map-footer">
+          <div class="map-hover-readout" id="map-hover-readout">Hover any dot to inspect its recipe · click to fill the highlighted vial.</div>
+          <div class="map-legend">
+            <span><i class="dot untested"></i>Untested</span>
+            <span><i class="dot ok"></i>Previous positive</span>
+            <span><i class="dot bad"></i>Failed / &lt; LOD</span>
+            <span><i class="dot batch"></i>This batch (gold)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARTOON REACTION VIALS (1..12 SLOTS, ONLY CHOSEN PLATE SIZE SHOWN) -->
+      <div class="vial-grid" id="vial-grid">
+        {% for i in range(max_plate) %}
+        <div class="vial-card {{ 'on' if i == 0 else 'off' }}" id="vial-{{ i }}" data-vial-idx="{{ i }}">
           <div class="vial-cap">
             <label class="vial-toggle" for="use_{{ i }}">
               <input type="checkbox" name="use_{{ i }}" id="use_{{ i }}" {% if i == 0 %}checked{% endif %} aria-label="Run vial {{ i + 1 }}">
               <span>Vial {{ i + 1 }}</span>
             </label>
-            <span class="vial-dot" aria-hidden="true"></span>
+            <button type="button" class="vial-target-btn" data-target-vial="{{ i }}" title="Click dots on the 2D map to fill Vial {{ i + 1 }}">🎯 Map</button>
           </div>
           <div class="vial-neck" aria-hidden="true"></div>
           <div class="vial-body">
@@ -215,30 +424,49 @@
 
       <div class="plate-actions">
         <button class="button green" type="submit" id="run-batch-btn">Run 1 vial ▶</button>
-        <span class="small">{{ card.budget - card.budget_used }} experiments remaining in budget</span>
+        <span class="small">{{ budget_left }} experiments remaining in budget · Random Search &amp; Bayesian Opt will run a matching plate!</span>
       </div>
     </form>
 
-    <div style="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line)">
+    <div class="bench-bottom-meta">
       <div style="flex:1 1 360px;display:grid;gap:8px">
         <details>
           <summary class="small" style="cursor:pointer;font-weight:700;color:var(--purple-2)">🧪 Browse all reagent structures (12 ligands, 4 bases, 4 solvents)</summary>
           <div class="reagent-shelf" id="reagent-shelf"><p class="small">Loading reagent shelf…</p></div>
         </details>
         <details>
-          <summary class="small" style="cursor:pointer;font-weight:700;color:var(--muted)">Need a chemistry hint? What the 5 factors control</summary>
+          <summary class="small" style="cursor:pointer;font-weight:700;color:var(--muted)">Need a quick chemistry tip? What the 5 knobs do</summary>
           <ul class="small" style="margin:6px 0 0;padding-left:18px;color:#d4e0e4">
-            <li><b>Ligand:</b> tunes 3D bulk and electronics around palladium — often the biggest lever.</li>
-            <li><b>Base &amp; Solvent:</b> control proton removal and catalyst solubility; strong ligand×base pairs often exist.</li>
-            <li><b>Concentration &amp; Temperature:</b> higher heat speeds catalysis, but can also accelerate side reactions or decompose the catalyst!</li>
+            <li><b>Ligand:</b> wraps around palladium and controls its shape and reactivity — usually the single biggest lever.</li>
+            <li><b>Base &amp; Solvent:</b> mop up acid and dissolve the reactants; certain ligand + base pairs work especially well together.</li>
+            <li><b>Concentration &amp; Temperature:</b> hotter or more crowded vials react faster, but too much heat can break the catalyst or make unwanted side products!</li>
           </ul>
         </details>
       </div>
       <form method="post" action="{{ url_for('episode_finish', episode_id=ep.id) }}" style="margin:0">
-        <button class="button ghost" type="submit" style="margin:0">Finish &amp; reveal score</button>
+        <button class="button ghost" type="submit" style="margin:0">Finish &amp; reveal podium</button>
       </form>
     </div>
   </article>
+  {% endif %}
+  {% endif %}
+
+  <!-- ==================== HEAD-TO-HEAD DISCOVERY CURVE & SIGNALS ==================== -->
+  {% if rounds %}
+  <div class="cards two" style="margin-top:20px">
+    <article class="card">
+      <h3>Head-to-head discovery curve</h3>
+      <p class="small" style="margin:0 0 8px">Running best measured yield: <span style="color:#84bda4;font-weight:700">━ You</span> · <span style="color:#7cbcc6;font-weight:700">╌ Bayesian Opt</span> · <span style="color:#b8a5dc;font-weight:700">┄ Random Search</span>.</p>
+      <div class="svg-box" id="play-progress-svg" style="padding:8px;margin:0"></div>
+    </article>
+    <article class="card">
+      <h3>Your best signals so far</h3>
+      <p class="small" style="margin:0 0 4px">Highest measured yield you have seen for each knob across your runs:</p>
+      <ul class="insight-list" id="play-insights">
+        <li class="small">Run your first plate to unlock factor signals.</li>
+      </ul>
+    </article>
+  </div>
   {% endif %}
 
   <!-- ==================== EXPERIMENT NOTEBOOK ==================== -->
@@ -294,7 +522,7 @@
     </tbody>
   </table></div>
   {% else %}
-  <p class="small">No experiments yet — click <b>🎲 Diverse 5-vial screen</b> above and hit <b>Run 5 vials ▶</b> to kick off Round 1!</p>
+  <p class="small">No experiments yet — prepare your plate above, click dots on the 2D reaction map (or hit <b>🎲 Diverse fill</b>), and run Round 1!</p>
   {% endif %}
 </div>
 <script src="{{ url_for('static', filename='play.js') }}"></script>

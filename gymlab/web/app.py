@@ -516,7 +516,11 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     @app.get("/play/<episode_id>")
     def episode_page(episode_id: str) -> str:
-        ep = load(episode_id)
+        from gymlab.web import rivals
+
+        with store.locked(episode_id):
+            ep = load(episode_id)
+            rstate = rivals.sync_rivals(data, ep)
         _, pool = runner.config_and_pool(ep.config_name)
         card = runner.public_card(ep)
         shown = {f["name"]: f["levels"] for f in card["factors"] if f["levels"]}
@@ -527,34 +531,60 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             card=card,
             levels=levels,
             rounds=runner.shown_rounds(ep),
+            rivals=rivals.public_rivals_view(ep, rstate),
+            max_plate=rivals.PLAY_MAX_BATCH,
             error=request.args.get("error"),
         )
 
+    @app.get("/api/v1/play/<episode_id>/map")
+    def episode_space_map(episode_id: str) -> Response:
+        """Public 2D reaction-space map (descriptors only, zero truth leakage) + rival summary."""
+        from gymlab.web import rivals
+
+        with store.locked(episode_id):
+            ep = load(episode_id)
+            rstate = rivals.sync_rivals(data, ep)
+        _, pool = runner.config_and_pool(ep.config_name)
+        card = runner.public_card(ep)
+        shown = {f["name"]: f["levels"] for f in card["factors"] if f["levels"]}
+        levels = {c: [str(v) for v in shown.get(c) or pool[c].unique()] for c in pool.columns}
+        payload = rivals.build_space_map(ep, card, levels)
+        payload["rivals"] = rivals.public_rivals_view(ep, rstate)
+        resp = jsonify(payload)
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
     @app.post("/play/<episode_id>/round")
     def episode_round(episode_id: str) -> Response:
+        from gymlab.web import rivals
+
         if not limiter.allow("round", client()):
             abort(429)
         with store.locked(episode_id):
             ep = load(episode_id)
             _, pool = runner.config_and_pool(ep.config_name)
             designs = []
-            for i in range(32):
+            for i in range(rivals.PLAY_MAX_BATCH):
                 if request.form.get(f"use_{i}") != "on":
                     continue
                 designs.append({c: request.form.get(f"{c}_{i}", "") for c in pool.columns})
             try:
-                runner.play_round(ep, designs)
+                runner.play_round(ep, designs, max_batch=rivals.PLAY_MAX_BATCH)
                 store.save(ep)
+                rivals.sync_rivals(data, ep)
             except runner.EpisodeError as e:
                 return redirect(url_for("episode_page", episode_id=ep.id, error=str(e)))
         return redirect(url_for("episode_page", episode_id=ep.id))
 
     @app.post("/play/<episode_id>/finish")
     def episode_finish(episode_id: str) -> Response:
+        from gymlab.web import rivals
+
         with store.locked(episode_id):
             ep = load(episode_id)
             runner.finish(ep)
             store.save(ep)
+            rivals.sync_rivals(data, ep)
         return redirect(url_for("episode_page", episode_id=ep.id))
 
     # ---- agent API -----------------------------------------------------------------------

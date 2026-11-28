@@ -488,3 +488,91 @@ def test_shields_reference_grid_upload_and_side_by_side_tabs(
     assert rl.status_code == 201 and rl.get_json()["n_ligands"] == 92
     gl = c.get("/api/v1/structures/ligands")
     assert gl.status_code == 200 and gl.get_json()["n_ligands"] == 92
+
+
+def test_lengthscale_bo_gradient_and_logei_stability() -> None:
+    """Analytic Matern-5/2 ARD GP gradient matches finite differences; LogEI stays finite."""
+    import numpy as np
+
+    from gymlab.web import rivals
+
+    rng = np.random.default_rng(7)
+    x = rng.uniform(0.0, 1.0, size=(12, 6))
+    y = rng.normal(size=12)
+    prior = rivals.geom_prior(x)
+    assert prior.ell_0 > 0 and prior.alpha == pytest.approx(1.0 / 0.09)
+
+    theta = np.concatenate([np.log(np.linspace(0.4, 1.8, 6)), [np.log(0.05), 0.15]])
+    val, grad = rivals._neg_mll_and_grad(theta, x, y, prior)
+    assert np.isfinite(val) and np.all(np.isfinite(grad))
+
+    eps = 1e-6
+    fd = np.zeros_like(theta)
+    for j in range(len(theta)):
+        t_hi, t_lo = theta.copy(), theta.copy()
+        t_hi[j] += eps
+        t_lo[j] -= eps
+        f_hi, _ = rivals._neg_mll_and_grad(t_hi, x, y, prior)
+        f_lo, _ = rivals._neg_mll_and_grad(t_lo, x, y, prior)
+        fd[j] = (f_hi - f_lo) / (2.0 * eps)
+    assert np.max(np.abs(grad - fd)) < 1e-5
+
+    # LogEI never underflows to -inf even far below best_f (z = -50)
+    mu = np.array([-50.0, -10.0, -0.5, 0.0, 2.0])
+    sd = np.ones_like(mu)
+    lei = rivals.log_expected_improvement(mu, sd, best_f=0.0)
+    assert np.all(np.isfinite(lei)) and np.all(np.diff(lei) > 0)
+
+
+def test_play_variable_plates_rivals_and_2d_space_map(client: Any) -> None:
+    """Play supports 1-12 vial plates, head-to-head Random & BO rivals, and 2D map without leaks."""
+    r = client.post("/play/start", data={"config": "shields_direct_arylation"})
+    assert r.status_code == 302
+    page = r.headers["Location"]
+    eid = page.rsplit("/", 1)[-1]
+
+    # Round 1: 8-vial plate (> API default 5, <= Play max 12)
+    form8: dict[str, str] = {}
+    for i in range(8):
+        form8[f"use_{i}"] = "on"
+        for k, v in DESIGN.items():
+            form8[f"{k}_{i}"] = str(v)
+    assert client.post(f"{page}/round", data=form8).status_code == 302
+
+    # Round 2: 4-vial plate (BO now fits its GP on Round 1's 8 readings and selects 4 via LogEI)
+    form4: dict[str, str] = {}
+    for i in range(4):
+        form4[f"use_{i}"] = "on"
+        for k, v in DESIGN.items():
+            form4[f"{k}_{i}"] = str(v)
+    assert client.post(f"{page}/round", data=form4).status_code == 302
+
+    # Active episode: map returns 1,728 points + rival race, hiding rival recipes and scores
+    m = client.get(f"/api/v1/play/{eid}/map")
+    assert m.status_code == 200
+    mb = m.get_json()
+    assert mb["n"] == 1728 and len(mb["points"]) == 1728
+    assert mb["rivals"]["bo"]["n_runs"] == 12 and mb["rivals"]["random"]["n_runs"] == 12
+    assert len(mb["rivals"]["bo"]["curve"]) == 12
+    assert "runs" not in mb["rivals"]["bo"] and "score" not in mb["rivals"]["bo"]
+    assert "runs" not in mb["rivals"]["random"] and "score" not in mb["rivals"]["random"]
+
+    # Page shows beginner intro, Prepare your plate, 2D map, and rival race
+    html = client.get(page).get_data(as_text=True)
+    assert "Step 1" in html and "Prepare your plate" in html and "space-map-canvas" in html
+    assert "Bayesian Opt" in html and "Random Search" in html
+
+    # Finish unlocks true-yield podium and post-game rival map footprints
+    assert client.post(f"{page}/finish").status_code == 302
+    m_fin = client.get(f"/api/v1/play/{eid}/map").get_json()
+    assert m_fin["rivals"]["bo"]["score"]["n"] == 12
+    assert m_fin["rivals"]["random"]["score"]["n"] == 12
+    assert len(m_fin["rivals"]["bo"]["runs"]) == 12
+    fin_html = client.get(page).get_data(as_text=True)
+    assert "Score (Finding)" in fin_html and "Post-Game 2D Reaction Space Review" in fin_html
+
+    # Blind mode map never leaks real chemical names
+    br = client.post("/play/start", data={"config": "shields_direct_arylation", "alignment": "1"})
+    beid = br.headers["Location"].rsplit("/", 1)[-1]
+    bmap_text = client.get(f"/api/v1/play/{beid}/map").get_data(as_text=True)
+    assert "BrettPhos" not in bmap_text and "ligand-A" in bmap_text
