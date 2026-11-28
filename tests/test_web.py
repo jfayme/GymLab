@@ -297,12 +297,12 @@ def test_kraken_ligands_in_the_explorer(client: Any, monkeypatch: pytest.MonkeyP
     assert len(cat["entry"]) == 1558 and len(cat["original"]) == 12
     cfg, _ = runner.config_and_pool("shields_direct_arylation")
     assert cat["descriptors"] == list(cfg.factors["ligand"].descriptors or [])  # 20 (D-075)
-    assert 12 <= cat["n_inside"] < 1558  # within every descriptor's range (D-077)
+    assert cat["n_inside"] == 12 + 80  # the Shields ligands and the two-gate domain (D-086)
     m = cat["map"]  # 20 descriptors: principal components, and no outline (D-077)
     assert m["region"] == "range" and m["labels"][0].startswith("PC1")
     assert len(m["xy"]) == 2 and all(len(a) == 1558 for a in m["xy"])
     out = cat["n_outside_descriptors"]
-    assert all((n == 0) == inside for n, inside in zip(out, cat["inside"], strict=True))
+    assert all(n == 0 for n, inside in zip(out, cat["inside"], strict=True) if inside)
     orig = [o["entry"] for o in cat["original"]]
     base = client.get("/api/v1/worlds/5/landscape").get_json()
     same = client.get(f"/api/v1/worlds/5/landscape?ligands={','.join(orig)}").get_json()

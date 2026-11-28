@@ -34,13 +34,39 @@ def test_the_catalogue_places_every_kraken_phosphine() -> None:
     assert len(cat.descriptors) == 20  # version 3: the representatives (catalogue v1, D-075)
     assert len(cat.z) == 1558 and len(cat.original) == 12
     assert all(cat.inside[e] for e in cat.original.values())  # the region holds its own ligands
-    # 20 descriptors, 12 ligands: inside every descriptor's range (D-077), 133 of 1558 on v1
+    # 20 descriptors, 12 ligands: the two-gate domain (D-086), inside the range box (D-077)
     ref = cat.z.loc[list(cat.original.values())]
     box = ((cat.z >= ref.min()) & (cat.z <= ref.max())).all(axis=1)
-    assert cat.inside.equals(box) and 0.05 < cat.inside.mean() < 0.2
+    assert not (cat.inside & ~box).any()
+    new = [e for e in cat.z.index if cat.inside[e] and e not in cat.original.values()]
+    assert len(new) == 80  # 1,558 kraken phosphines: 80 new ligands in the domain
+    assert cat.distance is not None and cat.distance[new].max() <= 2.25 + 1e-9
+    # the extended test set's ligands are never offered (P1.9)
+    from gymlab.validate.extended import NEW_LIGANDS
+    from gymlab.worlds.ligands import TEST_LIGANDS
+
+    assert set(TEST_LIGANDS) == set(NEW_LIGANDS.values())
+    assert not any(cat.inside[e] for e in TEST_LIGANDS)
     assert cat.name_of(cat.original["BrettPhos"]) == "BrettPhos"
     other = next(e for e in cat.z.index if e not in cat.original.values())
     assert cat.name_of(other) == other
+
+
+def test_the_domain_needs_the_range_closeness_and_the_plane() -> None:
+    """D-086: inside the references' range, as close to one as they are to each other, and not
+    off the plane of their leading components; the limits come from the references alone."""
+    from gymlab.worlds.ligands import domain
+
+    rng = np.random.default_rng(0)
+    ref = rng.normal(0.0, 1.0, size=(12, 20))
+    near = 0.9 * ref[3] + 0.1 * ref.mean(0)  # beside a reference ligand, inside the box
+    # a corner of the box: inside every range, far from every reference (the empty corner)
+    far_in_box = np.where(np.arange(20) % 2 == 0, ref.min(0), ref.max(0))
+    out = ref[3].copy()
+    out[0] = ref[:, 0].max() + 1.0  # one descriptor beyond the range
+    d = domain(np.stack([near, far_in_box, out]), ref)
+    assert d["inside"].tolist() == [True, False, False]
+    assert d["outside"].tolist()[2] == 1 and d["distance"][0] < d["distance_max"]
 
 
 def test_inside_is_the_hull_when_it_has_volume_and_the_range_otherwise() -> None:

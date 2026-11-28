@@ -11,8 +11,11 @@ per-level terms follow the slot, not the ligand (a limitation, D-070).
 Inside or outside: a ligand inside the convex hull of the original ligands' descriptors, in the
 model's ligand-descriptor space, is an interpolation. Outside it, the linear free-energy terms
 extrapolate, and the explorer says so. Where the descriptors outnumber the original ligands
-(version 3), the hull is flat, and "inside" means within the original ligands' range on every
-descriptor (D-077).
+(version 3), the hull is flat. "Inside" then means the two-gate domain (PI, D-086): within the
+original ligands' range on every descriptor, no further from the nearest original ligand than
+their typical leave-one-out spacing, and no further off the plane of their leading components than
+their typical leave-one-out distance. The extended test set's two ligands are never inside, so no
+world offers them as new ligands.
 """
 
 from __future__ import annotations
@@ -30,6 +33,10 @@ from gymlab.worlds.design import DesignEncoder, component_levels
 from gymlab.worlds.params import WorldParams
 
 LIGAND_CLASS = "phosphine"
+DOMAIN_COMPONENTS = 5  # the original ligands' leading components (90% of their variance; D-086)
+# The extended test set's ligands (P1.9; docs/data_cards/shields_extended.md): never offered as
+# new ligands. Kept equal to validate.extended.NEW_LIGANDS by a test.
+TEST_LIGANDS = ("kraken:162", "kraken:5")
 MIN_LIGANDS, MAX_LIGANDS = 2, 16
 _STREAM_LEVEL, _STREAM_PAIR = 0x1164, 0x1165
 
@@ -42,7 +49,8 @@ class LigandCatalogue:
     raw: pd.DataFrame  # entry -> descriptor values in their own units
     smiles: pd.Series
     original: dict[str, str]  # the configuration's ligand name -> kraken entry
-    inside: pd.Series  # entry -> inside the original ligands' descriptor hull
+    inside: pd.Series  # entry -> inside the original ligands' region (hull, or D-086's domain)
+    distance: pd.Series | None = None  # entry -> distance to the nearest original ligand (v3)
 
     def name_of(self, entry: str) -> str:
         """The level name a ligand gets: its own name if it is an original ligand, else its
@@ -77,12 +85,56 @@ def catalogue(config: ChemistryConfig) -> LigandCatalogue:
     raw = table[list(descs)].astype(float)
     z = pd.DataFrame({d: (raw[d] - scale[d].median) / scale[d].iqr for d in descs})
     original = {r["level"]: r["entry"] for r in rows}
-    inside = pd.Series(inside_hull(z.to_numpy(), z.loc[list(original.values())].to_numpy()),
-                       index=z.index)  # fmt: skip
-    cat = LigandCatalogue(factor, descs, z, raw, table["smiles"].astype(str), original, inside)
+    ref = z.loc[list(original.values())].to_numpy()
+    distance = None
+    if ref.shape[1] >= ref.shape[0]:  # version 3: the two-gate domain (D-086)
+        dom = domain(z.to_numpy(), ref)
+        inside = pd.Series(dom["inside"], index=z.index)
+        inside[list(original.values())] = True
+        inside[[e for e in TEST_LIGANDS if e in inside.index]] = False
+        distance = pd.Series(dom["distance"], index=z.index)
+    else:
+        inside = pd.Series(inside_hull(z.to_numpy(), ref), index=z.index)
+    cat = LigandCatalogue(factor, descs, z, raw, table["smiles"].astype(str), original, inside,
+                          distance)  # fmt: skip
     _CACHE.clear()
     _CACHE[key] = cat
     return cat
+
+
+def domain(points: np.ndarray, reference: np.ndarray,
+           components: int = DOMAIN_COMPONENTS) -> dict[str, Any]:  # fmt: skip
+    """The two-gate domain of the reference ligands (PI, D-086), in standardised descriptors.
+
+    Gate 1: no descriptor outside the reference ligands' range. Gate 2: the distance to the
+    nearest reference ligand, and the distance off the plane of the references' leading
+    ``components``, both at most the references' own typical (median) leave-one-out values. The
+    limits come from the references alone."""
+    n = len(reference)
+    k = min(components, n - 2)
+
+    def nearest(x: np.ndarray, ref: np.ndarray) -> np.ndarray:
+        return np.asarray(np.sqrt(((x[:, None, :] - ref[None]) ** 2).sum(-1)).min(1))
+
+    def plane(ref: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        mu = ref.mean(0)
+        _, _, vt = np.linalg.svd(ref - mu, full_matrices=False)
+        return mu, vt[:k].T
+
+    def off(x: np.ndarray, mu: np.ndarray, p: np.ndarray) -> np.ndarray:
+        c = x - mu
+        return np.asarray(((c - (c @ p) @ p.T) ** 2).sum(1))
+
+    loo_d = [nearest(reference[i : i + 1], np.delete(reference, i, 0))[0] for i in range(n)]
+    loo_q = [off(reference[i : i + 1], *plane(np.delete(reference, i, 0)))[0] for i in range(n)]
+    d_max, q_max = float(np.median(loo_d)), float(np.median(loo_q))
+    lo, hi = reference.min(0), reference.max(0)
+    outside = ((points < lo) | (points > hi)).sum(1)
+    distance = nearest(points, reference)
+    off_plane = off(points, *plane(reference))
+    inside = (outside == 0) & (distance <= d_max) & (off_plane <= q_max)
+    return {"inside": inside, "outside": outside, "distance": distance, "off_plane": off_plane,
+            "distance_max": d_max, "off_plane_max": q_max}  # fmt: skip
 
 
 def inside_hull(points: np.ndarray, reference: np.ndarray) -> np.ndarray:
@@ -261,6 +313,7 @@ def catalogue_json(cat: LigandCatalogue) -> dict[str, Any]:
         "raw": [[round(float(x), 5) for x in cat.raw[d]] for d in cat.descriptors],
         "inside": [bool(x) for x in cat.inside],
         "n_inside": int(cat.inside.sum()),
+        "distance": None if cat.distance is None else [round(float(x), 3) for x in cat.distance],
         "n_outside_descriptors": outside_count(cat),
         "map": ligand_map(cat),
     }

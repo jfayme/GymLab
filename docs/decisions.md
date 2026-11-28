@@ -1034,3 +1034,38 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Queue:** grid, then components, then the p0 = 5 arm, then ARD on the new worlds, all resumable.
 
 *PI decisions; Claude Code (design, reading, implementation).*
+
+## D-086 (28 Nov 2026). PI decision: new ligands only from a strict two-gate domain around the Shields ligands
+
+- **PI decision** ("do this", on a recommendation the PI pasted): restrict new kraken ligands to a strict domain, so that worlds do not become "full divination". The domain is set in descriptor space, not by Morgan Tanimoto.
+  - **Why not Tanimoto** (Claude Code's assessment). The model sees a ligand only through its 20 descriptors. Structure and descriptor distance agree only in part (Spearman −0.48 over kraken):
+    - 383 ligands are close in descriptors but structurally unlike any Shields ligand (Tanimoto < 0.3);
+    - 44 look similar (Tanimoto ≥ 0.4) but lie far in descriptors;
+    - the Shields ligands' own nearest-neighbour Tanimoto has median 0.50 and minimum 0.21, so a structural rule would call half of them out of domain.
+    
+    Tanimoto remains the right tool for the substrate dial (D-072), where the aim is recognisability and the effects are invented.
+- **The rule** (`worlds/ligands.domain`, version 3). The limits come from the 12 Shields ligands alone, by leave-one-out.
+  - **Gate 1:** no descriptor outside the Shields ligands' range (the box of D-077).
+  - **Gate 2a:** the distance to the nearest Shields ligand in standardised descriptors is at most their typical leave-one-out spacing (median 2.25).
+  - **Gate 2b:** the distance off the plane of their 5 leading components (90% of their variance) is at most their typical leave-one-out value (median 2.3). The pasted recommendation names this check. At the widest leave-one-out value (12.5) it would bind almost nothing (1,165 of 1,544 pass), so it uses the median, like gate 2a.
+  - **Excluded:** the extended test set's two ligands (kraken:162 and kraken:5) are never inside, so no world offers them.
+- **Counts** (1,544 kraken phosphines, neither Shields nor test ligands; no yield read):
+
+  | rule | ligands |
+  | --- | --- |
+  | gate 1 alone | 120 |
+  | gate 2a alone | 275 |
+  | gates 1 + 2a | 84 |
+  | **gates 1 + 2a + 2b (adopted)** | **80** |
+  | gates 1 + 2a with a 5% box margin | 122 |
+
+  80 ligands give C(80, 12) ≈ 6 × 10¹³ possible 12-ligand sets. The adopted rule is the strict one; the 5% margin was allowed by the recommendation but not taken. The survivors' distances run from 0.64 to 2.24, and the explorer's data carry each ligand's distance for ranking.
+- **Anchor** (descriptors only; the extended set's yields stay unread, and no limit was set from them):
+  - P(Ph)₂Cy lies inside the box, at distance 2.09, off-plane 1.0;
+  - Cy-JohnPhos has 1 descriptor outside the box, at distance 2.31, off-plane 2.0.
+  
+  So P1.9's two real test ligands sit at the domain's edge, one just inside and one just outside. The final test measures exactly this boundary.
+- **Applied to:** the explorer (map colouring, the inside/outside tag, the "12 new, inside" random set) and every version 3 world that swaps in kraken ligands. Version 2's two-descriptor hull is unchanged.
+- **Not applied to Arm B yet.** Its held-out ligands are random kraken ligands. The same rule relative to each world's own L fitted ligands leaves too few candidates at L = 6: median 14 per world over 20 random sets, and 0 in some. At L = 12 the median is 189. How Arm B's held-out ligands follow the rule is for the PI. Arm B does not read `inside`, so the running fits are unchanged.
+
+*PI decision; Claude Code (assessment, counts, implementation).*

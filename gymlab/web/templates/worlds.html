@@ -49,12 +49,12 @@
       <div id="lig-ui" hidden>
         <canvas id="lig-map" width="552" height="380" aria-label="Kraken phosphines by the model's two ligand descriptors"></canvas>
         <p class="small lig-legend"><span><span class="sw world"></span>in this world</span>
-        <span><span class="sw shields"></span>Shields ligand</span> <span><span class="sw in"></span>inside the Shields range</span>
+        <span><span class="sw shields"></span>Shields ligand</span> <span><span class="sw in"></span>inside the Shields domain</span>
         <span><span class="sw out"></span>outside: extrapolation</span></p>
         <p class="small lig-pick" id="lig-pick">Click a point to pick a phosphine.</p>
         <div class="lig-actions">
           <button type="button" class="button ghost" id="lig-add" disabled>Add</button>
-          <button type="button" class="button ghost" id="lig-random" title="12 kraken phosphines inside the Shields range, none of them a Shields ligand">12 new, inside</button>
+          <button type="button" class="button ghost" id="lig-random" title="12 kraken phosphines inside the Shields domain, none of them a Shields ligand">12 new, inside</button>
           <button type="button" class="button ghost" id="lig-restore">Shields 12</button>
         </div>
         <ul class="lig-list" id="lig-list"></ul>
@@ -141,8 +141,9 @@
     represent the rest (model version 3), plus a correction of its own; only a few of the 20 act in any one world. Swap any
     ligand for one of kraken's 1,558 phosphines: a new ligand inherits part of its correction from Shields ligands with
     similar descriptors and draws the rest at this world's scale, the ligands you keep keep theirs, and the same ligand
-    behaves the same in any set. A ligand within the Shields ligands' range on every descriptor is an interpolation (grey
-    on the map); outside it on any descriptor, the model extrapolates (orange). New ligands are named by their kraken
+    behaves the same in any set. A ligand inside the Shields domain is an interpolation (grey on the map): within the Shields
+    ligands' range on every descriptor, and as close to a Shields ligand as the Shields ligands are to each other (D-086).
+    Outside it, the model extrapolates (orange). The two ligands kept for the final test are never offered. New ligands are named by their kraken
     entry, so an agent cannot recognise the published reaction.</li>
     <li><b>Seeds.</b> A seed picks one draw of the catalysis model: a different hypothetical palladium reaction with the
     same experiment layout as the Shields data. The same seed always gives the same world, and the address bar holds the seed,
