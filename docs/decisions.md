@@ -994,3 +994,24 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Next.** The grid stage (960 fits) and the component stage (480 fits) at p0 = 1. Writing p0 = 1 into the priors file and rerunning the prior predictive check come after those stages: Arm B builds every world from that file, so it stays unchanged until Arm B ends. The PI's decision on D-081 comes first in any case.
 
 *Claude Code (rerun, choice by the pre-registered rule, implementation).*
+
+## D-084 (28 Nov 2026). PI decision: 50 points is no longer the working calibration size; the size comes from Arm B
+
+- **PI decision** (comment on the build guide, 28 Nov): "we also need to move on from this 50 datapoint original idea (update your project documentation please) it is clear that 50 points are not enough, so lets see the results of run of Arm B to have a better idea of how many points are needed."
+- **What changes.** The plan makes the calibration size `n_cal` a setting, with "about 50" as the working figure (EXECUTION_PLAN.md, Section 1, "Calibration size"). That working figure is withdrawn. The evidence so far:
+  - At 12 ligands and 50 points, 12 of 170 accepted Arm B fits select any descriptor (D-083), and ARD does no better (D-082).
+  - Version 2's validation at 50 points passed M1–M8, but no subsample kept a gate (D-061).
+  
+  Version 1's and version 2's results at 50 points stand as reported.
+- **How the new size is chosen: from Arm B only**, the simulated worlds with no real outcome, before version 3 is pre-registered.
+  - D-079 already pre-registered the table: cells with mean M1 ≥ 0.6 and sign recall ≥ 0.8.
+  - **Claude Code's proposal for picking one size from it,** for the PI to confirm before the grid's results are read: for Shields (L = 12, three components), the smallest grid n at which every k meets both levels.
+  - If no n does, the table says that at 12 ligands more points cannot recover the descriptors, because of the ligands' rank (D-081). The PI then decides between the largest size and a change of model or data set.
+- **Not from Arm A.** Arm A is part of version 3's validation and reads validation scores, so choosing the pass-level size from it would tune the protocol on validation data. Arm A still reports the full learning curve, to 800 points.
+- **What follows from it:**
+  - the SBC runs at the chosen size, since it checks the fitting at the size it will be used;
+  - validation's pass levels (M1–M8) are read at that size;
+  - the plan's per-size subsample counts are set for it when version 3 is pre-registered.
+- **Not changed yet.** No code or configuration changes: `subsample.PLAN`, `LEARNING_CURVE_V3` and the SBC's default size stay as they are until the size is chosen. Arm B is running, and every fit reloads the code.
+
+*PI decision; Claude Code (consequences, proposed reading).*
