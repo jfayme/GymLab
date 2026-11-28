@@ -1015,3 +1015,22 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Not changed yet.** No code or configuration changes: `subsample.PLAN`, `LEARNING_CURVE_V3` and the SBC's default size stay as they are until the size is chosen. Arm B is running, and every fit reloads the code.
 
 *PI decision; Claude Code (consequences, proposed reading).*
+
+## D-085 (28 Nov 2026). PI decisions: Arm B's grid drops n = 25 for n = 800; a p0 = 5 sensitivity arm; both pre-registered before any grid cell is read
+
+- **n = 800 replaces n = 25 in the grid** (PI: "why 25 if 50 is not enough 25 will never be lol we should replace 25 by 800, keep the 25 that have already run").
+  - The grid's sizes are now n = 100, 400 and 800 (`GRID`). A cell runs only if n is at most half its world's grid (L × 144 designs), as in the component stage (D-080). So n = 800 runs at L = 12, 24 and 48, but not at L = 6 (864 designs). That gives 880 grid fits.
+  - **Kept:** the 20 n = 25 fits already finished (L = 6, k = 1, both noise levels), on disk and reported in their own rows marked "retired" (`GRID_RETIRED_N`). No new n = 25 fit runs. ARD's fits on all 320 n = 25 worlds stay in its comparison, and ARD also runs on the 240 new n = 800 worlds.
+  - **Cost:** the run was stopped at 41 grid fits (n = 25: 20, n = 100: 20, n = 400: 1) and restarted from the new list. Fits at n = 800 take longer, so the estimate rises above the earlier 15 hours.
+- **A p0 = 5 sensitivity arm** (PI: "yes add it at p0 = 5"; `audit/p0_sensitivity.py`).
+  - **Why.** The p0 stage chose p0 = 1 at L = 12 and n = 50, where the fits select almost nothing whatever p0 is (D-083), so the tie there says little. p0 sets the horseshoe's global scale τ0 = p0 / (20 − p0) / √L: 0.015 at p0 = 1 and 0.096 at p0 = 5, for L = 12.
+  - **Design.** The grid's worlds at n = 400 with k = 4 and 8, every L and both noise levels, ten seeds: 160 fits at p0 = 5. A world's seed depends only on its cell and seed index, so each fit sees exactly the rows and readings of its p0 = 1 twin in the grid, and the comparison is paired.
+  - **Reading (pre-registered here, before any grid cell is read).** Over the pairs in which both fits are accepted, pooled over these cells:
+    - if p0 = 5's mean sign recall exceeds p0 = 1's by at least 0.1 (D-081's margin), the grid's recommendation is marked sensitive to p0 at these cells;
+    - the PI then decides between keeping p0 = 1 and adopting p0 = 5 for version 3, which would rerun the prior predictive check;
+    - otherwise p0 = 1 stands.
+    
+    Every measure is reported per cell either way.
+- **Queue:** grid, then components, then the p0 = 5 arm, then ARD on the new worlds, all resumable.
+
+*PI decisions; Claude Code (design, reading, implementation).*

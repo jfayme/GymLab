@@ -19,9 +19,10 @@ CFG = load_config(ROOT / "configs" / "chemistry" / "shields_direct_arylation.yam
 
 def test_every_arm_b_world_once_with_the_horseshoes_seed() -> None:
     ws = ac.worlds()
-    assert len(ws) == 80 + 960 + 480 == len({ac.world_key(t) for t in ws})
+    # the grid's worlds now, plus its retired n = 25 worlds, whose ARD fits are kept (D-085)
+    assert len(ws) == 80 + 880 + 320 + 480 == len({ac.world_key(t) for t in ws})
     assert {s: sum(t["source"] == s for t in ws) for s in ("p0", "grid", "components")} == {
-        "p0": 80, "grid": 960, "components": 480}  # fmt: skip
+        "p0": 80, "grid": 880 + 320, "components": 480}  # fmt: skip
     # the three p0 values of a p0-stage cell are one world, the one the horseshoe fits saw
     cell = [t for t in dr.tasks("p0") if (t["k"], t["noise"], t["i"]) == (2, "high", 3)]
     assert len({ac.world_key(t) for t in cell}) == 1 and len({dr.world_seed(t) for t in cell}) == 1

@@ -60,6 +60,8 @@ def worlds() -> list[dict[str, Any]]:
     for stage in ("p0", "grid", "components"):
         for t in dr.tasks(stage, None if stage == "p0" else 1.0):
             out.setdefault(world_key(t), {**t, "source": stage})
+    for t in dr.retired_grid_tasks(1.0):  # the grid's n = 25 worlds, retired (D-085); kept
+        out.setdefault(world_key(t), {**t, "source": "grid"})
     return list(out.values())
 
 
@@ -233,8 +235,11 @@ def cells() -> list[Cell]:
         (f"p0 stage, L = 12, n = 50, k = {k}", {"L": 12, "n": 50, "k": k, "components": 3})
         for k in dr.K_VALUES
     ]
-    out += [(f"grid, L = {L}, n = {n}", {"L": L, "n": n, "components": 3})
-            for L in dr.GRID["L"] for n in dr.GRID["n"]]  # fmt: skip
+    sizes = sorted(dr.GRID["n"] + dr.GRID_RETIRED_N)
+    out += [(f"grid, L = {L}, n = {n}" + (" (retired)" if n in dr.GRID_RETIRED_N else ""),
+             {"L": L, "n": n, "components": 3})
+            for L in dr.GRID["L"] for n in sizes
+            if n in dr.GRID_RETIRED_N or dr.grid_allows(L, n)]  # fmt: skip
     out += [(f"{c} component(s), L = 12, n = {n}", {"components": c, "n": n})
             for c, n in dr.component_cells()]  # fmt: skip
     return out

@@ -43,8 +43,9 @@ DataGuard. Measured, over accepted fits:
 (240 fits). ``choose`` applies D-078's rule: for each p0, the mean new-ligand ρ for each k over
 seeds and noise levels, then the worst over k; the best worst case wins; p0 values whose worst
 case lies within one standard error of the best one's tie, and ties go to the mean sign recall,
-then to the smaller p0. ``grid``: L = 6, 12, 24, 48; k = 1, 2, 4, 8; n = 25, 100, 400; both noise
-levels; ten seeds; the chosen p0 (960 fits). ``components`` (PI, D-080): worlds with the ligand
+then to the smaller p0. ``grid``: L = 6, 12, 24, 48; k = 1, 2, 4, 8; n = 100, 400, 800, at
+most half the world's grid, so no 800 at L = 6 (n = 25 retired by the PI, D-085); both noise
+levels; ten seeds; the chosen p0 (880 fits). ``components`` (PI, D-080): worlds with the ligand
 alone or with the ligand and the base, at L = 12, every n of 25, 50, 100, 200 and 400 up to half
 the world's grid, k = 1, 2, 4, 8, both noise levels, ten seeds (480 fits); the three-component
 worlds are the p0 stage's and the grid's. Results are resumable, one JSON file per fit.
@@ -85,7 +86,10 @@ DRAWS = 200  # posterior draws for the predictions
 P0_CELL = {"L": 12, "n": 50}
 P0_VALUES = (1, 2, 4)
 K_VALUES = (1, 2, 4, 8)
-GRID = {"L": (6, 12, 24, 48), "n": (25, 100, 400)}
+GRID = {"L": (6, 12, 24, 48), "n": (100, 400, 800)}
+# n = 25 was the grid's smallest size until 28 Nov 2026; the PI replaced it by 800 (D-085). Its
+# finished fits are kept and reported; no new n = 25 fit runs.
+GRID_RETIRED_N = (25,)
 M1_MIN, SIGN_RECALL_MIN = 0.6, 0.8  # the plan's M1 level and D-061's sign recall
 # The component stage (PI, D-080): the ligand alone, or the ligand and the base, at L = 12; every
 # n up to half the world's grid (the validation plan's cap, D-056). Three components are the
@@ -94,6 +98,7 @@ COMPONENT_SETS = {1: ("ligand",), 2: ("ligand", "base"), 3: ("ligand", "base", "
 COMPONENT_N = (25, 50, 100, 200, 400)
 COMPONENT_L = 12
 CONDITION_DESIGNS = 9  # 3 concentrations × 3 temperatures
+DESIGNS_PER_LIGAND = 4 * 4 * CONDITION_DESIGNS  # bases × solvents × conditions
 
 
 def key_of(t: dict[str, Any]) -> str:
@@ -118,6 +123,18 @@ def component_cells() -> list[tuple[int, int]]:
     return out
 
 
+def grid_allows(L: int, n: int) -> bool:
+    """A grid cell runs only if n is at most half the world's grid (as the component stage)."""
+    return n <= L * DESIGNS_PER_LIGAND / 2
+
+
+def retired_grid_tasks(p0: float) -> list[dict[str, Any]]:
+    """The grid's retired n = 25 fits (D-085): their keys, for the records already written."""
+    return [{"stage": "grid", "L": L, "k": k, "n": n, "noise": noise, "p0": float(p0), "i": i}
+            for L in GRID["L"] for k in K_VALUES for n in GRID_RETIRED_N for noise in NOISE
+            for i in range(SEEDS)]  # fmt: skip
+
+
 def tasks(stage: str, p0: float | None = None) -> list[dict[str, Any]]:
     """Every fit of a stage, in a fixed order."""
     if stage == "p0":
@@ -127,7 +144,7 @@ def tasks(stage: str, p0: float | None = None) -> list[dict[str, Any]]:
         if p0 is None:
             raise ValueError("the grid runs at the chosen p0: run `choose` first")
         cells = [(L, k, n, noise, float(p0)) for L in GRID["L"] for k in K_VALUES
-                 for n in GRID["n"] for noise in NOISE]  # fmt: skip
+                 for n in GRID["n"] if grid_allows(L, n) for noise in NOISE]  # fmt: skip
     elif stage == "components":
         if p0 is None:
             raise ValueError("the component stage runs at the chosen p0: run `choose` first")
@@ -510,10 +527,13 @@ def report() -> str:
                   "| L | n | " + " | ".join(f"k = {k}" for k in K_VALUES) + " |",
                   "| --- | --- |" + " --- |" * len(K_VALUES)]  # fmt: skip
         for L in GRID["L"]:
-            for n in GRID["n"]:
+            sizes = sorted({n for n in GRID["n"] if grid_allows(L, n)}
+                           | {r["n"] for r in grid if r["L"] == L})  # fmt: skip
+            for n in sizes:
                 cells = [_cell([r for r in grid if (r["L"], r["n"], r["k"]) == (L, n, k)])
                          for k in K_VALUES]  # fmt: skip
-                lines.append(f"| {L} | {n} | " + " | ".join(cells) + " |")
+                tag = " (retired, D-085)" if n in GRID_RETIRED_N else ""
+                lines.append(f"| {L} | {n}{tag} | " + " | ".join(cells) + " |")
         lines.append("")
     comp = records("components")
     if comp:

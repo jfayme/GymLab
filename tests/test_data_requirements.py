@@ -27,7 +27,14 @@ def test_the_stages_have_the_preregistered_size_and_share_their_worlds_across_p0
     with pytest.raises(ValueError, match="choose"):
         dr.tasks("grid")
     grid = dr.tasks("grid", 2.0)
-    assert len(grid) == 4 * 4 * 3 * 2 * 10 == 960 and {t["p0"] for t in grid} == {2.0}
+    # n = 100, 400, 800 at most half the world's grid: no 800 at L = 6 (864 designs); D-085
+    assert len(grid) == (2 + 3 * 3) * 4 * 2 * 10 == 880 and {t["p0"] for t in grid} == {2.0}
+    assert {t["n"] for t in grid if t["L"] == 6} == {100, 400}
+    assert {t["n"] for t in grid} == {100, 400, 800}
+    # the retired n = 25 fits keep the keys of the records already written
+    retired = dr.retired_grid_tasks(1.0)
+    assert len(retired) == 4 * 4 * 2 * 10 and {t["n"] for t in retired} == {25}
+    assert dr.key_of(retired[0]) == "grid_L6_k1_n25_low_p1_00"
     # the same cell and seed index give the same world whatever p0 (paired comparison)
     seeds: dict[tuple[Any, ...], set[int]] = {(t["k"], t["noise"], t["i"]): set() for t in p0}
     for t in p0:
