@@ -976,3 +976,21 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Next.** Run the horseshoe's grid and component stages with the slope summaries (D-081), then regenerate the report and apply the reading.
 
 *Claude Code (run, diagnosis); the reading awaits the PI.*
+
+## D-083 (28 Nov 2026). Arm B's p0 stage, second round: p0 = 1 again; slope summaries added for the grid and component stages
+
+- **Rerun** (D-080): the 87 near misses refitted once at double length, at commit b5854cb's code (`run --stage p0 --workers 14`, no errors). 39 of them are now accepted and 48 are not.
+- **Acceptance** rose from 131 to 170 of 240 fits (from 55% to 71%): from 39 to 54 at p0 = 1, from 47 to 59 at p0 = 2, and from 45 to 57 at p0 = 4.
+  - Of the 70 still rejected, 45 have R-hat within 1.01 but divergences (21 with one or two, 24 with more). 22 have R-hat between 1.01 and 1.05, and 3 above 1.05.
+  - The sampler already runs at target_accept 0.99, so the divergences come from the posterior's geometry, not from too large a step. The SBC and the version 3 validation fits may be rejected at a similar rate. Nothing is changed here; the acceptance rule stands.
+- **p0 by D-078's rule**:
+  - the worst case over k is at k = 8 for all three values: 0.66 ± 0.05 (p0 = 1), 0.65 ± 0.06 (p0 = 2) and 0.65 ± 0.06 (p0 = 4);
+  - all three lie within one standard error of the best;
+  - the tie goes to sign recall: 0.04, 0.03 and 0.04, where p0 = 1's 0.042 is narrowly above p0 = 4's 0.035.
+  
+  **p0 = 1**, as in the first round. The choice is a tie decided by a near-zero measure: at 12 ligands and 50 points, p0 makes no detectable difference.
+- **Recovery is unchanged by the rerun.** 12 of the 170 accepted fits select anything (11 of 131 before). Each picks exactly one descriptor, and it is always an active one. Mean recall and sign recall are both 0.04.
+- **Records.** The grid and component stages' records also carry each ligand slope's 80% interval and median (`select.slope_summary`, which `selected_descriptors` now reads, unchanged in behaviour), and the AUC by |median| / interval width (`data_requirements.slope_scores`). The AUC helper moved from `ard_comparison` to `data_requirements.auc`, so both methods are ranked by one function. The p0 stage's records are not refitted for this.
+- **Next.** The grid stage (960 fits) and the component stage (480 fits) at p0 = 1. Writing p0 = 1 into the priors file and rerunning the prior predictive check come after those stages: Arm B builds every world from that file, so it stays unchanged until Arm B ends. The PI's decision on D-081 comes first in any case.
+
+*Claude Code (rerun, choice by the pre-registered rule, implementation).*

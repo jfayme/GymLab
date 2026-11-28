@@ -29,6 +29,9 @@ DataGuard. Measured, over accepted fits:
 - **recovery**: the selected descriptors (``select.selected_descriptors``: 80% interval
   excluding zero, at most four; D-078) against the active ones: precision and recall;
 - **sign recall**: the share of active descriptors selected with the true sign;
+- **ranking** (grid and component stages; D-081): each ligand slope's 80% interval and median
+  (``select.slope_summary``), and the AUC of the active against the inactive descriptors by
+  |median| / interval width, beside ARD's (``audit.ard_comparison``);
 - **mechanistic share**: the recovered share (``protocol.mechanistic_share``) and the world's
   own (``dials.descriptor_share``), on the L ligands' grid;
 - **M1**: Spearman ρ between the posterior mean yield and the measured yield on the L ligands'
@@ -263,6 +266,28 @@ def world_and_data(t: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
             "y_new": y_all[~in_l], "cal": cal}  # fmt: skip
 
 
+def auc(score: dict[str, float], active: list[str]) -> float:
+    """The AUC of the active descriptors against the inactive ones, ranked by ``score`` (NaN
+    unless both kinds are present)."""
+    from sklearn.metrics import roc_auc_score
+
+    refs = sorted(score)
+    labels = [r in active for r in refs]
+    if all(labels) or not any(labels):
+        return float("nan")
+    return float(roc_auc_score(labels, [score[r] for r in refs]))
+
+
+def slope_scores(summary: dict[str, tuple[float, float, float]], factor: str,
+                 active: list[str]) -> tuple[dict[str, list[float]], float]:  # fmt: skip
+    """The factor's slopes (lower end, median, upper end of the 80% interval) and the AUC of
+    the active against the inactive ones by |median| / interval width (D-081), as ARD's AUC
+    ranks |effect| / sd."""
+    slopes = {r: list(v) for r, v in summary.items() if r.startswith(f"{factor}.")}
+    score = {r: abs(m) / (hi - lo) if hi > lo else 0.0 for r, (lo, m, hi) in slopes.items()}
+    return slopes, auc(score, active)
+
+
 def run_one(t: dict[str, Any]) -> dict[str, Any]:
     """One world, one fit, one record."""
     from scipy import stats
@@ -271,7 +296,7 @@ def run_one(t: dict[str, Any]) -> dict[str, Any]:
     from gymlab.calibrate.guard import DataGuard
     from gymlab.calibrate.model import model_spec
     from gymlab.calibrate.priors import PriorSpec
-    from gymlab.calibrate.select import selected_descriptors
+    from gymlab.calibrate.select import selected_descriptors, slope_summary
     from gymlab.validate.protocol import mechanistic_share, posterior_draws
     from gymlab.worlds.dials import descriptor_share
 
@@ -289,6 +314,7 @@ def run_one(t: dict[str, Any]) -> dict[str, Any]:
     idata, diag = fit(spec, pr, guard, cal, e_cal, y_l[cal], seed=w["ws"] + 7)
     active, truth = w["active"], w["truth"]
     picked = [r for r in selected_descriptors(spec, idata) if r.startswith(f"{factor}.")]
+    slopes, ranking = slope_scores(slope_summary(spec, idata), factor, active)
     draws = posterior_draws(idata, DRAWS, w["ws"])
     b = np.stack([np.asarray(d["beta"])[spec.pidx("cat")] for d in draws])
     median = {r: float(np.median(b[:, spec.descriptor_names.index(r)])) for r in active}
@@ -310,6 +336,7 @@ def run_one(t: dict[str, Any]) -> dict[str, Any]:
         "share_fit": float(mechanistic_share(spec, draws, e_l)),
         "M1": float(stats.spearmanr(mu_l[val][ok_v], y_l[val][ok_v]).statistic),
         "new_ligand_rho": float(stats.spearmanr(mu_new[ok_n], w["y_new"][ok_n]).statistic),
+        "slopes": slopes, "auc": ranking,
         "seconds": time.perf_counter() - start,
     }  # fmt: skip
 
@@ -453,8 +480,9 @@ def report() -> str:
         lines += ["", f"**Chosen p0 = {ch['p0']:g}** (best worst case: p0 = "
                   f"{ch['best_worst_case']:g}; within one standard error: "
                   f"{', '.join(f'{p:g}' for p in ch['tied'])}).", ""]  # fmt: skip
-        lines += ["Acceptance and recovery, all p0 together (rejected: divergences or R-hat "
-                  "above 1.01, the version 3 rule):", "",
+        lines += ["Acceptance and recovery, all p0 together (the version 3 rule: rejected on any "
+                  "divergence, R-hat above 1.01, ESS below 400 or E-BFMI at most 0.3, after one "
+                  "refit at double length for a near miss, D-080):", "",
                   "| k | accepted | recall | precision (fits that select) | fits selecting any "
                   "| share true | share fitted | M1 |",
                   "| --- | --- | --- | --- | --- | --- | --- | --- |"]  # fmt: skip

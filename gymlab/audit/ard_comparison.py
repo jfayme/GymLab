@@ -70,16 +70,6 @@ def inputs(enc: Any, designs: Any) -> np.ndarray:
                             np.asarray(e.temperature, dtype=float)])  # fmt: skip
 
 
-def _auc(score: dict[str, float], active: list[str]) -> float:
-    from sklearn.metrics import roc_auc_score
-
-    refs = sorted(score)
-    labels = [r in active for r in refs]
-    if all(labels) or not any(labels):
-        return float("nan")
-    return float(roc_auc_score(labels, [score[r] for r in refs]))
-
-
 def fit_gp(x: np.ndarray, y: np.ndarray, bounds: np.ndarray, seed: int) -> tuple[Any, bool]:
     """BoTorch's standard SingleTaskGP on the calibration readings; True if the fit failed
     (the initial hyperparameters then stay, as in GP-EI)."""
@@ -176,8 +166,8 @@ def run_one(t: dict[str, Any]) -> dict[str, Any]:
         "recall": len(hits) / len(active),
         "sign_recall": float(np.mean([r in picked and np.sign(eff[r][0]) == np.sign(truth[r])
                                       for r in active])),
-        "auc_lengthscale": _auc({names[j]: 1.0 / float(ls[j]) for j in lig}, active),
-        "auc_effect": _auc({r: abs(m) / s if s > 0 else 0.0 for r, (m, s) in eff.items()},
+        "auc_lengthscale": dr.auc({names[j]: 1.0 / float(ls[j]) for j in lig}, active),
+        "auc_effect": dr.auc({r: abs(m) / s if s > 0 else 0.0 for r, (m, s) in eff.items()},
                            active),
         "M1": float(stats.spearmanr(mu_l[val][ok_v], y_l[val][ok_v]).statistic),
         "new_ligand_rho": float(stats.spearmanr(mu_n[ok_n], w["y_new"][ok_n]).statistic),

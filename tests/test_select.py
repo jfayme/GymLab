@@ -165,6 +165,25 @@ def test_selected_descriptors_use_the_80_percent_interval_and_keep_at_most_four(
     assert selected_descriptors(spec, _posterior(noise, 5)) == []  # nothing clear: no screen
 
 
+def test_the_slope_summary_is_the_interval_the_selection_reads() -> None:
+    """D-081: each descriptor's turnover slope as its 10% quantile, median and 90% quantile, the
+    interval D-078's selection reads; the side process does not count."""
+    from gymlab.calibrate.select import selected_descriptors, slope_summary
+
+    spec = model_spec(CFG, ENC, PRIORS)
+    p, m = len(spec.processes), len(spec.descriptor_names)
+    beta = np.random.default_rng(2).normal(0.0, 0.05, size=(2, 200, p, m))
+    beta[..., spec.pidx("cat"), 4] += 0.7
+    beta[..., spec.pidx("side"), 6] += 2.0
+    s = slope_summary(spec, _posterior(beta, 5))
+    assert list(s) == list(spec.descriptor_names)
+    b = beta[..., spec.pidx("cat"), 4].ravel()
+    assert s[spec.descriptor_names[4]] == pytest.approx(tuple(np.quantile(b, [0.1, 0.5, 0.9])))
+    assert all(lo <= med <= hi for lo, med, hi in s.values())
+    clear = [r for r, (lo, _, hi) in s.items() if lo > 0.0 or hi < 0.0]
+    assert selected_descriptors(spec, _posterior(beta, 5)) == clear == [spec.descriptor_names[4]]
+
+
 def test_on_selected_screens_what_the_base_fit_selects_in_each_fold(monkeypatch: Any) -> None:
     """D-078: with ``on: selected`` the screen runs after the base fit, on what it selects; each
     training fold re-screens on what that fold's own base fit selects. Fits are stubbed."""

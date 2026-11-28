@@ -66,6 +66,20 @@ def test_the_truth_restricted_to_the_fitted_ligands() -> None:
     assert np.array_equal(out.level_effects["base"], params.level_effects["base"])
 
 
+def test_the_slope_ranking_scores_each_median_by_its_interval_width() -> None:
+    """D-081: the horseshoe's AUC ranks the factor's slopes by |median| / 80% width, as ARD's
+    ranks |effect| / sd; other factors' slopes are left out."""
+    summary = {"ligand.a": (0.5, 1.0, 1.5), "ligand.b": (-0.2, 0.1, 0.4),
+               "ligand.c": (-3.0, -1.0, 1.0), "base.x": (5.0, 6.0, 7.0)}  # fmt: skip
+    slopes, auc = dr.slope_scores(summary, "ligand", ["ligand.a"])
+    assert slopes == {"ligand.a": [0.5, 1.0, 1.5], "ligand.b": [-0.2, 0.1, 0.4],
+                      "ligand.c": [-3.0, -1.0, 1.0]}  # fmt: skip
+    assert auc == 1.0  # scores a 1.0, c 0.25, b 0.17
+    assert dr.slope_scores(summary, "ligand", ["ligand.b"])[1] == 0.0
+    assert dr.slope_scores(summary, "ligand", ["ligand.c"])[1] == 0.5
+    assert np.isnan(dr.slope_scores(summary, "ligand", [])[1])
+
+
 def _rec(p0: float, k: int, rho: float, sign: float = 0.5) -> dict[str, Any]:
     return {"stage": "p0", "p0": p0, "k": k, "accepted": True, "new_ligand_rho": rho,
             "sign_recall": sign}  # fmt: skip

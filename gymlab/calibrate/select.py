@@ -169,18 +169,28 @@ def selects_descriptors(config: ChemistryConfig) -> bool:
     return thr is not None and thr.mode == "infer" and thr.on == SELECTED
 
 
-def selected_descriptors(spec: ModelSpec, idata: Any) -> list[str]:
-    """The descriptors a fit selects (D-078): those whose turnover slope has an 80% central
-    posterior interval excluding zero; if more than four, the four with the largest absolute
-    posterior median. In the configuration's order."""
+def slope_summary(spec: ModelSpec, idata: Any) -> dict[str, tuple[float, float, float]]:
+    """Each descriptor's turnover slope: the lower end, median and upper end of its 80% central
+    posterior interval (the 10% quantile, the median and the 90% quantile), in the
+    configuration's order. The interval the selection reads (D-078, D-081)."""
     beta = np.asarray(idata.posterior["beta"].values)  # (chain, draw, process, descriptor)
     b = beta[..., spec.pidx("cat"), :].reshape(-1, beta.shape[-1])
     tail = (1.0 - SELECTED_LEVEL) / 2.0
     lo, hi = np.quantile(b, [tail, 1.0 - tail], axis=0)
     med = np.median(b, axis=0)
-    chosen = [m for m in range(b.shape[1]) if lo[m] > 0.0 or hi[m] < 0.0]
-    chosen = sorted(chosen, key=lambda m: -abs(float(med[m])))[:SELECTED_MAX]
-    return [spec.descriptor_names[m] for m in sorted(chosen)]
+    return {r: (float(lo[m]), float(med[m]), float(hi[m]))
+            for m, r in enumerate(spec.descriptor_names)}  # fmt: skip
+
+
+def selected_descriptors(spec: ModelSpec, idata: Any) -> list[str]:
+    """The descriptors a fit selects (D-078): those whose turnover slope has an 80% central
+    posterior interval excluding zero; if more than four, the four with the largest absolute
+    posterior median. In the configuration's order."""
+    s = slope_summary(spec, idata)
+    names = list(s)
+    chosen = [m for m, (lo, _, hi) in enumerate(s.values()) if lo > 0.0 or hi < 0.0]
+    chosen = sorted(chosen, key=lambda m: -abs(s[names[m]][1]))[:SELECTED_MAX]
+    return [names[m] for m in sorted(chosen)]
 
 
 def gate_candidates(config: ChemistryConfig, spec: ModelSpec, priors: PriorSpec, enc: Encoded,

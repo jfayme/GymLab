@@ -48,7 +48,7 @@ def test_the_effect_finds_the_direction_and_size_of_a_linear_input() -> None:
     assert abs(m1) < ac.Z_80 * s1 or abs(m1) < 0.1 * m0
     ls = ac.lengthscales(gp)
     assert ls[0] < ls[1] and ls[0] < ls[2]
-    assert ac._auc({"a": 3.0, "b": 1.0, "c": 2.0}, ["a"]) == 1.0
+    assert dr.auc({"a": 3.0, "b": 1.0, "c": 2.0}, ["a"]) == 1.0
 
 
 @pytest.mark.skipif(not phosphine_path(CFG.catalogue).exists(), reason="kraken table not built")
