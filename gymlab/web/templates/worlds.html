@@ -35,6 +35,7 @@
   data-ref-api="{{ url_for('shields_reference') }}"
   data-lig-struct-api="{{ url_for('ligand_structures') }}"
   data-solvents-api="{{ url_for('solvents_api') }}"
+  data-solvents-available="{{ '1' if solvents_available else '0' }}"
   data-bases-api="{{ url_for('bases_api') }}"
   data-sub-struct-url="{{ url_for('static', filename='substrate_structures.json') }}"
   data-initial="{{ initial }}" data-max-seed="{{ max_seed }}" data-live-dials="{{ live_dials | join(',') }}">
@@ -212,18 +213,22 @@
 
         <div class="sub-card" id="solv-box" data-mol-panel="solvents" hidden>
           <h3>
-            <span class="ctl-label">Swap solvents (Lapkin · D-094 pool)
-              <span class="tip-i" tabindex="0" data-tip="6 new aprotic solvents inside the Shields dielectric × HBA hull — the 2 closest neighbours of BuOAc (benzyl acetate 0.02, cyclohexyl acetate 0.03), p-Xylene (mesitylene 0.01, 1,2,3,4-tetramethylbenzene 0.05), and BuCN (2-methylbenzonitrile 0.31, cyclohexanone 0.37), vs. 1.58 typical Shields spacing. None near DMAc because DMF & NMP sit just outside the hull.">?</span>
+            <span class="ctl-label">Swap solvents
+              <span class="tip-i" tabindex="0" data-tip="Offers the four Shields solvents plus the six close-neighbour pool solvents inside the Shields dielectric and HBA hull. Anything outside the pool is rejected.">?</span>
             </span>
             <span class="drawer-meta" id="solv-count"></span>
           </h3>
-          <p class="small" id="solv-note">Loading eligible Lapkin solvents…</p>
+          {% if solvents_available %}
+          <p class="small" id="solv-note">Loading Lapkin solvents…</p>
+          {% else %}
+          <p class="small" id="solv-note">Not available: solvent swaps need the Lapkin table on this server.</p>
+          {% endif %}
           <div id="solv-ui" hidden>
-            <canvas class="comp-map" id="solv-map" width="552" height="340" aria-label="In-domain Lapkin solvents mapped by dielectric constant and HBA"></canvas>
+            <canvas class="comp-map" id="solv-map" width="552" height="340" aria-label="Pool Lapkin solvents mapped by dielectric constant and HBA"></canvas>
             <p class="small lig-legend">
               <span><span class="sw world"></span>in this world</span>
               <span><span class="sw shields"></span>original 4 + hull</span>
-              <span><span class="sw in"></span>6 pool new</span>
+              <span><span class="sw in"></span>6 pool</span>
             </p>
 
             <div class="mol-box" id="solv-struct-box">
@@ -232,28 +237,32 @@
             </div>
 
             <div class="lig-actions">
-              <button type="button" class="button ghost" id="solv-add" disabled data-tip="Add the inspected pool solvent to your world (2 to 10 total), then press Apply changes.">Add selected</button>
-              <button type="button" class="button ghost" id="solv-random" data-tip="Swap in 4 new solvents from the 6 close-neighbour pool (D-094).">4 random pool</button>
-              <button type="button" class="button ghost" id="solv-restore" data-tip="Restore the 4 original Shields solvents (BuOAc, p-Xylene, BuCN, DMAc).">Reset to 4</button>
+              <button type="button" class="button ghost" id="solv-add" disabled data-tip="Add the inspected pool solvent to this world (2 to 10 total), then press Apply changes.">Add selected</button>
+              <button type="button" class="button ghost" id="solv-random" data-tip="Swap in four solvents from the fixed pool.">4 random pool</button>
+              <button type="button" class="button ghost" id="solv-restore" data-tip="Restore the four Shields solvents (BuOAc, p-Xylene, BuCN, DMAc).">Reset to 4</button>
             </div>
             <ul class="lig-list" id="solv-list"></ul>
+            <div class="panel-h" style="margin:10px 0 4px">
+              <span class="hl">Fixed pool (distance to nearest Shields)</span>
+            </div>
+            <ul class="lig-list" id="solv-pool"></ul>
           </div>
         </div>
 
         <div class="sub-card" id="base-box" data-mol-panel="bases" hidden>
           <h3>
-            <span class="ctl-label">Swap bases (alkanoates · D-094 pool)
-              <span class="tip-i" tabindex="0" data-tip="6 new alkali-metal alkanoates inside the Shields 2×2 hull (pKa 4.76–5.03) differing in only ONE part from a Shields base: cation swaps RbOAc & RbOPiv (distance 0.29), and anion swaps KO2CEt, CsO2CEt, KO2CiPr & CsO2CiPr (distance 0.65–0.66). Double swaps (RbO2CEt, RbO2CiPr) and Li/Na salts are excluded.">?</span>
+            <span class="ctl-label">Swap bases
+              <span class="tip-i" tabindex="0" data-tip="Offers the four Shields bases plus the six single-substitution alkali-metal alkanoate pool bases inside the Shields hull (aqueous pKa 4.76–5.03). Anything outside the pool is rejected.">?</span>
             </span>
             <span class="drawer-meta" id="base-count"></span>
           </h3>
           <p class="small" id="base-note">Loading alkali-metal alkanoate bases…</p>
           <div id="base-ui" hidden>
-            <canvas class="comp-map" id="base-map" width="552" height="340" aria-label="In-domain alkali-metal alkanoate bases mapped by anion volume and cation radius"></canvas>
+            <canvas class="comp-map" id="base-map" width="552" height="340" aria-label="Pool alkali-metal alkanoate bases mapped by anion volume and cation radius"></canvas>
             <p class="small lig-legend">
               <span><span class="sw world"></span>in this world</span>
               <span><span class="sw shields"></span>original 4 + hull</span>
-              <span><span class="sw in"></span>6 pool new</span>
+              <span><span class="sw in"></span>6 pool</span>
             </p>
 
             <div class="mol-box" id="base-struct-box">
@@ -262,11 +271,15 @@
             </div>
 
             <div class="lig-actions">
-              <button type="button" class="button ghost" id="base-add" disabled data-tip="Add the inspected pool base to your world (2 to 10 total), then press Apply changes.">Add selected</button>
-              <button type="button" class="button ghost" id="base-random" data-tip="Swap in 4 new bases from the 6 single-ion-swap pool (D-094).">4 random pool</button>
-              <button type="button" class="button ghost" id="base-restore" data-tip="Restore the 4 original Shields bases (KOAc, KOPiv, CsOAc, CsOPiv).">Reset to 4</button>
+              <button type="button" class="button ghost" id="base-add" disabled data-tip="Add the inspected pool base to this world (2 to 10 total), then press Apply changes.">Add selected</button>
+              <button type="button" class="button ghost" id="base-random" data-tip="Swap in four bases from the fixed pool.">4 random pool</button>
+              <button type="button" class="button ghost" id="base-restore" data-tip="Restore the four Shields bases (KOAc, KOPiv, CsOAc, CsOPiv).">Reset to 4</button>
             </div>
             <ul class="lig-list" id="base-list"></ul>
+            <div class="panel-h" style="margin:10px 0 4px">
+              <span class="hl">Fixed pool (distance &amp; aqueous pKa)</span>
+            </div>
+            <ul class="lig-list" id="base-pool"></ul>
           </div>
         </div>
 
@@ -274,9 +287,10 @@
         <div class="sub-card" data-mol-panel="substrates" hidden>
           <h3>
             <span class="ctl-label">Swap starting substrates
-              <span class="tip-i" tabindex="0" data-tip="Independently swap either or both starting materials using real look-alike analogues (60 aryl bromides × 60 heteroarenes = 3,721 pairs, graded by Hammett electronics and 3D steric crowding around palladium). Slide each family's distance or click ↻ to browse analogues in that band, then click Keep analogues.">?</span>
+              <span class="tip-i" tabindex="0" data-tip="Swap either or both starting materials for real look-alike analogues (60 per role). Substrate effects are invented: the Shields data hold one substrate pair, so no substrate effect comes from experimental data.">?</span>
             </span>
           </h3>
+          <p class="small" style="margin:2px 0 8px">Substrate effects are invented. The Shields data hold one substrate pair, so no substrate effect comes from experimental data; rate shifts are drawn from hand-set priors.</p>
 
           <div class="ctl" id="dial-sub-aryl_bromide" style="margin:8px 0 0">
             <div class="ctl-head">
@@ -417,10 +431,10 @@
               <span>Solvents (Lapkin) · Original 4 vs. Active in world</span>
               <span class="drawer-meta" id="studio-solv-status">4 original</span>
             </div>
-            <div class="studio-notice" id="studio-solv-notice" hidden>
-              <b>Lapkin solvent bundle not uploaded to this server yet.</b> Run <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code> once to install the Lapkin solvents &amp; 2D drawings on Railway's volume (D-093, D-094).
+            <div class="studio-notice" id="studio-solv-notice" {% if solvents_available %}hidden{% endif %}>
+              <b>Not available:</b> solvent swaps need the Lapkin table on this server.
             </div>
-            <div class="lig-compare-cols" id="studio-solv-cols">
+            <div class="lig-compare-cols" id="studio-solv-cols" {% if not solvents_available %}hidden{% endif %}>
               <div class="cmp-col orig">
                 <div class="lig-col-h">Original Shields <span id="studio-solv-orig-count">4</span></div>
                 <div class="lig-mini-grid" id="studio-solv-orig"></div>
@@ -456,6 +470,7 @@
               <span>Starting substrates · Original 2 vs. Active in world</span>
               <span class="drawer-meta" id="studio-sub-status">2 original</span>
             </div>
+            <p class="small" style="margin:-2px 0 8px">Substrate effects are invented. The Shields data hold one substrate pair, so no substrate effect comes from experimental data.</p>
             <div class="lig-compare-cols" id="studio-substrates">
               <div class="cmp-col orig">
                 <div class="lig-col-h">Original Shields <span id="studio-sub-orig-count">2</span></div>

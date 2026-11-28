@@ -32,7 +32,7 @@
     <button type="button" class="mission-card" data-dials='{"sparsity":0.5,"roughness":0,"noise":0,"alignment":1,"hidden":0,"substrate":0.5}'>
       <div class="mission-top"><span class="badge coral">Hard Mode</span><span class="mission-stars">★★★</span></div>
       <h3>Blind Discovery</h3>
-      <p>Chemical names are anonymised, textbook intuition is flipped, and new analogue reactants replace the published ones.</p>
+      <p>Chemical names are anonymised, textbook intuition is flipped, and analogue reactants replace the published ones (with invented effects).</p>
       <div class="mission-tags"><span class="badge coral">Blind names</span><span class="badge sage">New substrates</span></div>
     </button>
   </div>
@@ -53,7 +53,7 @@
       ("noise", "Noise", "Noisier analytical readings, drift, failed vials & ceiling (> 0.5)."),
       ("alignment", "Alignment", "Reverses textbook chemical trends; hides chemical names above 0.5."),
       ("hidden", "Hidden pathway", "Adds a secret second competing reaction pathway."),
-      ("substrate", "Analogue substrates", "Swaps in real look-alike reactants with fresh hidden kinetics.")] %}
+      ("substrate", "Analogue substrates", "Swaps in analogue reactants. Effects are invented: the Shields data hold one substrate pair, so no substrate effect comes from experimental data.")] %}
     <div class="dial-pick-grid">
       {% for key, name, what in dials %}
       <div class="dial-pick">

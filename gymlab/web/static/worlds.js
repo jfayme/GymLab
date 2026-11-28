@@ -875,17 +875,17 @@
   $("lig-restore").addEventListener("click", () => { L.work = originals(); changed(); });
   initLigands();
 
-  // ---- Solvents (Lapkin) & Bases (alkali alkanoates) pickers + 2D Studio (D-093) -----------------
+  // ---- Solvents (Lapkin) & Bases (alkali alkanoates) pickers + 2D Studio (D-093, D-094) --------
   function makeComponentPicker(cfg) {
     const P = {
-      cat: null, work: null, sel: -1, byName: new Map(), hull: [], anchor: [], view: null, showOut: false,
+      cat: null, work: null, sel: -1, byName: new Map(), hull: [], anchor: [], view: null,
       origNames() { return P.cat ? P.cat.original.map((o) => o.name) : []; },
       fromUI() { return P.cat && P.work && !sameList(P.work, P.origNames()) ? P.work.slice() : null; },
-      visible(i) { return P.cat.items[i].in_pool || P.work.includes(P.cat.items[i].name); },
+      visible(i) { return Boolean(P.cat.items[i].in_pool); },
       reset(silent) {
         if (!P.cat) return;
         P.work = P.origNames();
-        P.draw(); P.list();
+        P.draw(); P.list(); P.listPool();
         if (P.sel >= 0) P.pick(P.sel);
         P.renderStudio();
         if (!silent) pending();
@@ -894,7 +894,7 @@
         const el = $(`${cfg.prefix}-note`);
         if (!el || !P.cat) return;
         const nOrig = P.cat.original.length, nPoolNew = P.cat.n_new_pool;
-        el.innerHTML = `Showing the <b>${P.cat.n_pool}</b> in-domain ${cfg.plural} (<b>${nOrig} original Shields + ${nPoolNew} D-094 pool</b>). Click any dot to inspect its 2D structure and swap it in.`;
+        el.innerHTML = `Showing the <b>${nOrig}</b> Shields ${cfg.plural} and <b>${nPoolNew}</b> pool ${cfg.plural}. Click a dot or a pool level below to inspect it and add it to this world.`;
       },
       calcView() {
         const c = $(`${cfg.prefix}-map`), pad = 34;
@@ -928,7 +928,7 @@
         }
         P.cat.items.forEach((it, i) => {
           if (!P.visible(i)) return;
-          g.fillStyle = it.in_pool ? "rgba(158,178,185,0.85)" : "rgba(212,163,115,0.62)";
+          g.fillStyle = "rgba(158,178,185,0.85)";
           g.beginPath(); g.arc(v.px(it.z[0]), v.py(it.z[1]), dotR, 0, 7); g.fill();
         });
         orig.forEach((name) => {
@@ -980,11 +980,10 @@
         if (el) {
           el.innerHTML = "";
           const head = document.createElement("div");
-          const tagCls = it.in_pool ? "in" : "out";
           const tagTxt = it.is_original
             ? "Shields"
-            : (it.in_pool ? `D-094 pool · dist ${(+it.distance).toFixed(2)}` : cfg.outReason(it));
-          head.innerHTML = `<b></b> · <span class="tag ${tagCls}">${tagTxt}</span> · ${cfg.detail(it)}`;
+            : `pool · distance ${(+it.distance).toFixed(2)}`;
+          head.innerHTML = `<b></b> · <span class="tag in">${tagTxt}</span> · ${cfg.detail(it)}`;
           head.querySelector("b").textContent = it.name;
           const smi = document.createElement("code");
           smi.textContent = it.smiles || "";
@@ -1009,13 +1008,40 @@
           btn.type = "button"; btn.className = "lig-name"; btn.textContent = name;
           btn.onclick = () => P.pick(i);
           const tag = document.createElement("span");
-          tag.className = `tag ${it.in_pool ? "in" : "out"}`;
-          tag.textContent = it.is_original ? "Shields" : `d=${(+it.distance).toFixed(2)}`;
+          tag.className = "tag in";
+          tag.textContent = cfg.listTag(it);
           const rm = document.createElement("button");
           rm.type = "button"; rm.className = "lig-rm"; rm.textContent = "×"; rm.title = "Remove from this world";
           rm.disabled = P.work.length <= 2;
           rm.onclick = () => { P.work = P.work.filter((x) => x !== name); P.onChange(); };
           li.append(btn, tag, rm);
+          ul.appendChild(li);
+        });
+      },
+      listPool() {
+        const ul = $(`${cfg.prefix}-pool`);
+        if (!ul || !P.cat) return;
+        ul.innerHTML = "";
+        const poolItems = P.cat.items
+          .map((it, idx) => ({ it, idx }))
+          .filter(({ it }) => it.in_pool && !it.is_original)
+          .sort((a, b) => a.it.distance - b.it.distance || a.it.name.localeCompare(b.it.name));
+        poolItems.forEach(({ it, idx }) => {
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button"; btn.className = "lig-name"; btn.textContent = it.name;
+          btn.onclick = () => P.pick(idx);
+          const tag = document.createElement("span");
+          tag.className = "tag in";
+          tag.textContent = cfg.poolTag(it);
+          const add = document.createElement("button");
+          const present = P.work.includes(it.name);
+          add.type = "button"; add.className = "lig-rm";
+          add.textContent = present ? "✓" : "+";
+          add.title = present ? "Already in this world" : "Add to this world";
+          add.disabled = present || P.work.length >= 12;
+          add.onclick = () => { P.work = [...P.work, it.name]; P.onChange(); };
+          li.append(btn, tag, add);
           ul.appendChild(li);
         });
       },
@@ -1048,21 +1074,31 @@
           return makeCard(n, kept ? `<span class="tag shields-tag">kept</span>` : `<span class="tag out">swapped</span>`, kept ? "is-shields" : "is-shields dim");
         }));
         workBox.replaceChildren(...P.work.map((n) => {
-          const i = P.byName.get(n), it = P.cat.items[i], isOrig = origSet.has(n);
+          const isOrig = origSet.has(n);
           const b = isOrig ? `<span class="tag shields-tag">Shields</span>`
             : `<span class="tag new-tag">new pool</span>`;
           return makeCard(n, b, isOrig ? "is-shields" : "is-new");
         }));
       },
       onChange() {
-        P.draw(); P.list();
+        P.draw(); P.list(); P.listPool();
         if (P.sel >= 0) P.pick(P.sel);
         P.renderStudio();
         pending();
       },
+      showMissing(msg) {
+        if ($(`${cfg.prefix}-note`)) $(`${cfg.prefix}-note`).textContent = msg;
+        if ($(`${cfg.prefix}-ui`)) $(`${cfg.prefix}-ui`).hidden = true;
+        if ($(`studio-${cfg.prefix}-notice`)) $(`studio-${cfg.prefix}-notice`).hidden = false;
+        if ($(`studio-${cfg.prefix}-cols`)) $(`studio-${cfg.prefix}-cols`).hidden = true;
+      },
       async init() {
         const url = cfg.api;
         if (!url) return;
+        if (cfg.available === false) {
+          P.showMissing(cfg.missing);
+          return;
+        }
         try {
           const r = await fetch(url);
           const body = await r.json();
@@ -1073,28 +1109,22 @@
           P.anchor = origPts;
           P.hull = hullOf(origPts);
           const initial = cfg.initial();
-          P.work = initial ? initial.filter((n) => P.byName.has(n)) : P.origNames();
+          P.work = initial
+            ? initial.filter((n) => P.byName.has(n) && P.cat.items[P.byName.get(n)].in_pool)
+            : P.origNames();
           if (P.work.length < 2) P.work = P.origNames();
-          if (P.work.some((n) => !P.cat.items[P.byName.get(n)].in_pool)) {
-            P.showOut = true;
-            if ($(`${cfg.prefix}-show-out`)) $(`${cfg.prefix}-show-out`).checked = true;
-          }
           P.updateNote();
           if ($(`${cfg.prefix}-ui`)) $(`${cfg.prefix}-ui`).hidden = false;
           if ($(`studio-${cfg.prefix}-notice`)) $(`studio-${cfg.prefix}-notice`).hidden = true;
           if ($(`studio-${cfg.prefix}-cols`)) $(`studio-${cfg.prefix}-cols`).hidden = false;
-          P.draw(); P.list(); P.renderStudio();
+          P.draw(); P.list(); P.listPool(); P.renderStudio();
           if (P.work.length) P.pick(P.byName.get(P.work[0]));
           pending();
-        } catch (e) {
-          if ($(`${cfg.prefix}-note`)) $(`${cfg.prefix}-note`).textContent = `${cfg.missing}: ${String(e.message || e)}.`;
-          if ($(`studio-${cfg.prefix}-notice`)) $(`studio-${cfg.prefix}-notice`).hidden = false;
-          if ($(`studio-${cfg.prefix}-cols`)) $(`studio-${cfg.prefix}-cols`).hidden = true;
+        } catch (_) {
+          P.showMissing(cfg.missing);
         }
       },
     };
-    const showOut = $(`${cfg.prefix}-show-out`);
-    if (showOut) showOut.addEventListener("change", (ev) => { P.showOut = ev.target.checked; P.updateNote(); P.draw(); });
     const cvMap = $(`${cfg.prefix}-map`);
     if (cvMap) {
       cvMap.addEventListener("click", (ev) => {
@@ -1134,20 +1164,26 @@
   }
 
   SolvP = makeComponentPicker({
-    prefix: "solv", sec: "solvents", plural: "eligible solvents", api: root.dataset.solventsApi,
-    missing: "Lapkin solvents are not installed here yet",
+    prefix: "solv", sec: "solvents", plural: "solvents", api: root.dataset.solventsApi,
+    available: root.dataset.solventsAvailable !== "0",
+    missing: "Not available: solvent swaps need the Lapkin table on this server.",
     initial: () => S.solvents,
-    outReason: (it) => (it.inside ? `inside hull · further (${(+it.distance).toFixed(2)}, ref only)` : `outside Shields hull (${(+it.distance).toFixed(2)}, ref only)`),
+    listTag: (it) => (it.is_original ? "Shields" : `dist ${(+it.distance).toFixed(2)}`),
+    poolTag: (it) => `dist ${(+it.distance).toFixed(2)}`,
     detail: (it) => `ε ${it.raw.dielectric} · HBA ${it.raw.hba} · b.p. ${it.raw.boiling_point} °C · ${esc(it.formula)}`,
     foot: (it) => `${it.is_original ? "Shields" : `dist ${(+it.distance).toFixed(2)}`} · ε ${it.raw.dielectric} · HBA ${it.raw.hba}`,
   });
   BaseP = makeComponentPicker({
-    prefix: "base", sec: "bases", plural: "alkali alkanoate bases", api: root.dataset.basesApi,
-    missing: "Base catalogue could not load",
+    prefix: "base", sec: "bases", plural: "bases", api: root.dataset.basesApi,
+    available: true,
+    missing: "Base catalogue could not load.",
     initial: () => S.bases,
-    outReason: (it) => (it.inside ? `double swap · excluded (${(+it.distance).toFixed(2)})` : `outside Shields hull · Li/Na (${(+it.distance).toFixed(2)})`),
-    detail: (it) => `vol ${it.raw.anion_volume} Å³ · r(${esc(it.cation)}) ${it.raw.cation_radius} Å · pKa ${it.raw.pka_water}`,
-    foot: (it) => `${it.is_original ? "Shields" : `dist ${(+it.distance).toFixed(2)}`} · vol ${it.raw.anion_volume} · pKa ${it.raw.pka_water}`,
+    listTag: (it) => (it.is_original
+      ? `Shields · pKa ${(+it.raw.pka_water).toFixed(2)}`
+      : `dist ${(+it.distance).toFixed(2)} · pKa ${(+it.raw.pka_water).toFixed(2)}`),
+    poolTag: (it) => `dist ${(+it.distance).toFixed(2)} · pKa ${(+it.raw.pka_water).toFixed(2)}`,
+    detail: (it) => `vol ${it.raw.anion_volume} Å³ · r(${esc(it.cation)}) ${it.raw.cation_radius} Å · pKa ${(+it.raw.pka_water).toFixed(2)}`,
+    foot: (it) => `${it.is_original ? "Shields" : `dist ${(+it.distance).toFixed(2)}`} · vol ${it.raw.anion_volume} · pKa ${(+it.raw.pka_water).toFixed(2)}`,
   });
   function solventsFromUI() { return SolvP ? SolvP.fromUI() : null; }
   function basesFromUI() { return BaseP ? BaseP.fromUI() : null; }
@@ -1349,7 +1385,10 @@
         return `${esc(role.replace("_", " "))} <code>${esc(x.smiles)}</code> (${tag})`;
       }).join("; ");
       const d = l.delta_ln_k || {};
-      return `<div class="small" style="color:var(--orange)">Substrates (invented layer): ${subs}. Their effects are drawn from priors: ln k turnover ${(+(d.cat || 0)).toFixed(2)}, side reaction ${(+(d.side || 0)).toFixed(2)}${l.coupling && l.coupling.descriptor ? `, coupled to ${esc(l.coupling.descriptor)} (${(+l.coupling.per_unit).toFixed(2)} per unit of steric change)` : ""}. The agent sees the substrates on its card, not their effects.</div>`;
+      const basis = l.basis
+        ? esc(l.basis)
+        : "invented: the Shields data hold one substrate pair, so no substrate effect comes from experimental data";
+      return `<div class="small" style="color:var(--orange)">Substrates (${basis}): ${subs}. Rate shifts: ln k turnover ${(+(d.cat || 0)).toFixed(2)}, side reaction ${(+(d.side || 0)).toFixed(2)}${l.coupling && l.coupling.descriptor ? `, coupled to ${esc(l.coupling.descriptor)} (${(+l.coupling.per_unit).toFixed(2)} per unit of steric change)` : ""}. The agent sees the substrates on its card, not their effects.</div>`;
     }
     if (l.operator === "parallel_pathway") {
       return `<div class="small" style="color:var(--teal)">Hidden: a second pathway (${Math.round(100 * l.share_at_centre)}% of turnover at the centre) driven by ${Object.entries(l.beta).map(([d, b]) => `${esc(d)} ${b > 0 ? "+" : "−"}`).join(", ")}; the agent is not told.</div>`;

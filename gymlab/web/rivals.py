@@ -60,7 +60,7 @@ class GeomPrior:
 
     ell_0: float
     alpha: float  # Gamma concentration = 1 / cv^2
-    rate: float   # Gamma rate = alpha / ell_0
+    rate: float  # Gamma rate = alpha / ell_0
     d_bar: float
 
 
@@ -562,12 +562,14 @@ def sync_rivals(data_dir: Path, ep: runner.Episode) -> dict[str, Any]:
             rng_bo = np.random.default_rng(np.random.SeedSequence([ep.seed, 0xB010, r_idx]))
             picked, diag = propose_bo_batch(x_model, prior, tried, obs_by_idx, k, rng_bo)
             obs = _measure_indices(ep, pool, picked, round_index=r_idx)
-            b_rounds.append({
-                "round": r_idx + 1,
-                "indices": picked,
-                "observations": obs,
-                "diag": diag,
-            })
+            b_rounds.append(
+                {
+                    "round": r_idx + 1,
+                    "indices": picked,
+                    "observations": obs,
+                    "diag": diag,
+                }
+            )
             for idx, o in zip(picked, obs, strict=True):
                 tried.append(int(idx))
                 if o["status"] == "ok" and o["value"] is not None:
@@ -587,8 +589,10 @@ def sync_rivals(data_dir: Path, ep: runner.Episode) -> dict[str, Any]:
             if state[key].get("score") is None:
                 idxs = [int(i) for r in state[key]["rounds"] for i in r["indices"]]
                 batches = [len(r["indices"]) for r in state[key]["rounds"]]
-                df = pool.iloc[idxs].reset_index(drop=True) if idxs else pd.DataFrame(
-                    columns=list(pool.columns)
+                df = (
+                    pool.iloc[idxs].reset_index(drop=True)
+                    if idxs
+                    else pd.DataFrame(columns=list(pool.columns))
                 )
                 state[key]["score"] = finding(world, df, batches=batches, budget=cfg.card.budget)
                 dirty = True
@@ -666,13 +670,15 @@ def public_rivals_view(ep: runner.Episode, state: dict[str, Any]) -> dict[str, A
                     fail_n += 1
                 curve.append(round(best, 2) if best is not None else 0.0)
                 if ep.finished:
-                    runs_review.append({
-                        "run": run_no,
-                        "round": int(r["round"]),
-                        "idx": int(idx),
-                        "status": st,
-                        "value": val,
-                    })
+                    runs_review.append(
+                        {
+                            "run": run_no,
+                            "round": int(r["round"]),
+                            "idx": int(idx),
+                            "status": st,
+                            "value": val,
+                        }
+                    )
 
         r_df = (
             pool.iloc[all_idxs].reset_index(drop=True)

@@ -216,12 +216,19 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     @app.get("/worlds")
     def worlds() -> str:
+        from gymlab.web import structures
         from gymlab.worlds.dials import KNOWN
 
+        cfg, _ = runner.config_and_pool("shields_direct_arylation")
         seed = request.args.get("world", default=1, type=int)
         initial = seed if explorer_seed(seed) else 1
-        return render_template("worlds.html", initial=initial, live_dials=KNOWN,
-                               max_seed=runner.MIN_SEED - 1)  # fmt: skip
+        return render_template(
+            "worlds.html",
+            initial=initial,
+            live_dials=KNOWN,
+            max_seed=runner.MIN_SEED - 1,
+            solvents_available=structures.solvents_available(data, cfg),
+        )
 
     @app.get("/worlds/<int:seed>")
     def world_view(seed: int) -> Response:
@@ -243,31 +250,30 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         return check_entries(catalogue(cfg), arg.split(","))
 
     def base_names(cfg: Any) -> list[str] | None:
-        """The explorer's base set (?bases=KOAc|RbOAc|...; D-093), or None."""
+        """The explorer's base set (?bases=KOAc|RbOAc|...; D-093, D-094), or None."""
         arg = request.args.get("bases", "")
         if not arg:
             return None
-        from gymlab.worlds.components import base_catalogue, check_names
+        from gymlab.worlds import components as comp
 
         sep = "|" if "|" in arg else ","
-        return check_names(base_catalogue(cfg), arg.split(sep))
+        return comp.check_names(comp.base_catalogue(cfg), arg.split(sep))
 
     def solvent_names(cfg: Any) -> tuple[list[str] | None, Any]:
-        """The explorer's solvent set (?solvents=BuOAc|N,N-dimethylformamide; D-093) and cat."""
+        """The explorer's solvent set (?solvents=BuOAc|cyclohexanone; D-093, D-094) and cat."""
         arg = request.args.get("solvents", "")
         if not arg:
             return None, None
         from gymlab.web import structures
-        from gymlab.worlds.components import check_names
+        from gymlab.worlds import components as comp
 
         try:
             cat = structures.solvent_catalogue_from_data(data, cfg)
-        except FileNotFoundError as e:
-            raise ValueError(
-                "new solvents need the Lapkin solvent bundle, which is not installed on this site"
-            ) from e
-        # Solvent IUPAC names contain commas (e.g. N,N-dimethylformamide), so URLs split on '|'
-        return check_names(cat, arg.split("|")), cat
+        except (FileNotFoundError, OSError, ImportError) as e:
+            raise ValueError("solvent swaps need the Lapkin table on this server") from e
+        # Solvent IUPAC names contain commas (e.g. 1,3,5-trimethylbenzene), so URLs split on '|'
+        sep = "|" if "|" in arg else ","
+        return comp.check_names(cat, arg.split(sep)), cat
 
     def explorer_parts(
         seed: int,
@@ -277,8 +283,6 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         solvent_cat: Any = None,
     ) -> tuple[Any, Any, Any]:
         """(configuration, encoder, core parameters) of an explorer world with component swaps."""
-        import inspect
-
         from gymlab.worlds import components as comp
         from gymlab.worlds.ligands import ligand_world
         from gymlab.worlds.sampler import sample_prior_params, shields_encoder
@@ -291,14 +295,11 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         if bases:
             cfg, enc, params = comp.component_world(cfg, enc, params, "base", bases, seed)
         if solvents:
-            has_cat = "cat" in inspect.signature(comp.component_world).parameters
-            if solvent_cat is not None and has_cat:
+            if solvent_cat is not None:
                 cfg, enc, params = comp.component_world(
                     cfg, enc, params, "solvent", solvents, seed, cat=solvent_cat
                 )
             else:
-                if solvent_cat is not None:
-                    comp._CACHE[(cfg.chemistry, cfg.catalogue, "solvent")] = solvent_cat
                 cfg, enc, params = comp.component_world(cfg, enc, params, "solvent", solvents, seed)
         return cfg, enc, params
 
@@ -335,17 +336,33 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
     def base_info(cfg: Any, names: list[str] | None) -> list[dict[str, Any]] | None:
         if not names:
             return None
-        from gymlab.worlds.components import base_catalogue
+        from gymlab.worlds import components as comp
 
-        cat = base_catalogue(cfg)
-        return [{"name": n, "entry": cat.entry_of(n), "inside": bool(cat.inside[cat.entry_of(n)])}
-                for n in names]  # fmt: skip
+        cat = comp.base_catalogue(cfg)
+        pka = {str(k): float(v) for k, v in cat.info["pka_water"].astype(float).items()}
+        return [
+            {
+                "name": n,
+                "entry": cat.entry_of(n),
+                "inside": bool(cat.inside[cat.entry_of(n)]),
+                "distance": round(float(cat.distance[cat.entry_of(n)]), 4),
+                "pka_water": round(pka[cat.entry_of(n)], 2),
+            }
+            for n in names
+        ]
 
     def solvent_info(names: list[str] | None, cat: Any) -> list[dict[str, Any]] | None:
         if not names or cat is None:
             return None
-        return [{"name": n, "entry": cat.entry_of(n), "inside": bool(cat.inside[cat.entry_of(n)])}
-                for n in names]  # fmt: skip
+        return [
+            {
+                "name": n,
+                "entry": cat.entry_of(n),
+                "inside": bool(cat.inside[cat.entry_of(n)]),
+                "distance": round(float(cat.distance[cat.entry_of(n)]), 4),
+            }
+            for n in names
+        ]
 
     @app.get("/api/v1/ligands")
     def ligands() -> Response | tuple[Response, int]:
@@ -493,14 +510,14 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     @app.get("/api/v1/solvents")
     def solvents_api() -> Response | tuple[Response, int]:
-        """The 82 eligible Lapkin solvents with descriptors, hull flags & 2D SVGs (D-093)."""
+        """The 82 eligible Lapkin solvents with the D-094 pool, descriptors & 2D SVGs."""
         from gymlab.web import structures
 
         raw = structures.load_solvent_bundle_bytes(data)
         if raw is None:
             return jsonify(
                 installed=False,
-                error="the Lapkin solvent bundle is not installed on this server yet",
+                error="solvent swaps need the Lapkin table on this server",
             ), 404
         resp = Response(raw, mimetype="application/json")
         resp.headers["Cache-Control"] = "public, max-age=86400"
@@ -548,9 +565,7 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             abort(404)
         cfg, _ = runner.config_and_pool("shields_direct_arylation")
         sub_roles = (
-            tuple(sub_mod.spec(cfg.chemistry)["roles"])
-            if sub_mod.available(cfg.chemistry)
-            else ()
+            tuple(sub_mod.spec(cfg.chemistry)["roles"]) if sub_mod.available(cfg.chemistry) else ()
         )
         sub_keys = {f"sub_{r}" for r in sub_roles}
         args = dict(request.args)
@@ -566,9 +581,7 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             dials = runner.check_dials(dial_args or None)
             sub_sel = sub_mod.parse_substrate_selection(cfg.chemistry, raw_subs) if raw_subs else {}
             if sub_sel and "substrate" in dials:
-                raise ValueError(
-                    "pass either substrate or per-family sub_* parameters, not both"
-                )
+                raise ValueError("pass either substrate or per-family sub_* parameters, not both")
             edits = check_edits(edit_args, tuple(enc.descriptor_names))
         except (runner.EpisodeError, ValueError) as e:
             return jsonify(error=str(e), editable=sorted([*EDITS, *EDIT_TEXT])), 400

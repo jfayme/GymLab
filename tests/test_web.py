@@ -682,3 +682,103 @@ def test_bases_and_solvents_swaps_in_explorer_and_admin_upload(
     if getattr(base_cat, "pool", ()):
         assert c.get("/api/v1/worlds/5/landscape?bases=KOAc|RbO2CEt").status_code == 400
     runner._world.cache_clear()
+
+
+def test_base_swap_pool_enforcement_and_metadata(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-093/D-094: pool base swaps work with no external data; outside-pool bases return 400."""
+    from gymlab.episode import runner
+    from gymlab.worlds import components as comp
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    cfg, _ = runner.config_and_pool("shields_direct_arylation")
+    cat = comp.base_catalogue(cfg)
+
+    rb = client.get("/api/v1/bases")
+    assert rb.status_code == 200
+    bb = rb.get_json()
+    assert bb["pool"] == list(cat.pool)
+    by_name = {it["name"]: it for it in bb["items"]}
+    for name in cat.pool:
+        assert by_name[name]["in_pool"] is True
+        assert by_name[name]["distance"] == pytest.approx(float(cat.distance[name]), abs=1e-4)
+        assert by_name[name]["raw"]["pka_water"] == pytest.approx(
+            float(cat.info.loc[name, "pka_water"]), abs=1e-2
+        )
+    assert by_name["LiOAc"]["in_pool"] is False
+
+    pool_base = cat.pool[0]
+    chosen = ["KOAc", pool_base, "CsOPiv", "KOPiv"]
+    q = "|".join(chosen)
+    r = client.get(f"/api/v1/worlds/5/landscape?bases={q}")
+    assert r.status_code == 200
+    body = r.get_json()
+    levels = next(f["levels"] for f in body["factors"] if f["name"] == "base")
+    assert levels == chosen
+    assert [b["name"] for b in body["bases"]] == chosen
+    assert all("distance" in b and "pka_water" in b for b in body["bases"])
+    assert client.get(f"/api/v1/worlds/5/core?bases={q}").status_code == 200
+
+    bad = client.get("/api/v1/worlds/5/landscape?bases=KOAc|LiOAc")
+    assert bad.status_code == 400 and "pool" in bad.get_json()["error"]
+    assert client.get("/api/v1/worlds/5/core?bases=KOAc|LiOAc").status_code == 400
+    assert client.get("/api/v1/worlds/5/landscape?bases=KOAc|RbO2CEt").status_code == 400
+    runner._world.cache_clear()
+
+
+def test_solvent_picker_degrades_gracefully_without_lapkin(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When solvent_catalogue raises FileNotFoundError, pages stay up and show a plain note."""
+    from gymlab.episode import runner
+    from gymlab.worlds import components as comp
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+
+    def _missing(_cfg: Any) -> Any:
+        raise FileNotFoundError("no Lapkin workbook on this server")
+
+    monkeypatch.setattr(comp, "solvent_catalogue", _missing)
+
+    page = client.get("/worlds")
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    assert 'data-solvents-available="0"' in html
+    assert "solvent swaps need the Lapkin table on this server" in html
+
+    r_cat = client.get("/api/v1/solvents")
+    assert r_cat.status_code == 404
+    assert r_cat.get_json()["installed"] is False
+    assert "solvent swaps need the Lapkin table on this server" in r_cat.get_json()["error"]
+
+    r_swap = client.get("/api/v1/worlds/5/landscape?solvents=BuOAc|cyclohexanone")
+    assert r_swap.status_code == 400
+    assert "solvent swaps need the Lapkin table on this server" in r_swap.get_json()["error"]
+    assert client.get("/api/v1/worlds/5/core?solvents=BuOAc|cyclohexanone").status_code == 400
+
+    # Other endpoints and base swaps remain unaffected
+    assert client.get("/api/v1/worlds/5/landscape").status_code == 200
+    assert client.get("/api/v1/bases").status_code == 200
+    runner._world.cache_clear()
+
+
+def test_substrate_invented_note_appears_across_pages(
+    client: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-089: every page describing the substrate dial notes that its effects are invented."""
+    from gymlab.episode import runner
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    for path in ("/worlds", "/play", "/api", "/"):
+        r = client.get(path)
+        assert r.status_code == 200, path
+        text = r.get_data(as_text=True).lower()
+        assert "invented" in text, path
+        assert "one substrate pair" in text, path
+        assert "experimental data" in text, path
+
+    body = client.get("/api/v1/worlds/3/landscape?substrate=0.5").get_json()
+    layer = next(x for x in body["layers"] if x["operator"] == "substrate_analogues")
+    assert "invented" in layer["basis"] and "one substrate pair" in layer["basis"]
+    runner._world.cache_clear()

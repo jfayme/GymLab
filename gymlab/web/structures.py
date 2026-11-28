@@ -25,6 +25,7 @@ LIGAND_FILENAME = "ligand_structures_v1.json"
 LIGAND_STRUCTURES_SHA256 = "7aeaf0385230dabf60fa77ee44806e50fa8127cdf87193c109647939c7755fa5"
 SOLVENT_FILENAME = "solvents_v1.json"
 SOLVENT_BUNDLE_SHA256 = "2ae73e71cea3053eb245865310f8485516c3c9579fe6746cb72d19cd45128900"
+_LAST_SOLVENT_BUNDLE: tuple[Any, bytes] | None = None
 
 # Textbook SMILES for the named bases and solvents in shields_direct_arylation.yaml
 PLAY_REAGENT_SMILES: dict[str, dict[str, str]] = {
@@ -57,12 +58,12 @@ BASE_CATALOGUE_SMILES: dict[str, str] = {
 
 # Coastal dark atom palette (RGB 0..1) matching style.css
 _PALETTE: dict[int, tuple[float, float, float]] = {
-    0: (0.91, 0.93, 0.94),   # default / C: #e8eef0
-    3: (0.52, 0.74, 0.64),   # Li: coastal sage
-    6: (0.91, 0.93, 0.94),   # C: soft sea-foam white
-    7: (0.49, 0.74, 0.78),   # N: sea-glass teal #7cbcc6
-    8: (0.83, 0.51, 0.48),   # O: muted coral #d4827a
-    9: (0.49, 0.65, 0.77),   # F: cove sky #7ca5c4
+    0: (0.91, 0.93, 0.94),  # default / C: #e8eef0
+    3: (0.52, 0.74, 0.64),  # Li: coastal sage
+    6: (0.91, 0.93, 0.94),  # C: soft sea-foam white
+    7: (0.49, 0.74, 0.78),  # N: sea-glass teal #7cbcc6
+    8: (0.83, 0.51, 0.48),  # O: muted coral #d4827a
+    9: (0.49, 0.65, 0.77),  # F: cove sky #7ca5c4
     11: (0.49, 0.65, 0.77),  # Na: cove sky
     15: (0.52, 0.74, 0.64),  # P: coastal sage #84bda4
     16: (0.83, 0.69, 0.51),  # S: warm sand
@@ -129,12 +130,14 @@ def build_substrate_structures_file(chemistry: str = "shields_direct_arylation")
             smi = str(r["smiles"])
             if smi not in svgs:
                 svgs[smi] = render_svg(smi, width=210, height=130)
-            rows.append({
-                "smiles": smi,
-                "similarity": round(float(r["similarity"]), 4),
-                "electronic": round(float(r["electronic"]), 3),
-                "steric": round(float(r["steric"]), 2),
-            })
+            rows.append(
+                {
+                    "smiles": smi,
+                    "similarity": round(float(r["similarity"]), 4),
+                    "electronic": round(float(r["electronic"]), 3),
+                    "steric": round(float(r["steric"]), 2),
+                }
+            )
         roles[str(role)] = rows
     payload = {"chemistry": chemistry, "roles": roles, "svgs": svgs}
     STATIC_SUBSTRATES.write_text(
@@ -232,10 +235,7 @@ def base_catalogue_payload(cfg: Any) -> dict[str, Any]:
     cat = base_catalogue(cfg)
     svgs = _load_base_structures()
     orig_set = set(cat.original.values())
-    raw_pool = tuple(getattr(cat, "pool", ()))
-    pool_list = list(raw_pool) if raw_pool else [
-        str(n) for n in cat.z.index if bool(cat.inside[n]) and str(n) not in orig_set
-    ]
+    pool_list = list(cat.pool)  # the fixed pool only, never every level inside the hull (D-094)
     pool_set = set(pool_list)
     dist_s = getattr(cat, "distance", None)
     items = []
@@ -244,24 +244,26 @@ def base_catalogue_payload(cfg: Any) -> dict[str, Any]:
         zrow = cat.z.loc[name]
         struct = svgs.get(str(name), {})
         is_orig = str(name) in orig_set
-        items.append({
-            "name": str(name),
-            "entry": str(name),
-            "anion": str(row["anion"]),
-            "cation": str(row["cation"]),
-            "is_original": is_orig,
-            "inside": bool(cat.inside[name]),
-            "in_pool": is_orig or str(name) in pool_set,
-            "distance": round(float(dist_s[name]), 4) if dist_s is not None else 0.0,
-            "z": [round(float(zrow[d]), 4) for d in cat.descriptors],
-            "raw": {
-                "anion_volume": round(float(row["anion_volume"]), 2),
-                "cation_radius": round(float(row["cation_radius"]), 3),
-                "pka_water": round(float(row["pka_water"]), 2),
-            },
-            "smiles": struct.get("smiles", BASE_CATALOGUE_SMILES.get(str(name), "")),
-            "svg": struct.get("svg", ""),
-        })
+        items.append(
+            {
+                "name": str(name),
+                "entry": str(name),
+                "anion": str(row["anion"]),
+                "cation": str(row["cation"]),
+                "is_original": is_orig,
+                "inside": bool(cat.inside[name]),
+                "in_pool": is_orig or str(name) in pool_set,
+                "distance": round(float(dist_s[name]), 4) if dist_s is not None else 0.0,
+                "z": [round(float(zrow[d]), 4) for d in cat.descriptors],
+                "raw": {
+                    "anion_volume": round(float(row["anion_volume"]), 2),
+                    "cation_radius": round(float(row["cation_radius"]), 3),
+                    "pka_water": round(float(row["pka_water"]), 2),
+                },
+                "smiles": struct.get("smiles", BASE_CATALOGUE_SMILES.get(str(name), "")),
+                "svg": struct.get("svg", ""),
+            }
+        )
     return {
         "catalogue": cfg.catalogue,
         "factor": "base",
@@ -279,21 +281,37 @@ def base_catalogue_payload(cfg: Any) -> dict[str, Any]:
     }
 
 
-@lru_cache(maxsize=1)
+def solvents_available(data_dir: Path, cfg: Any) -> bool:
+    """Whether the Lapkin solvent catalogue is available on this server."""
+    if solvent_bundle_path(data_dir).exists():
+        return True
+    from gymlab.worlds import components as comp
+
+    try:
+        comp.solvent_catalogue(cfg)
+    except (FileNotFoundError, OSError, ImportError, ValueError):
+        return False
+    return True
+
+
 def build_solvent_bundle_bytes() -> bytes:
     """Build the 82 eligible Lapkin solvents bundle + coastal 2D SVGs (kept out of Git, D-093)."""
+    global _LAST_SOLVENT_BUNDLE
     from gymlab.episode import runner
-    from gymlab.worlds.components import solvent_catalogue
+    from gymlab.worlds import components as comp
 
     cfg, _ = runner.config_and_pool("shields_direct_arylation")
-    cat = solvent_catalogue(cfg)
+    cat = comp.solvent_catalogue(cfg)
+    if _LAST_SOLVENT_BUNDLE is not None and _LAST_SOLVENT_BUNDLE[0] is cat:
+        return _LAST_SOLVENT_BUNDLE[1]
+    try:
+        import rdkit  # noqa: F401
+    except ImportError:
+        has_rdkit = False
+    else:
+        has_rdkit = True
     orig_entries = set(cat.original.values())
-    raw_pool = tuple(getattr(cat, "pool", ()))
-    pool_list = list(raw_pool) if raw_pool else [
-        str(n)
-        for n in cat.z.index
-        if bool(cat.eligible[n]) and bool(cat.inside[n]) and str(n) not in orig_entries
-    ]
+    pool_list = list(cat.pool)  # the fixed pool only, never every level inside the hull (D-094)
     pool_set = set(pool_list)
     dist_s = getattr(cat, "distance", None)
     items = []
@@ -302,26 +320,28 @@ def build_solvent_bundle_bytes() -> bytes:
         zrow = cat.z.loc[entry]
         smi = str(row["smiles"])
         is_orig = str(entry) in orig_entries
-        items.append({
-            "entry": str(entry),
-            "name": cat.name_of(str(entry)),
-            "is_original": is_orig,
-            "inside": bool(cat.inside[entry]),
-            "in_pool": is_orig or str(entry) in pool_set,
-            "distance": round(float(dist_s[entry]), 4) if dist_s is not None else 0.0,
-            "cas": str(row["cas"]),
-            "formula": str(row["formula"]),
-            "smiles": smi,
-            "z": [round(float(zrow[d]), 6) for d in cat.descriptors],
-            "raw": {
-                "dielectric": round(float(row["dielectric"]), 3),
-                "hba": round(float(row["hba"]), 4),
-                "hbd": round(float(row["hbd"]), 4),
-                "boiling_point": round(float(row["boiling_point"]), 1),
-                "melting_point": round(float(row["melting_point"]), 1),
-            },
-            "svg": render_svg(smi, width=210, height=130) if smi else "",
-        })
+        items.append(
+            {
+                "entry": str(entry),
+                "name": cat.name_of(str(entry)),
+                "is_original": is_orig,
+                "inside": bool(cat.inside[entry]),
+                "in_pool": is_orig or str(entry) in pool_set,
+                "distance": round(float(dist_s[entry]), 4) if dist_s is not None else 0.0,
+                "cas": str(row["cas"]),
+                "formula": str(row["formula"]),
+                "smiles": smi,
+                "z": [round(float(zrow[d]), 6) for d in cat.descriptors],
+                "raw": {
+                    "dielectric": round(float(row["dielectric"]), 3),
+                    "hba": round(float(row["hba"]), 4),
+                    "hbd": round(float(row["hbd"]), 4),
+                    "boiling_point": round(float(row["boiling_point"]), 1),
+                    "melting_point": round(float(row["melting_point"]), 1),
+                },
+                "svg": render_svg(smi, width=210, height=130) if (smi and has_rdkit) else "",
+            }
+        )
     payload = {
         "catalogue": cfg.catalogue,
         "factor": "solvent",
@@ -337,7 +357,9 @@ def build_solvent_bundle_bytes() -> bytes:
         "n_new_inside": sum(1 for x in items if x["inside"] and not x["is_original"]),
         "items": items,
     }
-    return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    raw = json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    _LAST_SOLVENT_BUNDLE = (cat, raw)
+    return raw
 
 
 def load_solvent_bundle_bytes(data_dir: Path) -> bytes | None:
@@ -346,12 +368,8 @@ def load_solvent_bundle_bytes(data_dir: Path) -> bytes | None:
     if installed.exists():
         return installed.read_bytes()
     try:
-        import rdkit  # noqa: F401
-    except ImportError:
-        return None
-    try:
         return build_solvent_bundle_bytes()
-    except (FileNotFoundError, ValueError):
+    except (FileNotFoundError, OSError, ImportError, ValueError):
         return None
 
 
@@ -361,7 +379,7 @@ def solvent_catalogue_from_data(data_dir: Path, cfg: Any) -> Any:
 
     import pandas as pd
 
-    from gymlab.worlds.components import ComponentCatalogue, solvent_catalogue
+    from gymlab.worlds import components as comp
 
     installed = solvent_bundle_path(data_dir)
     if installed.exists():
@@ -390,14 +408,14 @@ def solvent_catalogue_from_data(data_dir: Path, cfg: Any) -> Any:
         reasons = pd.Series("", index=z.index)
         inside = pd.Series([bool(it["inside"]) for it in items], index=z.index)
         extra: dict[str, Any] = {}
-        sig = inspect.signature(ComponentCatalogue)
+        sig = inspect.signature(comp.ComponentCatalogue)
         if "distance" in sig.parameters:
             extra["distance"] = pd.Series(
                 [float(it.get("distance", 0.0)) for it in items], index=z.index
             )
         if "pool" in sig.parameters:
             extra["pool"] = tuple(str(p) for p in bundle.get("pool", ()))
-        return ComponentCatalogue(
+        return comp.ComponentCatalogue(
             "solvent", descs, z, info, original, eligible, reasons, inside, **extra
         )
-    return solvent_catalogue(cfg)
+    return comp.solvent_catalogue(cfg)
