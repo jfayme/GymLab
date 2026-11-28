@@ -344,6 +344,47 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         tmp.replace(target)
         return jsonify(installed=target.name, n_experiments=1728), 201
 
+    @app.get("/api/v1/structures/ligands")
+    def ligand_structures() -> Response | tuple[Response, int]:
+        """2D chemical structure SVGs for the 92 in-domain phosphines (D-021, D-086)."""
+        from gymlab.web import structures
+
+        raw = structures.load_ligand_structures_bytes(data)
+        if raw is None:
+            return jsonify(
+                installed=False,
+                error="2D ligand structure SVGs are not installed on this server yet",
+            ), 404
+        resp = Response(raw, mimetype="application/json")
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+    @app.post("/admin/ligand-structures")
+    def install_ligand_structures() -> tuple[Response, int]:
+        """Install the pinned 92 in-domain ligand SVG bundle on the data volume (D-021)."""
+        import hmac
+
+        from gymlab.web import structures
+
+        token = os.environ.get("GYMLAB_ADMIN_TOKEN", "")
+        if not token:
+            abort(404)
+        if not limiter.allow("admin", client()):
+            return jsonify(error="too many attempts; try later"), 429
+        given = request.headers.get("Authorization", "")
+        if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+            return jsonify(error="not authorised"), 403
+        request.max_content_length = UPLOAD_MAX
+        raw = request.get_data(cache=False)
+        if structures.payload_sha256(raw) != structures.LIGAND_STRUCTURES_SHA256:
+            return jsonify(error="not the pinned ligand structures bundle (SHA-256 differs)"), 400
+        target = structures.ligand_structures_path(data)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".upload")
+        tmp.write_bytes(raw)
+        tmp.replace(target)
+        return jsonify(installed=target.name, n_ligands=92), 201
+
     @app.get("/api/v1/worlds/<int:seed>/landscape")
     def world_landscape(seed: int) -> Response | tuple[Response, int]:
         """An explorer world's true yield on a fine grid, for the explorer (viz.landscape), with

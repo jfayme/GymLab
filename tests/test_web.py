@@ -448,3 +448,24 @@ def test_shields_reference_grid_upload_and_side_by_side_tabs(
     assert body["experimental"] is True and body["shape"] == [12, 4, 4, 3, 3]
     y = unpack(body["yield_u16"])
     assert len(y) == 1728 and y.min() == 0.0 and y.max() == 100.0
+
+    # Static substrate 2D structures are committed and served without RDKit
+    sub = c.get("/static/substrate_structures.json")
+    assert sub.status_code == 200
+    sub_body = sub.get_json()
+    assert len(sub_body["roles"]["aryl_bromide"]) == 61
+    assert len(sub_body["roles"]["heteroarene"]) == 61
+    assert "<svg" in sub_body["svgs"]["Fc1ccccc1Br"]
+
+    # 92 in-domain ligand 2D structures (D-021): pinned admin upload to volume
+    from gymlab.web import structures
+
+    if not phosphine_path(CATALOGUE).exists():
+        return
+    lig_bytes = structures.build_ligand_structures_bytes()
+    assert structures.payload_sha256(lig_bytes) == structures.LIGAND_STRUCTURES_SHA256
+    assert c.post("/admin/ligand-structures", data=b"{}", headers=hdr).status_code == 400
+    rl = c.post("/admin/ligand-structures", data=lig_bytes, headers=hdr)
+    assert rl.status_code == 201 and rl.get_json()["n_ligands"] == 92
+    gl = c.get("/api/v1/structures/ligands")
+    assert gl.status_code == 200 and gl.get_json()["n_ligands"] == 92

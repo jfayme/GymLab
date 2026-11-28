@@ -154,6 +154,7 @@
       rebuild();
       rebuildRef();
       summary();
+      renderSubstrates();
       pending();
     } catch (e) {
       const msg = document.createElement("span"); // as text: messages can echo the request
@@ -300,8 +301,8 @@
   });
   const levelsSig = (d) => d.factors.map((f) => f.levels.join("|")).join("#");
 
-  // ---- ligands: swap in kraken phosphines (worlds/ligands.py, D-070) ------------------------------
-  const L = { cat: null, work: null, sel: -1, idx: new Map(), hull: [], view: null };
+  // ---- ligands: swap in kraken phosphines (two-gate safe zone by default, D-086) -----------------
+  const L = { cat: null, work: null, sel: -1, idx: new Map(), hull: [], view: null, showOut: false, svgs: null };
   const LIG_API = API.replace(/worlds$/, "ligands");
   const originals = () => L.cat.original.map((o) => o.entry);
   const sameList = (a, b) => a.length === b.length && a.every((e, i) => e === b[i]);
@@ -315,6 +316,24 @@
     for (const q of p.reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
     return lo.slice(0, -1).concat(hi.slice(0, -1));
   }
+  function updateLigNote() {
+    if (!L.cat) return;
+    const nIn = L.cat.n_inside, nOrig = L.cat.original.length, nNew = Math.max(0, nIn - nOrig);
+    const nTot = L.cat.entry.length.toLocaleString();
+    $("lig-note").innerHTML = L.showOut
+      ? `Showing all <b>${nTot}</b> kraken phosphines: <b>${nOrig} original + ${nNew} safe new</b> (grey) and out-of-domain extrapolation (sand). Click a dot to view its 2D structure.`
+      : `Showing only the <b>${nIn}</b> ligands that passed the two-gate domain test (<b>${nOrig} original Shields + ${nNew} safe new</b>). Click any dot to view its 2D chemical structure and swap it in.`;
+    if ($("lig-leg-out")) $("lig-leg-out").hidden = !L.showOut;
+  }
+  async function initLigandStructures() {
+    if (!root.dataset.ligStructApi) return;
+    try {
+      const r = await fetch(root.dataset.ligStructApi);
+      if (!r.ok) return;
+      const body = await r.json();
+      if (body && body.svgs) { L.svgs = body.svgs; if (L.sel >= 0) pickLigand(L.sel); }
+    } catch (_) { /* optional on servers without the uploaded bundle */ }
+  }
   async function initLigands() {
     try {
       const r = await fetch(LIG_API);
@@ -325,29 +344,43 @@
       body.entry.forEach((e, i) => L.idx.set(e, i));
       const xy = body.map.xy, orig = originals().map((e) => L.idx.get(e)).map((i) => [xy[0][i], xy[1][i]]);
       L.anchor = orig; // the Shields ligands, always on the map
-      L.hull = body.map.region === "hull" ? hullOf(orig) : []; // an outline only where it is the region (D-077)
+      L.hull = body.map.region === "hull" ? hullOf(orig) : [];
       L.work = S.ligands ? S.ligands.filter((e) => L.idx.has(e)) : originals();
-      const [dx, dy] = body.map.labels, n = body.entry.length.toLocaleString();
-      $("lig-note").innerHTML = body.map.region === "hull"
-        ? `${n} real phosphines mapped by <b>${dx}</b> across and <b>${dy}</b> up. ${body.n_inside} sit inside the safe zone around the original 12 ligands. Click a dot to swap, then press <b>Apply changes</b>.`
-        : `${n} real phosphines mapped by overall similarity across ${body.descriptors.length} physical properties. <b>${body.n_inside}</b> sit inside the safe zone around the original 12 ligands (grey); the rest require extrapolation (sand). Click any dot to inspect or swap, then press <b>Apply changes</b>.`;
+      if (L.work.some((e) => !body.inside[L.idx.get(e)])) {
+        L.showOut = true;
+        if ($("lig-show-out")) $("lig-show-out").checked = true;
+      }
+      updateLigNote();
       $("lig-ui").hidden = false;
       drawLigands();
       listLigands();
+      if (L.work.length) pickLigand(L.idx.get(L.work[0]));
+      initLigandStructures();
     } catch (e) {
       $("lig-note").textContent = `Kraken ligands are not available here: ${String(e.message || e)}.`;
     }
   }
+  function visibleLigIdx(i) { return L.showOut || L.cat.inside[i] || L.work.includes(L.cat.entry[i]); }
   function ligView() {
     const c = $("lig-map"), pad = 34, xs = L.cat.map.xy[0], ys = L.cat.map.xy[1];
-    const q = (a, f) => { const s = a.slice().sort((u, v) => u - v); return s[Math.floor(f * (s.length - 1))]; };
-    // the bulk of kraken, plus every Shields ligand; far outliers are drawn at the edge
-    const x0 = Math.min(q(xs, 0.02), ...L.anchor.map((h) => h[0])), x1 = Math.max(q(xs, 0.98), ...L.anchor.map((h) => h[0]));
-    const y0 = Math.min(q(ys, 0.02), ...L.anchor.map((h) => h[1])), y1 = Math.max(q(ys, 0.98), ...L.anchor.map((h) => h[1]));
+    let x0, x1, y0, y1;
+    if (!L.showOut) {
+      const vis = [];
+      for (let i = 0; i < L.cat.entry.length; i++) if (visibleLigIdx(i)) vis.push(i);
+      const vx = vis.map((i) => xs[i]), vy = vis.map((i) => ys[i]);
+      const dx = (Math.max(...vx) - Math.min(...vx)) * 0.1 || 1;
+      const dy = (Math.max(...vy) - Math.min(...vy)) * 0.1 || 1;
+      x0 = Math.min(...vx) - dx; x1 = Math.max(...vx) + dx;
+      y0 = Math.min(...vy) - dy; y1 = Math.max(...vy) + dy;
+    } else {
+      const q = (a, f) => { const s = a.slice().sort((u, v) => u - v); return s[Math.floor(f * (s.length - 1))]; };
+      x0 = Math.min(q(xs, 0.02), ...L.anchor.map((h) => h[0])); x1 = Math.max(q(xs, 0.98), ...L.anchor.map((h) => h[0]));
+      y0 = Math.min(q(ys, 0.02), ...L.anchor.map((h) => h[1])); y1 = Math.max(q(ys, 0.98), ...L.anchor.map((h) => h[1]));
+    }
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
     return {
-      px: (x) => pad + ((clamp(x, x0, x1) - x0) / (x1 - x0)) * (c.width - 1.5 * pad),
-      py: (y) => c.height - pad - ((clamp(y, y0, y1) - y0) / (y1 - y0)) * (c.height - 1.5 * pad),
+      px: (x) => pad + ((clamp(x, x0, x1) - x0) / (x1 - x0 || 1)) * (c.width - 1.5 * pad),
+      py: (y) => c.height - pad - ((clamp(y, y0, y1) - y0) / (y1 - y0 || 1)) * (c.height - 1.5 * pad),
     };
   }
   function drawLigands() {
@@ -355,22 +388,24 @@
     g.clearRect(0, 0, c.width, c.height);
     g.fillStyle = "#121c21"; g.fillRect(0, 0, c.width, c.height);
     const inWorld = new Set(L.work), orig = new Set(originals());
+    const dotR = L.showOut ? 2 : 4.2;
     for (let i = 0; i < L.cat.entry.length; i++) {
-      g.fillStyle = L.cat.inside[i] ? "rgba(158,178,185,0.58)" : "rgba(212,163,115,0.52)";
-      g.fillRect(v.px(z[0][i]) - 1.5, v.py(z[1][i]) - 1.5, 3, 3);
+      if (!visibleLigIdx(i)) continue;
+      g.fillStyle = L.cat.inside[i] ? "rgba(158,178,185,0.78)" : "rgba(212,163,115,0.52)";
+      g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), dotR, 0, 7); g.fill();
     }
     if (L.hull.length) {
       g.setLineDash([6, 5]); g.strokeStyle = "rgba(124,188,198,0.9)"; g.lineWidth = 2;
       g.beginPath(); L.hull.forEach((h, k) => (k ? g.lineTo(v.px(h[0]), v.py(h[1])) : g.moveTo(v.px(h[0]), v.py(h[1])))); g.closePath(); g.stroke();
       g.setLineDash([]);
     }
-    orig.forEach((e) => { const i = L.idx.get(e); g.strokeStyle = "#7cbcc6"; g.lineWidth = 2; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 6, 0, 7); g.stroke(); });
-    inWorld.forEach((e) => { const i = L.idx.get(e); g.fillStyle = "#84bda4"; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 4.5, 0, 7); g.fill(); });
-    if (L.sel >= 0) { g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.arc(v.px(z[0][L.sel]), v.py(z[1][L.sel]), 9, 0, 7); g.stroke(); }
-    g.fillStyle = "#9eb2b9"; g.font = "20px system-ui, sans-serif";
+    orig.forEach((e) => { const i = L.idx.get(e); g.strokeStyle = "#7cbcc6"; g.lineWidth = 2.4; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 7.5, 0, 7); g.stroke(); });
+    inWorld.forEach((e) => { const i = L.idx.get(e); g.fillStyle = "#84bda4"; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 5.2, 0, 7); g.fill(); });
+    if (L.sel >= 0 && visibleLigIdx(L.sel)) { g.strokeStyle = "#fff"; g.lineWidth = 2.6; g.beginPath(); g.arc(v.px(z[0][L.sel]), v.py(z[1][L.sel]), 10.5, 0, 7); g.stroke(); }
+    g.fillStyle = "#9eb2b9"; g.font = "19px system-ui, sans-serif";
     const [lx, ly] = L.cat.map.labels.map((s) => s.split(" (")[0]);
-    g.fillText(`${lx} →`, c.width - 150, c.height - 8);
-    g.save(); g.translate(18, 150); g.rotate(-Math.PI / 2); g.fillText(`${ly} →`, 0, 0); g.restore();
+    g.fillText(`${lx} →`, c.width - 140, c.height - 8);
+    g.save(); g.translate(18, 145); g.rotate(-Math.PI / 2); g.fillText(`${ly} →`, 0, 0); g.restore();
     $("lig-count").textContent = `${L.work.length} selected`;
     $("lig-count").classList.toggle("active", !sameList(L.work, originals()));
   }
@@ -382,14 +417,23 @@
     const head = document.createElement("div");
     const detail = d.length === 2
       ? `${d[0]} ${(+raw[0][i]).toFixed(1)} · ${d[1]} ${(+raw[1][i]).toFixed(4)}`
-      : (inside ? "within range on all 20 properties and close to an original ligand"
-        : `outside training range on ${L.cat.n_outside_descriptors[i]} of ${d.length} properties`);
-    head.innerHTML = `<b></b> · <span class="tag ${inside ? "in" : "out"}">${inside ? "safe zone" : "extrapolation"}</span>
-      · ${detail}`;
+      : (inside ? "passes two-gate test (safe zone)"
+        : `outside range on ${L.cat.n_outside_descriptors[i]} of ${d.length} properties`);
+    head.innerHTML = `<b></b> · <span class="tag ${inside ? "in" : "out"}">${inside ? "safe zone" : "extrapolation"}</span> · ${detail}`;
     head.querySelector("b").textContent = nameOf(e);
     const smi = document.createElement("code");
     smi.textContent = L.cat.smiles[i];
     el.append(head, smi);
+    const svgBox = $("lig-svg");
+    if (svgBox) {
+      if (L.svgs && L.svgs[e]) {
+        svgBox.innerHTML = L.svgs[e];
+      } else if (!inside) {
+        svgBox.innerHTML = `<span class="small">2D drawings are pre-rendered for the 92 in-domain ligands</span>`;
+      } else {
+        svgBox.innerHTML = `<span class="small">Upload ligand structures to Railway with <code>python -m gymlab.web.upload_railway</code></span>`;
+      }
+    }
     $("lig-add").disabled = L.work.includes(e) || L.work.length >= 16;
     drawLigands();
   }
@@ -402,7 +446,7 @@
       name.type = "button"; name.className = "lig-name"; name.textContent = nameOf(e);
       name.onclick = () => pickLigand(i);
       const tag = document.createElement("span");
-      tag.className = `tag ${L.cat.inside[i] ? "in" : "out"}`; tag.textContent = L.cat.inside[i] ? "inside" : "outside";
+      tag.className = `tag ${L.cat.inside[i] ? "in" : "out"}`; tag.textContent = L.cat.inside[i] ? "safe" : "outside";
       const rm = document.createElement("button");
       rm.type = "button"; rm.className = "lig-rm"; rm.textContent = "×"; rm.title = "Remove from this world";
       rm.disabled = L.work.length <= 2;
@@ -412,16 +456,65 @@
     });
   }
   function changed() { drawLigands(); listLigands(); if (L.sel >= 0) pickLigand(L.sel); pending(); }
+  if ($("lig-show-out")) {
+    $("lig-show-out").addEventListener("change", (ev) => {
+      L.showOut = ev.target.checked;
+      updateLigNote();
+      drawLigands();
+    });
+  }
   $("lig-map").addEventListener("click", (ev) => {
     if (!L.cat) return;
     const c = $("lig-map"), x = (ev.offsetX * c.width) / c.clientWidth, y = (ev.offsetY * c.height) / c.clientHeight;
-    let best = -1, bd = 14 * 14;
+    let best = -1, bd = 18 * 18;
     for (let i = 0; i < L.cat.entry.length; i++) {
+      if (!visibleLigIdx(i)) continue;
       const dx = L.view.px(L.cat.map.xy[0][i]) - x, dy = L.view.py(L.cat.map.xy[1][i]) - y, d2 = dx * dx + dy * dy;
       if (d2 < bd) { bd = d2; best = i; }
     }
     if (best >= 0) pickLigand(best);
   });
+
+  // ---- substrate 2D structure preview (committed static SVG bundle) ------------------------------
+  const SUB = { d: null };
+  function renderSubstrates() {
+    if (!SUB.d || !$("sub-svg-aryl")) return;
+    const subInput = $("substrate");
+    const uiVal = subInput ? +(+subInput.value).toFixed(2) : 0;
+    const activeVal = +(S.dials.substrate || 0);
+    const activeLayer = S.d && (S.d.layers || []).find((l) => l.operator === "substrate_analogues");
+    const showOne = (roleKey, svgId, metaId) => {
+      const svgEl = $(svgId), metaEl = $(metaId);
+      if (!svgEl || !metaEl) return;
+      let smi, sim, note;
+      if (activeLayer && Math.abs(uiVal - activeVal) < 1e-6 && activeLayer.substrates[roleKey]) {
+        const x = activeLayer.substrates[roleKey];
+        smi = x.smiles; sim = +x.similarity; note = "Active analogue";
+      } else if (uiVal === 0) {
+        const orig = SUB.d.roles[roleKey].find((r) => r.similarity >= 0.999) || SUB.d.roles[roleKey][0];
+        smi = orig.smiles; sim = 1.0; note = "Original Shields";
+      } else {
+        const target = 0.60 - 0.25 * uiVal;
+        const cands = SUB.d.roles[roleKey].filter((r) => r.similarity < 0.999);
+        const pick = cands.reduce((best, r) => (Math.abs(r.similarity - target) < Math.abs(best.similarity - target) ? r : best), cands[0]);
+        smi = pick.smiles; sim = pick.similarity; note = "Sample preview (Apply)";
+      }
+      svgEl.innerHTML = SUB.d.svgs[smi] || `<span class="small">${esc(smi)}</span>`;
+      metaEl.innerHTML = `<b>${note}</b> · sim ${sim.toFixed(2)}<code>${esc(smi)}</code>`;
+    };
+    showOne("aryl_bromide", "sub-svg-aryl", "sub-meta-aryl");
+    showOne("heteroarene", "sub-svg-het", "sub-meta-het");
+  }
+  async function initSubstrates() {
+    if (!root.dataset.subStructUrl || !$("sub-svg-aryl")) return;
+    try {
+      const r = await fetch(root.dataset.subStructUrl);
+      if (!r.ok) return;
+      SUB.d = await r.json();
+      renderSubstrates();
+    } catch (_) { /* ignore */ }
+  }
+  initSubstrates();
   $("lig-add").addEventListener("click", () => {
     if (L.sel < 0) return;
     const e = L.cat.entry[L.sel];
@@ -610,7 +703,11 @@
     $("core-note").textContent = (ligs ? `This world uses ${ligs.length} custom ligands (${outside} outside the safe zone); the real lab dataset uses the original 12 ligands. ` : "") + `On the real dataset, Bayesian optimisation typically needs about ${m9.gp_ei_median ?? "—"} experiments and blind random search ${m9.random_median ?? "—"} to reach the top region. Shape statistics above are measured from one simulated noisy round, matching how the real dataset was measured once.` + (body.synthetic_descriptors ? " Note: this server is currently using synthetic property values rather than the real phosphine library." : "");
   }
 
-  DIALS.forEach((k) => $(k).addEventListener("input", () => { $(`v-${k}`).textContent = (+$(k).value).toFixed(2); pending(); }));
+  DIALS.forEach((k) => $(k).addEventListener("input", () => {
+    $(`v-${k}`).textContent = (+$(k).value).toFixed(2);
+    if (k === "substrate") renderSubstrates();
+    pending();
+  }));
   $("show-pool").addEventListener("change", (e) => { S.showPool = e.target.checked; rebuild(); });
 
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);

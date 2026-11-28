@@ -4,26 +4,34 @@
 {% block content %}
 <div class="explorer-top">
   <div class="explorer-top-in">
-    <div class="world-tabs" role="tablist" aria-label="World explorer steps">
-      <button type="button" class="world-tab" role="tab" data-tab="core" aria-selected="true"
-        data-tip="Step 1: Pick a random seed to create a core world and compare it side-by-side against the unmodified real Shields lab data.">
-        <span class="tab-num">1</span>Core world
-      </button>
-      <button type="button" class="world-tab" role="tab" data-tab="dials" aria-selected="false"
-        data-tip="Step 2: Keep your core world and turn up the difficulty dials (sparsity, roughness, lab noise, flipped trends, hidden pathway) or tweak kinetics.">
-        <span class="tab-num">2</span>Difficulty dials <span class="tab-pill" id="tab-dials-pill">all off</span>
-      </button>
-      <button type="button" class="world-tab" role="tab" data-tab="molecules" aria-selected="false"
-        data-tip="Step 3: Keep your core world and swap in new phosphine ligands from the 1,558-molecule kraken library or analogue starting substrates.">
-        <span class="tab-num">3</span>New molecules <span class="tab-pill" id="tab-mol-pill">default</span>
-      </button>
+    <div class="stepper-wrap">
+      <div class="stepper-kicker">World builder</div>
+      <div class="world-tabs" role="tablist" aria-label="World explorer steps">
+        <button type="button" class="world-tab" role="tab" data-tab="core" aria-selected="true"
+          data-tip="Step 1: Pick a random seed to draw a core world and compare it side-by-side against the unmodified real Shields lab experiments.">
+          <span class="tab-num">1</span>Core world
+        </button>
+        <span class="step-line" aria-hidden="true"></span>
+        <button type="button" class="world-tab" role="tab" data-tab="dials" aria-selected="false"
+          data-tip="Step 2: Keep your core world and turn up the difficulty dials (sparsity, roughness, noise, flipped trends, hidden pathway) or tweak kinetics.">
+          <span class="tab-num">2</span>Difficulty dials <span class="tab-pill" id="tab-dials-pill">all off</span>
+        </button>
+        <span class="step-line" aria-hidden="true"></span>
+        <button type="button" class="world-tab" role="tab" data-tab="molecules" aria-selected="false"
+          data-tip="Step 3: Keep your core world and swap in new safe-zone phosphine ligands or analogue starting substrates, with live 2D chemical structures.">
+          <span class="tab-num">3</span>New molecules <span class="tab-pill" id="tab-mol-pill">default</span>
+        </button>
+      </div>
     </div>
     <div class="world-status-pill" id="world-status">Core world: <b>#<span id="hdr-seed">{{ initial }}</span></b></div>
   </div>
 </div>
 
 <section class="explorer" id="explorer"
-  data-api="{{ url_for('world_landscape', seed=0) }}" data-ref-api="{{ url_for('shields_reference') }}"
+  data-api="{{ url_for('world_landscape', seed=0) }}"
+  data-ref-api="{{ url_for('shields_reference') }}"
+  data-lig-struct-api="{{ url_for('ligand_structures') }}"
+  data-sub-struct-url="{{ url_for('static', filename='substrate_structures.json') }}"
   data-initial="{{ initial }}" data-max-seed="{{ max_seed }}" data-live-dials="{{ live_dials | join(',') }}">
 
   <aside class="panel" aria-label="Explorer controls">
@@ -58,7 +66,7 @@
         </div>
 
         <button type="button" class="button green step-next" id="go-dials"
-          data-tip="Keep this core world and move to Tab 2 to add difficulty dials.">Keep core world → Difficulty dials</button>
+          data-tip="Keep this core world and move to Step 2 to add difficulty dials.">Keep core world → Difficulty dials</button>
       </div>
 
       <!-- ==================== TAB 2: DIFFICULTY DIALS ==================== -->
@@ -82,16 +90,41 @@
         </div>
 
         {% set dial_text = {
-          "sparsity": ("Sparsity", "Shrinks the working zone: at 1, roughly 90% of recipes drop below 10% yield."),
-          "roughness": ("Roughness", "Adds ripples and false trap peaks while keeping the winning zone a similar size."),
-          "noise": ("Noise", "Noisier, drifting measurements, more failed runs, and a detector ceiling above 0.5. Switch to 'With lab noise' above to see it."),
-          "alignment": ("Alignment", "Flips or swaps textbook chemical trends; above 0.5 chemical names are hidden behind anonymous labels."),
-          "hidden": ("Hidden pathway", "Adds a second competing reaction pathway the experiment card never mentions."),
+          "sparsity": (
+            "Sparsity",
+            "Shrinks the working zone (~90% below 10% yield at 1).",
+            "Sparsity makes most reaction conditions fail so only a narrow pocket of recipes works. At 1.0, roughly 90% of recipes fall below 10% yield — forcing an AI to explore systematically instead of stumbling on good conditions by chance."
+          ),
+          "roughness": (
+            "Roughness",
+            "Adds ripples and false local trap peaks.",
+            "Roughness adds realistic hills and dips across the landscape while keeping the true winning zone a similar size. Simple hill-climbers get trapped on medium peaks while the true optimum sits across a valley."
+          ),
+          "noise": (
+            "Noise",
+            "Adds lab scatter, drift, failures & ceiling (> 0.5).",
+            "Noise leaves the true chemistry unchanged but makes measurements messier: higher random error, slow drift across rounds, more failed runs, and a detector ceiling above 0.5. Switch to 'With lab noise' above to see its effect."
+          ),
+          "alignment": (
+            "Alignment",
+            "Flips trends; hides chemical names above 0.5.",
+            "Alignment reverses or swaps textbook chemical trends so relying on prior intuition misleads an AI. Above 0.5, real chemical names are also replaced with anonymous labels (ligand-01, base-01, etc.)."
+          ),
+          "hidden": (
+            "Hidden pathway",
+            "Unannounced second reaction pathway.",
+            "Adds a secret second competing reaction pathway with its own ligand/solvent preferences that the experiment card never mentions — testing whether an agent can spot an unexpected mechanism from data alone."
+          ),
         } %}
         <div style="margin-top:10px">
         {% for key in live_dials if key != "substrate" %}
           <div class="ctl" id="dial-{{ key }}">
-            <div class="ctl-head"><span>{{ dial_text[key][0] }}</span><span class="ctl-val" id="v-{{ key }}">0.00</span></div>
+            <div class="ctl-head">
+              <span class="ctl-label">{{ dial_text[key][0] }}
+                <span class="tip-i" tabindex="0" data-tip="{{ dial_text[key][2] }}">?</span>
+              </span>
+              <span class="ctl-val" id="v-{{ key }}">0.00</span>
+            </div>
             <input type="range" class="dial" id="{{ key }}" data-dial="{{ key }}" min="0" max="1" step="0.05" value="0" aria-describedby="d-{{ key }}">
             <p id="d-{{ key }}">{{ dial_text[key][1] }}</p>
           </div>
@@ -123,7 +156,7 @@
         </details>
 
         <button type="button" class="button ghost step-next" id="go-molecules"
-          data-tip="Move to Tab 3 to swap in new phosphine ligands or analogue starting substrates.">Next: New ligands &amp; substrates →</button>
+          data-tip="Move to Step 3 to swap in new safe-zone phosphine ligands or analogue starting substrates.">Next: New ligands &amp; substrates →</button>
       </div>
 
       <!-- ==================== TAB 3: NEW MOLECULES ==================== -->
@@ -136,19 +169,33 @@
 
         <div class="sub-card" id="lig-box">
           <h3>
-            <span>Swap phosphine ligands</span>
+            <span class="ctl-label">Swap phosphine ligands
+              <span class="tip-i" tabindex="0" data-tip="Shows the 92 phosphine ligands that pass our strict two-gate domain test (12 original Shields ligands + 80 safe new neighbours from kraken). Click any dot to see its 2D chemical structure and swap it in.">?</span>
+            </span>
             <span class="drawer-meta" id="lig-count"></span>
           </h3>
-          <p class="small" id="lig-note">Loading the phosphine library…</p>
+          <p class="small" id="lig-note">Loading the in-domain phosphines…</p>
           <div id="lig-ui" hidden>
-            <canvas id="lig-map" width="552" height="380" aria-label="Phosphine ligands mapped by similarity across their physical properties"></canvas>
-            <p class="small lig-legend"><span><span class="sw world"></span>in this world</span>
-            <span><span class="sw shields"></span>original 12</span> <span><span class="sw in"></span>safe zone</span>
-            <span><span class="sw out"></span>extrapolation</span></p>
-            <p class="small lig-pick" id="lig-pick">Click any dot on the map to inspect a phosphine.</p>
+            <canvas id="lig-map" width="552" height="360" aria-label="In-domain phosphine ligands mapped by physical similarity"></canvas>
+            <p class="small lig-legend">
+              <span><span class="sw world"></span>in this world</span>
+              <span><span class="sw shields"></span>original 12</span>
+              <span><span class="sw in"></span>80 safe new</span>
+              <span id="lig-leg-out" hidden><span class="sw out"></span>out-of-domain</span>
+            </p>
+            <label class="check" style="margin:2px 0 6px;font-size:0.78rem;color:var(--muted)"
+              data-tip="Off by default so only the 92 valid ligands (12 original + 80 two-gate safe) are shown. Tick to also view the remaining 1,466 extrapolation ligands.">
+              <input type="checkbox" id="lig-show-out"> Also show out-of-domain ligands (extrapolation)
+            </label>
+
+            <div class="mol-box" id="lig-struct-box">
+              <div class="mol-svg" id="lig-svg"><span class="small">Click any dot on the map to view its 2D structure</span></div>
+              <div class="mol-meta" id="lig-pick">Click a ligand above (or in the list below) to inspect it.</div>
+            </div>
+
             <div class="lig-actions">
-              <button type="button" class="button ghost" id="lig-add" disabled data-tip="Add the clicked phosphine into this world's ligand list (up to 16).">Add selected</button>
-              <button type="button" class="button ghost" id="lig-random" data-tip="Pick 12 brand-new phosphines from inside the safe zone (none of the original 12).">12 random safe</button>
+              <button type="button" class="button ghost" id="lig-add" disabled data-tip="Add the inspected phosphine into this world's ligand list (up to 16).">Add selected</button>
+              <button type="button" class="button ghost" id="lig-random" data-tip="Pick 12 brand-new phosphines from the 80 that passed the two-gate test (none of the original 12).">12 random safe</button>
               <button type="button" class="button ghost" id="lig-restore" data-tip="Restore the original 12 Shields phosphine ligands.">Reset to 12</button>
             </div>
             <ul class="lig-list" id="lig-list"></ul>
@@ -158,14 +205,31 @@
         {% if "substrate" in live_dials %}
         <div class="sub-card">
           <h3>
-            <span>Swap analogue substrates
-              <span class="tip-i" tabindex="0" data-tip="Replaces the published aryl bromide and imidazole starting materials with real look-alike analogues (60 per role, graded by Hammett electronics and 3D steric bulk around Pd) with fresh hidden kinetic effects.">?</span>
+            <span class="ctl-label">Swap starting substrates
+              <span class="tip-i" tabindex="0" data-tip="Replaces the published aryl bromide and imidazole starting materials with real look-alike analogues (60 per role, graded by Hammett electronics and 3D steric crowding around palladium). Their kinetic effects are fresh hidden draws so an AI cannot recite the published paper.">?</span>
             </span>
           </h3>
           <div class="ctl" id="dial-substrate" style="margin:6px 0 0">
-            <div class="ctl-head"><span>Analogue distance</span><span class="ctl-val" id="v-substrate">0.00</span></div>
+            <div class="ctl-head">
+              <span class="ctl-label">Analogue distance
+                <span class="tip-i" tabindex="0" data-tip="0.00 keeps the original Shields reactants. Moving from 0.05 to 1.00 swaps in progressively less similar real analogues (Tanimoto similarity 0.60 down to 0.35), then press Apply changes.">?</span>
+              </span>
+              <span class="ctl-val" id="v-substrate">0.00</span>
+            </div>
             <input type="range" class="dial" id="substrate" data-dial="substrate" min="0" max="1" step="0.05" value="0" aria-describedby="d-substrate">
-            <p id="d-substrate">0 = original Shields reactants; higher values swap in more distinct real analogues (60 per role) with fresh hidden kinetics so memory cannot cheat.</p>
+            <p id="d-substrate">0 = original Shields reactants; higher values swap in new real analogues (60 per role).</p>
+          </div>
+          <div class="sub-pair" id="sub-structs">
+            <div class="mol-box">
+              <div class="sub-role">Aryl bromide</div>
+              <div class="mol-svg" id="sub-svg-aryl"><span class="small">Loading…</span></div>
+              <div class="mol-meta" id="sub-meta-aryl"></div>
+            </div>
+            <div class="mol-box">
+              <div class="sub-role">Heteroarene</div>
+              <div class="mol-svg" id="sub-svg-het"><span class="small">Loading…</span></div>
+              <div class="mol-meta" id="sub-meta-het"></div>
+            </div>
           </div>
         </div>
         {% endif %}
@@ -217,8 +281,8 @@
       <div class="ref-empty" id="ref-empty" hidden>
         <div class="ref-empty-card">
           <h3>Real Shields grid not installed on this server yet</h3>
-          <p>To respect project data rules (D-002), the 1,728 raw experimental yields are kept out of Git and uploaded once to Railway's <code>/app/data</code> volume.</p>
-          <code>python -m gymlab.web.upload_shields https://gymlab.up.railway.app</code>
+          <p>To respect project data rules (D-002), the 1,728 raw experimental yields stay out of Git and are uploaded once to Railway's <code>/app/data</code> volume:</p>
+          <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code>
         </div>
       </div>
     </div>
