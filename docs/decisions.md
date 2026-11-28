@@ -925,3 +925,27 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   Every n of 25, 50, 100, 200 and 400 up to half the world's grid is used, the validation plan's cap (D-056). With k = 1, 2, 4, 8, both noise levels and ten seeds, that is 480 fits at the chosen p0. A dropped factor takes its references with it: matching pairs, residual levels and pairs, the base's off-cycle reservoir, literature signs. The three-component worlds are the p0 stage's and the grid's L = 12 row. The stage is `components` (`audit/data_requirements.py`).
 
 *PI decisions; Claude Code (first round, diagnosis, implementation).*
+
+## D-081 (28 Nov 2026). Arm B: ARD against the horseshoe, on the same worlds (PI); pre-registered
+
+- **PI decision.** Test automatic relevance determination (ARD) inside Arm B, on the same worlds and calibration points as the horseshoe ("for the big test"). Version 3 is not pre-registered until the comparison has reported.
+- **Why** (Claude Code's assessment, given to the PI):
+  - ARD copes with many descriptors and with curved effects, and fits in seconds.
+  - At small n, marginal-likelihood lengthscales tend to declare descriptors relevant by chance, and a lengthscale measures curvature as much as importance. A strong linear effect can get a long lengthscale; this is reported in the GP variable-selection literature, cited from memory: Piironen and Vehtari 2016; Paananen et al., AISTATS 2019.
+  - ARD gives no sign, so it could choose which descriptors enter the kinetic slopes but not replace them.
+  - Across the 12 Shields ligands the 20 descriptors have rank 11. Five principal directions carry 90% of their variance, nine pairs correlate above 0.8, and the median descriptor's strongest partner reaches |r| = 0.80. So at 12 ligands no method can separate correlated descriptors; only more distinct ligands can, which is why Arm B varies L.
+- **Design** (`audit/ard_comparison.py`).
+  - **Worlds.** Every Arm B world once (80 p0-stage, 960 grid, 480 component; a world does not depend on p0), rebuilt with the same seed, so ARD sees the same rows and readings.
+  - **Model.** BoTorch's standard SingleTaskGP: one lengthscale per input with dimension-scaled priors, inputs scaled to [0, 1] over the world's pool, outcome standardised. It is GP-EI's model (D-073), fitted to the calibration readings over every descriptor plus ln concentration and temperature.
+  - **Selection, mirroring D-078.** A ligand descriptor's effect is the average change in predicted yield when it moves by 5% of its range, over 100 of the fitted ligands' designs; its posterior mean and sd are exact, as a linear functional of the GP. The descriptor is selected when the 80% interval excludes zero, at most four by |mean|. Its sign is the mean's sign.
+  - **Measures.** Precision, recall, sign recall; AUC of the active against the inactive descriptors, by |effect| / sd and by inverse lengthscale; M1 and new-ligand ρ from the posterior mean.
+  - **Horseshoe AUC.** The horseshoe's records for the grid and component stages will also carry each ligand slope's posterior median and 80% interval, for its AUC (by |median| / interval width). The p0 stage's records predate this and are compared on the thresholded measures only.
+  - **Smoke run** (one world, not saved): 14 s. The planted descriptor (slope −0.62) was not selected (effect −0.04 ± 0.18), but the lengthscales ranked it high (AUC 0.89). M1 0.60 and new-ligand ρ 0.60, against the horseshoe's 0.76 and 0.67 on the same world.
+- **Proposed reading, for the PI to confirm before any result is read.** Over the three-component worlds at 12 ligands (the p0 stage at n = 50 and the grid's n = 25, 100 and 400), ARD replaces the horseshoe's selection in version 3 only if all three hold:
+  - its mean sign recall is higher by at least 0.1;
+  - its mean precision is at least 0.8;
+  - its mean new-ligand ρ is lower by no more than 0.05.
+  
+  Otherwise the horseshoe stays. The other cells inform the recommendation table either way.
+
+*PI decision; Claude Code (assessment, design, proposed reading).*
