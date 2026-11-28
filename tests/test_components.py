@@ -46,6 +46,9 @@ def test_bases_are_alkali_alkanoates_with_the_shields_basicity() -> None:
                       "CsO2CiPr"}  # fmt: skip
     assert not any(cat.inside[n] for n in cat.z.index if n.startswith(("Li", "Na")))
     assert cat.info["pka_water"].between(4.76, 5.03).all()  # the Shields bases' range
+    # D-094: the pool is one substitution from a Shields base, the cation or the anion
+    assert set(cat.pool) == {"RbOAc", "RbOPiv", "KO2CEt", "CsO2CEt", "KO2CiPr", "CsO2CiPr"}
+    assert 4 <= len(cat.pool) <= 10 and all(cat.inside[n] for n in cat.pool)
 
 
 def test_a_base_swap_keeps_kept_levels_and_draws_new_ones() -> None:
@@ -77,6 +80,9 @@ def test_a_base_swap_keeps_kept_levels_and_draws_new_ones() -> None:
         comp.component_world(CFG, ENC, params, "base", ["KOAc", "CsF"], seed=5)
     with pytest.raises(ValueError, match="twice"):
         comp.component_world(CFG, ENC, params, "base", ["KOAc", "KOAc"], seed=5)
+    for away in ("RbO2CEt", "LiOAc"):  # inside but two substitutions away; outside the hull
+        with pytest.raises(ValueError, match="outside the base pool"):
+            comp.component_world(CFG, ENC, params, "base", ["KOAc", away], seed=5)
 
 
 @SOLVENTS
@@ -88,8 +94,15 @@ def test_the_solvent_catalogue_and_a_solvent_swap() -> None:
     assert len(new_ok) == 78 and sum(bool(cat.inside[n]) for n in new_ok) == 36
     assert not cat.eligible["2,4-pentanedione"]
     assert all(comp.solvent_problems(cat.info.loc[n, "smiles"]) == [] for n in new_ok)
+    # D-094: the two closest new solvents of each Shields solvent that has any inside the hull
+    assert cat.pool == ("benzyl acetate", "cyclohexyl acetate", "1,3,5-trimethylbenzene",
+                        "1,2,3,4-tetramethylbenzene", "2-methylbenzonitrile",
+                        "cyclohexanone")  # fmt: skip
+    assert all(cat.inside[n] and cat.eligible[n] and cat.distance[n] < 0.5 for n in cat.pool)
     params = sample_prior_params(CFG, ENC, 6)
-    names = ["BuOAc", "DMAc", "methoxybenzene", "N,N-dimethylformamide"]
+    with pytest.raises(ValueError, match="outside the solvent pool"):
+        comp.component_world(CFG, ENC, params, "solvent", ["BuOAc", "methoxybenzene"], seed=6)
+    names = ["BuOAc", "DMAc", "benzyl acetate", "1,3,5-trimethylbenzene"]
     cfg, _, p = comp.component_world(CFG, ENC, params, "solvent", names, seed=6)
     assert cfg.factors["solvent"].levels == names and p.level_effects["solvent"].shape[0] == 4
     with pytest.raises(ValueError, match="change the mechanism"):

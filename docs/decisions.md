@@ -1234,3 +1234,25 @@ Given through the decision page (Gemini 4 Neon's explanations of D-078 to D-088,
 - **Tests:** `tests/test_components.py` (4).
 
 *PI request; Claude Code (assessment, design, implementation).*
+
+## D-094 (28 Nov 2026). PI decision: few new solvents and bases, close to the domain and still varied
+
+- **PI decision.** PI: "did you add safeguard like for the ligand and substrate to be sure that we stay close to in domain but still provide variations, for both the solvent and the bases we do not need too many new ones (anything between 4 and 10 new would be ok, pick the number that protect the best the stay close to in domain, quality over quantity, solvent and base don't need to boh have the same number of new candidates)".
+  - Until now `component_world` accepted any eligible level, including ones outside the Shields hull, so the safeguard was weaker than the ligands' (D-086).
+- **The safeguard.** A world may use only the Shields levels and a fixed pool of new ones (`ComponentCatalogue.pool`). `check_names` rejects anything else, naming the pool.
+- **Solvents: 6.**
+  - **Rule:** inside the hull of the four Shields solvents. Each candidate is assigned to its nearest Shields solvent, and each Shields solvent keeps its two closest, within the Shields solvents' typical (median leave-one-out) spacing, 1.58 (D-086's second gate).
+  - **Why the typical spacing does not bind:** the four Shields solvents lie far apart, so all 36 inside pass it. The per-solvent pick is what keeps the pool close and varied.
+  - **The pool:**
+    - benzyl acetate (distance 0.02) and cyclohexyl acetate (0.03), near butyl acetate;
+    - 1,3,5-trimethylbenzene (0.01) and 1,2,3,4-tetramethylbenzene (0.05), near p-xylene;
+    - 2-methylbenzonitrile (0.31) and cyclohexanone (0.37), near butyronitrile.
+  - **None near DMAc.** No eligible solvent inside the hull is nearest to it; its obvious analogues, DMF and NMP, lie just outside, and are not admitted.
+- **Bases: 6.**
+  - **Rule:** inside the hull and one substitution from a Shields base, the cation or the anion changed, not both.
+  - **Why not a distance:** the Shields bases are a 2 × 2 grid whose spacings differ threefold (0.61 between K and Cs, 1.95 between acetate and pivalate), so one distance cannot judge both directions. The median-spacing gate would have kept only the two Rb salts, fewer than the four asked for.
+  - **The pool:** RbOAc and RbOPiv (distance 0.29), and K and Cs with propanoate or isobutyrate (0.65–0.66). The two-substitution RbO2CEt and RbO2CiPr are left out.
+- **Kept as before.** The eligibility rules (D-093) and the full catalogues stay, for the record.
+- **Tests:** `tests/test_components.py` pins both pools, checks that both stay inside the hull, and checks that a level inside the hull but not in the pool is rejected (RbO2CEt, methoxybenzene), as is one outside it (LiOAc).
+
+*PI decision; Claude Code (rules, numbers).*

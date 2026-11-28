@@ -44,6 +44,15 @@ the substrates' (D-089).
 *Inside* means within the convex hull of the four Shields levels in the model's standardised
 descriptors (two descriptors and four levels, as v0's ligand hull, D-070); outside, the model
 extrapolates.
+
+**The pool** (PI, D-094: few new levels, close to the domain, still varied). A world may use
+only the Shields levels and a fixed pool of new ones:
+- solvents: inside the hull; each candidate is assigned to its nearest Shields solvent, and
+  each Shields solvent keeps its POOL_PER_LEVEL closest, within the Shields solvents' typical
+  (median leave-one-out) spacing;
+- bases: inside the hull and one substitution from a Shields base, the cation or the anion
+  changed but not both (the Shields bases are a 2 x 2 grid whose two spacings differ threefold,
+  so one distance cannot judge both directions).
 """
 
 from __future__ import annotations
@@ -88,6 +97,7 @@ SOLVENT_FORBIDDEN = {
 }
 NITROGEN_ALLOWED = ("[NX1]#[CX2]", "[NX3][CX3]=[OX1]")  # nitrile; amide, urea, lactam
 MIN_LEVELS, MAX_LEVELS = 2, 12
+POOL_PER_LEVEL = 2  # new solvents kept per Shields solvent (D-094)
 _CACHE: dict[tuple[str, str, str], ComponentCatalogue] = {}
 
 
@@ -101,6 +111,8 @@ class ComponentCatalogue:
     eligible: pd.Series  # name -> keeps the mechanism (the module's rules)
     reasons: pd.Series  # name -> why it is not eligible ("" if it is)
     inside: pd.Series  # name -> within the Shields levels' hull
+    distance: pd.Series  # name -> distance to the nearest Shields level, standardised
+    pool: tuple[str, ...] = ()  # the new levels a world may use (D-094)
 
     def name_of(self, entry: str) -> str:
         """The level name: the configuration's own for an original level, else the entry."""
@@ -229,7 +241,16 @@ def _solvent_catalogue(config: ChemistryConfig) -> ComponentCatalogue:
     reason = pd.Series(reasons)
     z = _z(lap, factor, descriptors, config.catalogue)
     inside = pd.Series(inside_hull(z.to_numpy(), z.loc[ref.index].to_numpy()), index=z.index)
-    return ComponentCatalogue(factor, descriptors, z, lap, original, reason == "", reason, inside)
+    distance, nearest = _nearest(z, list(ref.index))
+    candidates = [n for n in z.index if reason[n] == "" and inside[n] and n not in ref.index]
+    limit = _typical_spacing(z.loc[ref.index].to_numpy())
+    pool: list[str] = []
+    for level in ref.index:  # each Shields solvent keeps its closest few
+        mine = sorted((n for n in candidates if nearest[n] == level and distance[n] <= limit),
+                      key=lambda n: (distance[n], n))  # fmt: skip
+        pool += mine[:POOL_PER_LEVEL]
+    return ComponentCatalogue(factor, descriptors, z, lap, original, reason == "", reason, inside,
+                              distance, tuple(pool))  # fmt: skip
 
 
 def base_catalogue(config: ChemistryConfig) -> ComponentCatalogue:
@@ -264,8 +285,28 @@ def _base_catalogue(config: ChemistryConfig) -> ComponentCatalogue:
     original = {n: n for n in levels}
     inside = pd.Series(inside_hull(z.to_numpy(), z.loc[levels].to_numpy()), index=z.index)
     eligible = pd.Series(True, index=z.index)
+    distance, _ = _nearest(z, levels)
+    shields = info.loc[levels]
+    pool = tuple(n for n in z.index if n not in levels and inside[n]
+                 and (info.loc[n, "anion"] in set(shields["anion"])
+                      or info.loc[n, "cation"] in set(shields["cation"])))  # fmt: skip
     return ComponentCatalogue(factor, descriptors, z, info, original, eligible,
-                              pd.Series("", index=z.index), inside)  # fmt: skip
+                              pd.Series("", index=z.index), inside, distance, pool)  # fmt: skip
+
+
+def _nearest(z: pd.DataFrame, ref: list[str]) -> tuple[pd.Series, pd.Series]:
+    """Each entry's distance to its nearest reference level, and which level that is."""
+    r = z.loc[ref].to_numpy(dtype=float)
+    d = np.sqrt(((z.to_numpy(dtype=float)[:, None, :] - r[None]) ** 2).sum(-1))
+    return (pd.Series(d.min(1), index=z.index),
+            pd.Series([ref[i] for i in d.argmin(1)], index=z.index))  # fmt: skip
+
+
+def _typical_spacing(ref: np.ndarray) -> float:
+    """The reference levels' median leave-one-out nearest-neighbour distance (as D-086)."""
+    d = np.sqrt(((ref[:, None, :] - ref[None]) ** 2).sum(-1))
+    np.fill_diagonal(d, np.inf)
+    return float(np.median(d.min(1)))
 
 
 def catalogue_for(config: ChemistryConfig, factor: str) -> ComponentCatalogue:
@@ -290,18 +331,23 @@ def check_names(cat: ComponentCatalogue, names: list[str]) -> list[str]:
     if barred:
         raise ValueError(f"would change the mechanism: {barred[:5]} "
                          f"({cat.reasons[cat.entry_of(barred[0])]})")  # fmt: skip
+    away = [n for n in names if n not in cat.original and n not in cat.pool]
+    if away:
+        raise ValueError(f"outside the {cat.factor} pool near the Shields levels (D-094): "
+                         f"{away[:5]}; the pool is {list(cat.pool)}")  # fmt: skip
     return names
 
 
 def component_world(config: ChemistryConfig, encoder: DesignEncoder, params: WorldParams,
-                    factor: str, names: list[str], seed: int
+                    factor: str, names: list[str], seed: int,
+                    cat: ComponentCatalogue | None = None
                     ) -> tuple[ChemistryConfig, DesignEncoder, WorldParams]:  # fmt: skip
     """``params``'s world with its ``factor`` levels replaced by ``names``: the configuration's
     own names for kept levels, catalogue names for new ones (D-093)."""
     from gymlab.worlds.design import component_levels
     from gymlab.worlds.ligands import swap_residuals
 
-    cat = catalogue_for(config, factor)
+    cat = catalogue_for(config, factor) if cat is None else cat
     names = check_names(cat, names)
     old = component_levels(config)[factor]
     factors = dict(config.factors)
@@ -367,7 +413,9 @@ def main(argv: list[str] | None = None) -> int:
         ok = [n for n in new if cat.eligible[n]]
         print(
             f"{factor}: {len(cat.z)} in the catalogue, {len(ok)} eligible new levels, "
-            f"{sum(bool(cat.inside[n]) for n in ok)} of them inside the Shields hull"
+            f"{sum(bool(cat.inside[n]) for n in ok)} of them inside the Shields hull; "
+            f"pool ({len(cat.pool)}): "
+            + ", ".join(f"{n} ({cat.distance[n]:.2f})" for n in cat.pool)
         )
     return 0
 
