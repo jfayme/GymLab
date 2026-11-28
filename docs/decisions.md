@@ -1087,3 +1087,41 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **An incident, recorded.** Running the formatter after a failed edit command left its file list empty, so `ruff format` rewrote 25 files in the untracked `.agents/` folder: 13 Python scripts and the Python code blocks of 12 Markdown files. The change is formatting only. Git cannot restore it; reinstalling that folder's source does. No tracked file was changed by it. Formatter commands now run only after a successful edit, on a named, non-empty list.
 
 *PI decision; Claude Code (diagnosis, implementation, incident).*
+
+## D-088 (28 Nov 2026). The substrate dial revised: Hammett electronics, MLIP sterics at a virtual Pd, signs from chemistry, 60 analogues per role
+
+- **Origin.** A review by Gemini, which the PI passed on: "fix the problems, we could use our MLIP and conformer search mechanism ... we do not need to create a crazy number of new substrate just 40-80 for each". Claude Code checked each point against the code and the library before changing anything.
+- **What was wrong (all confirmed):**
+  1. **The steric count skipped substituents that are rings.** The old count left out any atom in a ring (`substrates.py`, line 234), so an ortho cyclopropyl scored 0. In the library, the ortho-cyclopropyl analogue had bulk 1, from its fluorine alone, while 2,6-difluoro had 2.
+  2. **The electronic descriptor carried no signal.** The Gasteiger charge at the C–Br carbon was 0.0535, 0.0533, 0.0533 and 0.0533 for para-OMe, para-CF₃, para-CN and para-Et. Their Hammett σp runs from −0.27 to +0.66.
+  3. **The slopes had random signs** (Normal(0, σ)), so even at alignment 0 chemical intuition was wrong half the time.
+  4. **Groups that change the mechanism were allowed:** SMe (a Pd poison) was in the substituent list; a carbonyl next to the C–Br (chelation, direction) was not forbidden; nor was C–Cl on the heteroarene (a second oxidative-addition site at 120 °C).
+  5. **Morgan Tanimoto ties across positions:** a methyl at any of the four free positions scores 0.417. This is real, but the Tanimoto measures recognisability, which is the dial's purpose (R4), so it is kept. Position now enters the chemistry through the two descriptors below.
+- **Fixes** (`worlds/substrates.py`, `configs/chemistry/substrates/shields_direct_arylation.yaml`):
+  - **Electronic:** the sum of Hammett constants of the reacting ring's substituents, by position: σm at meta, σp at para and at ortho, since the ortho steric part is the other descriptor. The values (13 substituents) are transcribed from Hansch, Leo and Taft, *Chem. Rev.* 1991, 91, 165, Table I. **That paper is not in `external/papers/`, so the values await a page check (PI: please add it).** The MLIP's charges are not used: they did not transfer for phosphorus (R² 0.10, D-028).
+  - **Steric:** percent buried volume (morfeus, 3.5 Å sphere, H excluded) at a virtual Pd placed 2.0 Å from the reacting carbon, along C–Br for the aryl bromide or C5–H for the imidazole, with the leaving atom excluded. It is Boltzmann-averaged over the MLIP conformer ensemble (`descriptors.conformer`, MACE-POLAR-1-L, the kraken-style pipeline of D-028). The 2.0 Å is a typical Pd–C(aryl) bond, not cited from `external/papers/`. Rings, conformations and crowding on both sides now count. The cheap atom count used to choose the library now includes ring substituents.
+  - **Signs from chemistry** (spec `effects` and `coupling`; Claude Code's reasons, uncited, for the PI to review). Slopes are in ln k per library IQR:
+
+    | slope | prior | reason |
+    | --- | --- | --- |
+    | aryl bromide σ | +0.5 ± 0.35 | electron-poor aryl bromides add to Pd(0) faster; attenuated, since C–H activation often limits turnover |
+    | imidazole σ | +0.5 ± 0.35 | a more acidic C5–H favours concerted metalation–deprotonation |
+    | aryl bromide %Vbur | −0.3 ± 0.35 | bulk next to C–Br hinders oxidative addition and later steps |
+    | imidazole %Vbur | −0.3 ± 0.35 | bulk next to C5 hinders its approach to Pd |
+    | coupling, aryl bromide %Vbur × ligand bulk | −0.3 ± 0.3 | bulky ligand and crowded aryl bromide clash |
+
+    The spreads leave about 8%, 20% and 16% of worlds against intuition, so the dial still holds surprises. A spec without priors keeps D-072's sign-free draws.
+  - **Filters:** SMe removed from the substituents; `[SX2]` forbidden on both roles; `Br-c:c-[CX3]=[OX1]` forbidden on the aryl bromide; `[#6]-[Cl,Br,I]` on the heteroarene.
+  - **Size (PI: 40–80):** 60 per role plus the original. They are spread over the dial's similarity range (bins of 0.05 from 0.30 to 0.65, filled as evenly as their candidates allow), with the most varied in σ and atom count chosen within each bin (greedy maximin), deterministically. Only these 122 molecules get the MLIP, and the results are cached in `data/processed/substrates/`, so a build resumes.
+- **The build:**
+  - **Candidates after the filters:** 927 aryl bromides (1,272 before) and 255 imidazoles (328 before).
+  - **MLIP time:** 16 minutes in all for 122 molecules (336 s and 637 s; the slowest 38 s), on the RTX 5090 while Arm B used 14 CPU workers.
+  - **Ranges:**
+    - aryl bromides: σ −0.27 to 1.09 (original 0.06), %Vbur 22.5 to 34.1 (original 24.4);
+    - imidazoles: σ −0.44 to 1.07 (original 0.49), %Vbur 24.1 to 34.1 (original 26.0).
+    
+    σ and %Vbur are nearly independent (Spearman 0.06 and 0.15).
+- **A limit, reported.** Close analogues are scarce: only 12 aryl bromide candidates and 6 imidazole candidates are more similar than 0.45, and none above 0.65 (a single edit to an 8-heavy-atom molecule changes its fingerprint a lot). So at dial settings up to about 0.25 the dial picks among 2–3 analogues per role, as before. Rescaling the dial to the library's similarity quantiles would spread those settings out; that is a dial design choice for the PI.
+- **Worlds with the substrate dial above 0 change.** Dial 0 and every other dial are unchanged; Arm B does not use the substrate dial.
+
+*PI request (via Gemini's review); Claude Code (verification, design, implementation, reasons).*

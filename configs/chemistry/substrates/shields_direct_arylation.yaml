@@ -1,4 +1,5 @@
-# Substrate analogues for the substrate dial (D-072): an invented layer, labelled as such.
+# Substrate analogues for the substrate dial (D-072, revised in D-088): an invented layer,
+# labelled as such.
 #
 # The Shields data have one substrate pair, so nothing about substrates is learnt. The dial swaps
 # in real analogues so that a language-model agent cannot recognise the published reaction
@@ -6,16 +7,67 @@
 #
 # Each role names the card entry it replaces, the original molecule, the reaction SMARTS that
 # must match exactly once (atom map 1 marks the reacting atom, where the descriptors are taken;
-# atoms with any map number are never edited) and patterns that must not occur. Analogues come
-# from up to two edits of the original: a substituent added to an aromatic C-H, or a substituent
-# branch replaced or removed.
+# map 2, where present, is the leaving atom; atoms with any map number are never edited) and
+# patterns that must not occur. Analogues come from up to two edits of the original: a
+# substituent added to an aromatic C-H, or a substituent branch replaced or removed. Of those,
+# `library_size` per role are kept (D-088).
+#
+# Descriptors (D-088), at the reacting atom:
+# - electronic: the sum of Hammett constants of the reacting ring's substituents, by position
+#   (meta: sigma_m; para and ortho: sigma_p, since the ortho steric part is the steric descriptor);
+# - steric: the percent buried volume (3.5 A sphere) at a virtual Pd 2.0 A from the reacting atom
+#   along the bond to the leaving atom (C-Br, or C5-H), the leaving atom excluded, Boltzmann-
+#   averaged over an MLIP conformer ensemble (gymlab.descriptors.conformer, MACE-POLAR-1-L).
 reaction: "Pd-catalysed C-H arylation: aryl bromide + 1-alkylimidazole (C5-H), Shields et al. 2021, reaction 3 (SI p. 57)"
 fingerprint: {kind: morgan, radius: 2, bits: 2048}
-substituents: [F, Cl, C, CC, "C(C)C", "C(C)(C)C", OC, "C(F)(F)F", "OC(F)(F)F", "C#N", "C(=O)OC", "C(C)=O", SC, "C1CC1"]
+# SC (thioether) removed in D-088: thioethers bind Pd and can poison the catalyst
+substituents: [F, Cl, C, CC, "C(C)C", "C(C)(C)C", OC, "C(F)(F)F", "OC(F)(F)F", "C#N", "C(=O)OC", "C(C)=O", "C1CC1"]
 max_extra_heavy_atoms: 6
+library_size: 60  # analogues kept per role (PI: 40 to 80; D-088)
+# Hammett constants [sigma_m, sigma_p] of the substituents, keyed by the fragment with * at the
+# ring atom. Source: Hansch, Leo and Taft, Chem. Rev. 1991, 91, 165-195, Table I; transcribed,
+# to be checked against the paper's page once it is in external/papers (D-088).
+hammett:
+  "*F": [0.34, 0.06]
+  "*Cl": [0.37, 0.23]
+  "*C": [-0.07, -0.17]
+  "*CC": [-0.07, -0.15]
+  "*C(C)C": [-0.04, -0.15]
+  "*C(C)(C)C": [-0.10, -0.20]
+  "*OC": [0.12, -0.27]
+  "*C(F)(F)F": [0.43, 0.54]
+  "*OC(F)(F)F": [0.38, 0.35]
+  "*C#N": [0.56, 0.66]
+  "*C(=O)OC": [0.37, 0.45]
+  "*C(C)=O": [0.38, 0.50]
+  "*C1CC1": [-0.07, -0.21]
+# Priors of the invented slopes on turnover (ln k per library IQR of the descriptor): signs from
+# chemistry, spreads that leave some worlds against intuition (D-088; Claude Code's chemical
+# reasons, not yet cited from external/papers; for the PI to review).
+effects:
+  aryl_bromide.electronic:
+    mean: 0.5
+    sd: 0.35
+    reason: electron-poor aryl bromides add to Pd(0) faster (positive Hammett rho); attenuated, since C-H activation often limits turnover in direct arylation
+  aryl_bromide.steric:
+    mean: -0.3
+    sd: 0.35
+    reason: bulk next to the C-Br carbon hinders oxidative addition and the later steps at Pd
+  heteroarene.electronic:
+    mean: 0.5
+    sd: 0.35
+    reason: an electron-poor azole has a more acidic C5-H, which favours concerted metalation-deprotonation
+  heteroarene.steric:
+    mean: -0.3
+    sd: 0.35
+    reason: bulk next to C5 (the N1 alkyl, a C4 substituent) hinders its approach to Pd
 # the catalyst descriptor the first role's steric change couples to: ligand bulk, as with v0's
 # vbur_min (D-072); kraken's vbur_vbur_min replaces it in catalogue v1 (D-076, D-077)
 couples_to: ligand.vbur_vbur_min
+coupling:
+  mean: -0.3
+  sd: 0.3
+  reason: a bulky ligand and a crowded aryl bromide clash at Pd
 roles:
   aryl_bromide:
     card_key: limiting_reagent
@@ -26,16 +78,17 @@ roles:
       - "[#6]-[Cl]"  # a second, slower oxidative-addition site
       - "[OX2H]"
       - "[NX3;H1,H2]"
-      - "[SX2H]"
+      - "[SX2]"  # thiols and thioethers bind Pd (D-088)
       - "[CX3H1]=O"
+      - "Br-c:c-[CX3]=[OX1]"  # a carbonyl next to C-Br can chelate Pd and direct (D-088)
   heteroarene:
     card_key: coupling_partner
     original: "Cn1cnc(C#N)c1"
     require: "[CX4]-n1:c:n:c:[cH:1]:1"  # N1-alkyl imidazole with a free C5-H, the arylated site
     forbid:
-      - "[#6]-[Br,I]"  # would couple with itself
+      - "[#6]-[Cl,Br,I]"  # a C-halogen could add to Pd itself at 120 C (C-Cl added in D-088)
       - "n-[CX4]F"  # N-fluoroalkyl azoles: exotic, not a close analogue
       - "[OX2H]"
       - "[NX3;H1,H2]"
-      - "[SX2H]"
+      - "[SX2]"  # thiols and thioethers bind Pd (D-088)
       - "[CX3H1]=O"

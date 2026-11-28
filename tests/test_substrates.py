@@ -51,7 +51,9 @@ def test_the_library_holds_the_originals_and_valid_analogues() -> None:
         orig = rows[rows["similarity"] >= 1.0]
         assert len(orig) == 1
         assert Chem.CanonSmiles(orig.iloc[0]["smiles"]) == Chem.CanonSmiles(r["original"])
-        assert len(rows) > 100 and rows["similarity"].between(0, 1).all()
+        # PI: 40 to 80 analogues per role (D-088), plus the original
+        assert 40 <= len(rows) - 1 <= 80 and rows["similarity"].between(0, 1).all()
+        assert rows[["electronic", "steric", "z_electronic", "z_steric"]].notna().all().all()
         req = Chem.MolFromSmarts(r["require"])
         forbid = [Chem.MolFromSmarts(f) for f in r["forbid"]]
         for smi in rows["smiles"].sample(60, random_state=1):  # a sample keeps the test fast
@@ -99,6 +101,108 @@ def test_the_dial_swaps_in_analogues_with_a_recorded_invented_layer() -> None:
         ]
     )
     assert far < close
+
+
+def _site(smi: str, smarts: str, k: int = 0) -> tuple[object, int]:
+    from rdkit import Chem
+
+    m = Chem.MolFromSmiles(smi)
+    return m, m.GetSubstructMatch(Chem.MolFromSmarts(smarts))[k]
+
+
+def test_hammett_constants_follow_the_position_on_the_ring() -> None:
+    """D-088: σm at meta, σp at para and ortho, summed; a resonance donor (OMe) is a donor."""
+    pytest.importorskip("rdkit")
+    from gymlab.worlds.substrates import hammett_sum, hammett_table
+
+    table = hammett_table(spec(CHEM))
+
+    def s(smi: str) -> float:
+        return hammett_sum(*_site(smi, "[c]-[Br]"), table)
+
+    assert s("Brc1ccc(C#N)cc1") == pytest.approx(0.66)  # para: σp
+    assert s("Brc1cccc(C#N)c1") == pytest.approx(0.56)  # meta: σm
+    assert s("Brc1ccccc1C#N") == pytest.approx(0.66)  # ortho: σp
+    assert s("COc1ccc(Br)cc1") == pytest.approx(-0.27)
+    assert s("COc1ccc(Br)cc1") < s("CCc1ccc(Br)cc1") < s("Brc1ccc(C(F)(F)F)cc1")
+    assert s("Brc1ccccc1F") == pytest.approx(0.06)  # the original
+    # the imidazole's C5: the N1 methyl and the C4 nitrile are both next to it (σp)
+    het = hammett_sum(*_site("Cn1cnc(C#N)c1", "[CX4]-n1:c:n:c:[cH:1]:1", 5), table)
+    assert het == pytest.approx(-0.17 + 0.66)
+
+
+def test_ortho_bulk_counts_ring_substituents() -> None:
+    """D-088: a cyclopropyl next to the reacting atom counts (the old count gave it zero)."""
+    pytest.importorskip("rdkit")
+    from gymlab.worlds.substrates import ortho_bulk
+
+    def b(smi: str) -> float:
+        return ortho_bulk(*_site(smi, "[c]-[Br]"))
+
+    assert b("Brc1ccccc1F") == 1.0
+    assert b("Fc1cccc(C2CC2)c1Br") == 4.0  # cyclopropyl (3) and fluorine (1)
+    assert b("Brc1ccc(C2CC2)cc1") == 0.0  # para is not next to the reacting atom
+
+
+def test_the_virtual_metal_sees_ortho_bulk() -> None:
+    """D-088: %Vbur at a virtual Pd 2.0 Å from the reacting carbon along C-Br (Br excluded), or
+    along C5-H on the imidazole (the H excluded); one MMFF conformer stands in for the MLIP."""
+    pytest.importorskip("rdkit")
+    pytest.importorskip("morfeus")
+    import types
+
+    from rdkit import Chem
+    from rdkit.Chem import AllChem
+
+    from gymlab.worlds.substrates import _sites, virtual_metal_sterics
+
+    req = Chem.MolFromSmarts("[c:1]-[Br:2]")
+
+    def vbur(smi: str) -> float:
+        m = Chem.AddHs(Chem.MolFromSmiles(smi))
+        AllChem.EmbedMolecule(m, randomSeed=7)
+        AllChem.MMFFOptimizeMolecule(m)
+        ens = types.SimpleNamespace(
+            numbers=np.array([a.GetAtomicNum() for a in m.GetAtoms()]),
+            coords=m.GetConformer().GetPositions()[None],
+            boltzmann_weights=lambda t: np.array([1.0]),
+        )
+        return float(virtual_metal_sterics(ens, *_sites(smi, req, 0, 1))["steric"])
+
+    assert vbur("Brc1ccccc1C(C)(C)C") > vbur("Brc1ccc(C(C)(C)C)cc1") + 5.0
+    assert vbur("Brc1ccccc1C1CC1") > vbur("Brc1ccccc1")
+    het = "Cn1cnc(C#N)c1"
+    site, leaving = _sites(het, Chem.MolFromSmarts("[CX4]-n1:c:n:c:[cH:1]:1"), 5, None)
+    mol_h = Chem.AddHs(Chem.MolFromSmiles(het))
+    assert mol_h.GetAtomWithIdx(leaving).GetAtomicNum() == 1
+    assert mol_h.GetBondBetweenAtoms(site, leaving) is not None
+
+
+def test_the_library_spreads_over_the_dial_range() -> None:
+    """D-088: n analogues over the dial's similarity range, evenly, chosen deterministically."""
+    import pandas as pd
+
+    from gymlab.worlds.substrates import select_analogues
+
+    rng = np.random.default_rng(0)
+    rows = pd.DataFrame({"smiles": [f"s{i:03d}" for i in range(400)],
+                         "similarity": rng.uniform(0.2, 0.75, 400),
+                         "electronic": rng.normal(size=400),
+                         "bulk": rng.integers(0, 6, 400).astype(float)})  # fmt: skip
+    kept = select_analogues(rows, 60)
+    assert len(kept) == 60 and kept["similarity"].between(0.30, 0.65).all()
+    assert np.histogram(kept["similarity"], bins=np.linspace(0.30, 0.65, 8))[0].min() >= 7
+    assert kept.equals(select_analogues(rows, 60))
+
+
+def test_the_slopes_take_their_signs_from_chemistry() -> None:
+    """D-088: electron-poor substrates speed turnover, bulk next to the reacting atom slows it,
+    in most worlds but not all (the spreads leave some against intuition)."""
+    slopes = [world(s, substrate=1.0).layers[0]["slopes"] for s in range(20)]
+    for key, sign in (("aryl_bromide.electronic", 1), ("heteroarene.electronic", 1),
+                      ("aryl_bromide.steric", -1), ("heteroarene.steric", -1)):  # fmt: skip
+        agree = np.mean([np.sign(s[key]) == sign for s in slopes])
+        assert agree >= 0.6, (key, agree)
 
 
 def test_the_coupling_makes_the_substrate_effect_depend_on_the_ligand() -> None:
