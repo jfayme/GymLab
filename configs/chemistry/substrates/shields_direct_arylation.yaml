@@ -1,6 +1,10 @@
 # Substrate analogues for the substrate dial (D-072, revised in D-088): an invented layer,
 # labelled as such.
 #
+# PI, D-089: for Shields-derived worlds every number below that sets a substrate effect is made
+# up. The Shields data hold one substrate pair, so no substrate effect comes from experimental
+# data: the slopes are draws from these hand-set priors, chosen for chemical plausibility.
+#
 # The Shields data have one substrate pair, so nothing about substrates is learnt. The dial swaps
 # in real analogues so that a language-model agent cannot recognise the published reaction
 # (plan, R4). Their effects are drawn from priors (gymlab/worlds/substrates.py).

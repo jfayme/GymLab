@@ -141,6 +141,9 @@ def test_a_world_never_uses_a_shields_ligand_and_holds_six_out() -> None:
     w = dr.world_and_data(t, c)
     assert len(w["entries"]) == t["L"] + dr.H_NEW
     assert not set(w["entries"]) & set(c["cat"].original.values())
+    # PI, D-089: every Arm B ligand comes from the Shields two-gate domain (the 80 of D-086)
+    assert len(c["pool"]) == 80 and all(c["cat"].inside[e] for e in w["entries"])
+    assert max(dr.GRID["L"]) + dr.H_NEW <= len(c["pool"])
     assert len(w["d_l"]) == t["L"] * 4 * 4 * 3 * 3 and len(w["d_new"]) == dr.H_NEW * 144
     assert 0 < len(w["cal"]) <= t["n"] and max(w["cal"]) < len(w["d_l"])
     other = dict(t, p0=4.0)  # another p0: the same world and rows

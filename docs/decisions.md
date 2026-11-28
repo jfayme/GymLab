@@ -1125,3 +1125,28 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Worlds with the substrate dial above 0 change.** Dial 0 and every other dial are unchanged; Arm B does not use the substrate dial.
 
 *PI request (via Gemini's review); Claude Code (verification, design, implementation, reasons).*
+
+## D-089 (28 Nov 2026). PI decisions on the five open items
+
+Given through the decision page (Gemini 4 Neon's explanations of D-078 to D-088, with Claude Code's notes). The PI's words are quoted where they add to the choice.
+
+1. **The substrate sign priors (D-088): approved as written.** PI: "make it clear that for sheilds derived worlds these numbers are made up (i.e only 2 substrates are used so the numbers don't come from experimental data but hard coded arbitrary numbers)". Done in three places:
+   - the substrate spec's header says so;
+   - every world's substrate layer now carries a `basis` field next to `invented: true`: "invented: the Shields data hold one substrate pair, so no substrate effect comes from experimental data; the slopes are draws from hand-set priors";
+   - the build guide says it too.
+   
+   The agent's card still shows only the substrates, never the effects. **The website** should say the same wherever it shows the substrate dial. Gemini is working on the site, so this is passed to the PI.
+2. **Arm B's ligands: all from the Shields two-gate domain.** The PI ticked "domain rule from 12 ligands up; the 6 nearest at L = 6", and added: "any new ligands picked from kraken wheter 6 or 12 or 48 need to be in the applicability domain defined by the current two gate test". Claude Code reads the note as deciding the matter.
+   - **The rule.** Every kraken ligand an Arm B world uses, its L fitted ligands and its 12 held-out ligands alike, comes from the 80 in-domain kraken ligands of D-086 (`data_requirements.context`).
+   - **Why this needs no special case.** Arm B's worlds are not fitted to the Shields ligands: each is a simulated world on its own L kraken ligands. The fixed pool of 80 holds L + 12 even at L = 48 (60 of 80), so the L = 6 problem of the rule ticked disappears, and Arm B measures exactly the regime the benchmark worlds use.
+   - **What it costs.** Ligands within one domain vary less than random kraken ligands, so descriptors will be harder to recover. That is the realistic case.
+   - **Redone.** The 79 grid fits since the last restart were archived (`archive_random_pool/`), and the grid, component, p0 = 5 and ARD stages restarted on domain worlds.
+   - **Kept.** The p0 stage, and its p0 = 1, came from random kraken ligands; it is not rerun. p0 made no detectable difference there (D-083), and the p0 = 5 check (D-085) now tests p0 on domain worlds. The 20 retired n = 25 fits and ARD's p0-stage and n = 25 twins are kept as they were, on random kraken ligands with 6 held out, and each comparison still pairs the same worlds.
+3. **D-081's reading: confirmed as committed, applied at n = 50, 100 and 400.**
+   - **The cells.** n = 25 was retired (D-085); n = 800 is reported but not part of the reading.
+   - **The numbers it applies to.** The p0 stage's cell (n = 50) is read from that stage's records. The grid cells (n = 100 and 400) are read from the rerun on domain worlds.
+   - **What it implies.** ARD's precision at every 12-ligand cell so far was 0.14–0.59 against the required 0.8, so the horseshoe stays unless the rerun reverses that. The decision is final once the rerun reports.
+4. **The "selected" rule (D-078): confirmed** as written. A slope is selected when its 80% central interval excludes zero; at most four are kept, by absolute posterior median.
+5. **The calibration size (D-084): confirmed, before any grid cell is read.** n_cal is the smallest grid n at L = 12 (three components) at which every k meets mean M1 ≥ 0.6 and mean sign recall ≥ 0.8. If no n does, the PI chooses between n = 800 and a change of model or data set.
+
+*PI decisions; Claude Code (implementation of 1 and 2, record).*

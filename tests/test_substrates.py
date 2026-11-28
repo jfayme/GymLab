@@ -71,6 +71,7 @@ def test_the_dial_swaps_in_analogues_with_a_recorded_invented_layer() -> None:
         assert w.world_id == again.world_id != w0.world_id
         layer = w.layers[0]
         assert layer["operator"] == "substrate_analogues" and layer["invented"] is True
+        assert "no substrate effect comes from experimental data" in layer["basis"]  # D-089
         for role, x in layer["substrates"].items():
             rows = library(CHEM)
             rows = rows[(rows["role"] == role) & (rows["similarity"] < 1.0)]

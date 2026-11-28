@@ -50,6 +50,12 @@ T_CLOSE, T_FAR, BAND, MIN_CHOICES = 0.60, 0.35, 0.05, 3  # Tanimoto targets of t
 DESCRIPTORS = ("electronic", "steric")
 PD_C_DISTANCE = 2.0  # Å, a typical Pd–C(aryl) bond: the virtual metal's place (D-088)
 STERIC_CACHE = ROOT / "data" / "processed" / "substrates"  # MLIP results, one file per chemistry
+# The Shields data hold one substrate pair, so nothing about substrates is fitted: every
+# substrate effect is an arbitrary prior draw, recorded with each world (PI, D-089).
+BASIS = (
+    "invented: the Shields data hold one substrate pair, so no substrate effect comes from "
+    "experimental data; the slopes are draws from hand-set priors (D-088, D-089)"
+)
 SLOW_MLIP_SECONDS = 60  # a molecule taking longer is flagged in the build log (D-088)
 
 
@@ -127,6 +133,7 @@ def apply_substrate(params: Any, pool: Any, dial: float, seed: int,
     layer = {
         "operator": "substrate_analogues",
         "invented": True,
+        "basis": BASIS,
         "dial": float(dial),
         "target_similarity": round(target_similarity(dial), 3),
         "substrates": {
