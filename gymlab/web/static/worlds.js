@@ -762,8 +762,9 @@
         orig.forEach((name) => {
           const i = P.byName.get(name); if (i == null) return;
           const it = P.cat.items[i];
+          const px = v.px(it.z[0]), py = v.py(it.z[1]);
           g.strokeStyle = "#7cbcc6"; g.lineWidth = 2.6;
-          g.beginPath(); g.arc(v.px(it.z[0]), v.py(it.z[1]), dotR + 3.5, 0, 7); g.stroke();
+          g.beginPath(); g.arc(px, py, dotR + 3.5, 0, 7); g.stroke();
         });
         inWorld.forEach((name) => {
           const i = P.byName.get(name); if (i == null) return;
@@ -771,6 +772,20 @@
           g.fillStyle = "#84bda4";
           g.beginPath(); g.arc(v.px(it.z[0]), v.py(it.z[1]), dotR + 1.2, 0, 7); g.fill();
         });
+        // Label the 4 Shields corners directly on the hull so proximity is obvious at a glance
+        g.font = "700 16px system-ui, sans-serif";
+        g.fillStyle = "#a7d5dc";
+        orig.forEach((name) => {
+          const i = P.byName.get(name); if (i == null) return;
+          const it = P.cat.items[i];
+          const px = v.px(it.z[0]), py = v.py(it.z[1]);
+          const onRight = px > c.width * 0.68;
+          g.textAlign = onRight ? "right" : "left";
+          const tx = onRight ? px - 12 : px + 12;
+          const ty = py < 36 ? py + 20 : py - 10;
+          g.fillText(name, tx, ty);
+        });
+        g.textAlign = "left";
         if (P.sel >= 0 && P.visible(P.sel)) {
           const it = P.cat.items[P.sel];
           g.strokeStyle = "#fff"; g.lineWidth = 2.6;
@@ -794,7 +809,9 @@
           el.innerHTML = "";
           const head = document.createElement("div");
           const tagCls = it.in_pool ? "in" : "out";
-          const tagTxt = it.is_original ? "Shields" : (it.in_pool ? "selectable pool" : (it.inside ? "inside hull · ref only" : "extrapolation · ref only"));
+          const tagTxt = it.is_original
+            ? "Shields"
+            : (it.in_pool ? `D-094 pool · dist ${(+it.distance).toFixed(2)}` : cfg.outReason(it));
           head.innerHTML = `<b></b> · <span class="tag ${tagCls}">${tagTxt}</span> · ${cfg.detail(it)}`;
           head.querySelector("b").textContent = it.name;
           const smi = document.createElement("code");
@@ -820,7 +837,8 @@
           btn.type = "button"; btn.className = "lig-name"; btn.textContent = name;
           btn.onclick = () => P.pick(i);
           const tag = document.createElement("span");
-          tag.className = `tag ${it.inside ? "in" : "out"}`; tag.textContent = it.inside ? "safe" : "outside";
+          tag.className = `tag ${it.in_pool ? "in" : "out"}`;
+          tag.textContent = it.is_original ? "Shields" : `d=${(+it.distance).toFixed(2)}`;
           const rm = document.createElement("button");
           rm.type = "button"; rm.className = "lig-rm"; rm.textContent = "×"; rm.title = "Remove from this world";
           rm.disabled = P.work.length <= 2;
@@ -860,7 +878,7 @@
         workBox.replaceChildren(...P.work.map((n) => {
           const i = P.byName.get(n), it = P.cat.items[i], isOrig = origSet.has(n);
           const b = isOrig ? `<span class="tag in">Shields</span>`
-            : (it.inside ? `<span class="tag in" style="color:var(--green)">new safe</span>` : `<span class="tag out">outside</span>`);
+            : (it.in_pool ? `<span class="tag in" style="color:var(--green)">pool</span>` : `<span class="tag out">ref only</span>`);
           return makeCard(n, b, isOrig ? "" : "hi");
         }));
       },
@@ -885,7 +903,7 @@
           const initial = cfg.initial();
           P.work = initial ? initial.filter((n) => P.byName.has(n)) : P.origNames();
           if (P.work.length < 2) P.work = P.origNames();
-          if (P.work.some((n) => !P.cat.items[P.byName.get(n)].inside)) {
+          if (P.work.some((n) => !P.cat.items[P.byName.get(n)].in_pool)) {
             P.showOut = true;
             if ($(`${cfg.prefix}-show-out`)) $(`${cfg.prefix}-show-out`).checked = true;
           }
@@ -947,15 +965,17 @@
     prefix: "solv", sec: "solvents", plural: "eligible solvents", api: root.dataset.solventsApi,
     missing: "Lapkin solvents are not installed here yet",
     initial: () => S.solvents,
+    outReason: (it) => (it.inside ? `inside hull · further (${(+it.distance).toFixed(2)}, ref only)` : `outside Shields hull (${(+it.distance).toFixed(2)}, ref only)`),
     detail: (it) => `ε ${it.raw.dielectric} · HBA ${it.raw.hba} · b.p. ${it.raw.boiling_point} °C · ${esc(it.formula)}`,
-    foot: (it) => `ε ${it.raw.dielectric} · HBA ${it.raw.hba} · b.p. ${it.raw.boiling_point} °C`,
+    foot: (it) => `${it.is_original ? "Shields" : `dist ${(+it.distance).toFixed(2)}`} · ε ${it.raw.dielectric} · HBA ${it.raw.hba}`,
   });
   BaseP = makeComponentPicker({
     prefix: "base", sec: "bases", plural: "alkali alkanoate bases", api: root.dataset.basesApi,
     missing: "Base catalogue could not load",
     initial: () => S.bases,
+    outReason: (it) => (it.inside ? `double swap · excluded (${(+it.distance).toFixed(2)})` : `outside Shields hull · Li/Na (${(+it.distance).toFixed(2)})`),
     detail: (it) => `vol ${it.raw.anion_volume} Å³ · r(${esc(it.cation)}) ${it.raw.cation_radius} Å · pKa ${it.raw.pka_water}`,
-    foot: (it) => `vol ${it.raw.anion_volume} · r ${it.raw.cation_radius} Å · pKa ${it.raw.pka_water}`,
+    foot: (it) => `${it.is_original ? "Shields" : `dist ${(+it.distance).toFixed(2)}`} · vol ${it.raw.anion_volume} · pKa ${it.raw.pka_water}`,
   });
   function solventsFromUI() { return SolvP ? SolvP.fromUI() : null; }
   function basesFromUI() { return BaseP ? BaseP.fromUI() : null; }
@@ -1135,8 +1155,8 @@
     const m9 = real.m9 || {};
     const swapBits = [];
     if (body.ligands) swapBits.push(`${body.ligands.length} custom ligands (${body.ligands.filter((x) => !x.inside).length} outside)`);
-    if (body.solvents) swapBits.push(`${body.solvents.length} custom solvents (${body.solvents.filter((x) => !x.inside).length} outside hull)`);
-    if (body.bases) swapBits.push(`${body.bases.length} custom bases (${body.bases.filter((x) => !x.inside).length} outside hull)`);
+    if (body.solvents) swapBits.push(`${body.solvents.length} custom solvents (D-094 close-neighbour pool)`);
+    if (body.bases) swapBits.push(`${body.bases.length} custom bases (D-094 single-swap pool)`);
     $("core-note").textContent = (swapBits.length ? `This world uses ${swapBits.join(", ")}; the real lab dataset uses the original Shields sets. ` : "") + `On the real dataset, Bayesian optimisation typically needs about ${m9.gp_ei_median ?? "—"} experiments and blind random search ${m9.random_median ?? "—"} to reach the top region. Shape statistics above are measured from one simulated noisy round, matching how the real dataset was measured once.` + (body.synthetic_descriptors ? " Note: this server is currently using synthetic property values rather than the real phosphine library." : "");
   }
 

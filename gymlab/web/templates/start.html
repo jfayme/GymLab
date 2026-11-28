@@ -13,13 +13,13 @@
   <a class="tile purple" href="{{ url_for('worlds') }}">
     <div class="icon" aria-hidden="true">◭</div>
     <h3>Explore worlds</h3>
-    <p>Use the 3-step World Builder: compare core seeds side-by-side with real Shields 3D data, test dials before/after, and inspect 2D structures of new ligands and substrates.</p>
+    <p>Use the 3-step World Builder: compare core seeds side-by-side with real Shields 3D data, test dials before/after, and inspect 2D structures of new ligands, solvents, bases and substrates.</p>
     <span class="go">Open the explorer →</span>
   </a>
   <a class="tile green" href="{{ url_for('play') }}">
     <div class="icon" aria-hidden="true">▶</div>
     <h3>Play a world</h3>
-    <p>Enter the 5-vial Virtual Lab Challenge: pick a mission preset, screen conditions round by round, track your discovery curve, and chase a Gold medal.</p>
+    <p>Prepare 1–12 vial cartoon plates, click reactions on the interactive 2D space map, and race head-to-head against Random Search and Bayesian Optimisation.</p>
     <span class="go">Enter the lab →</span>
   </a>
   <a class="tile orange" href="{{ url_for('api_doc') }}">
@@ -379,7 +379,7 @@ GymLab's six dials each bend the hidden world in a different, realistic way from
     <text x="650" y="120" fill="#d4a373" font-size="11.5">• Unwanted side reaction</text>
     <text x="650" y="137" fill="#d4827a" font-size="11.5">• Catalyst breaking down</text>
     <rect x="650" y="148" width="242" height="30" rx="8" fill="#142026" stroke="rgba(212,163,115,0.4)"/>
-    <text x="771" y="167" text-anchor="middle" fill="#d4a373" font-size="10.5" font-weight="700">80 closest new ligands stay in-domain</text>
+    <text x="771" y="167" text-anchor="middle" fill="#d4a373" font-size="10.2" font-weight="700">80 ligands · 6 solvents · 6 bases in-domain</text>
   </svg>
 </div>
 
@@ -401,7 +401,7 @@ GymLab's six dials each bend the hidden world in a different, realistic way from
 
   <article class="card">
     <h3>Staying inside the safe chemical neighbourhood</h3>
-    <p class="small" style="margin:0;color:#d4e0e4">Because no 20 numbers capture 100% of chemistry, each ligand also shares subtle quirks with close chemical cousins. When swapping in new phosphines from the 1,558-ligand library, GymLab only marks a ligand as <b>in-domain</b> if all 20 of its properties sit inside the known training range <i>and</i> it stays close to a known ligand (80 strictly safe new ligands, still giving tens of trillions of fresh 12-ligand screens). Anything further out is clearly flagged as extrapolation.</p>
+    <p class="small" style="margin:0;color:#d4e0e4">Because a handful of descriptors never capture 100% of chemistry, GymLab keeps every swappable molecule strictly close to the published Shields set: <b>80 two-gate safe phosphine ligands</b>, <b>6 close-neighbour aprotic Lapkin solvents</b> inside the Shields dielectric–HBA hull (none near DMAc, whose analogues DMF and NMP lie just outside), and <b>6 single-ion-swap alkali alkanoate bases</b> inside the Shields hull (matching aqueous pKa 4.76–5.03). Anything further out is refused or clearly flagged as extrapolation.</p>
   </article>
 </div>
 
