@@ -161,9 +161,9 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         # dark theme (its CSS defines one under data-theme="dark")
         html = page.read_text(encoding="utf-8")
         back = ('<a href="/" style="position:fixed;top:10px;right:14px;z-index:1000;'
-                'padding:6px 12px;border-radius:8px;background:#1b2238;color:#e7eaf3;'
+                'padding:6px 12px;border-radius:8px;background:#18252c;color:#e8eef0;'
                 'font:600 14px system-ui,sans-serif;text-decoration:none;'
-                'border:1px solid #2c3553">&larr; GymLab site</a>')  # fmt: skip
+                'border:1px solid #354c57">&larr; GymLab site</a>')  # fmt: skip
         if not html.lstrip().lower().startswith("<!doctype"):
             html = (
                 '<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8">'
@@ -182,7 +182,9 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         charts = {
             "m1": content.strip_chart("M1_spearman", "Spearman rank agreement (M1)", 0.6),
             "m2": content.strip_chart("M2_top5_recall", "Top-5% recall (M2)", 0.4),
-            "m5": content.strip_chart("M5_coverage90", "90% interval coverage (M5)", None, 0.4),
+            "m5": content.strip_chart(
+                "M5_coverage90", "90% interval coverage (M5)", None, 0.4, band=(0.8, 0.95)
+            ),
             "m6": content.strip_chart("M6_deadzone_auc", "Dead-zone AUC (M6)", 0.7, 0.4),
         }
         return render_template(

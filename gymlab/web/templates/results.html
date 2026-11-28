@@ -1,24 +1,84 @@
 {% extends "base.html" %}
 {% block title %}Results{% endblock %}
 {% block content %}
-<p class="eyebrow">Catalysis model{% if nums.version %}, version {{ nums.version }}{% endif %}</p>
+<p class="eyebrow">Catalysis model{% if nums.version %}, version {{ nums.version }}{% endif %} · real-data checks</p>
 <h1>Does the model predict real experiments it never saw?</h1>
-<p class="lead">Each dot is one fit on 50 real experiments, scored on the other 1,678 reactions of the real grid
-({{ nums.n50_accepted }} of {{ nums.n50 }} fits usable). The thick tick is the median; the dashed green line is the pass level.</p>
-<div class="legend"><span class="key grey"></span>Grey box (GymLab) <span class="key gpd"></span>Black box: GP on descriptors <span class="key gpo"></span>Black box: GP on one-hot levels</div>
-<div class="charts">
-  <figure class="card"><figcaption>Rank agreement with real yields (M1)</figcaption>{{ charts.m1 | safe }}</figure>
-  <figure class="card"><figcaption>Share of the real top 5% found (M2)</figcaption>{{ charts.m2 | safe }}</figure>
-  <figure class="card"><figcaption>90% intervals: share of real yields inside (M5; pass 0.80–0.95)</figcaption>{{ charts.m5 | safe }}</figure>
-  <figure class="card"><figcaption>Spotting reactions that fail (M6)</figcaption>{{ charts.m6 | safe }}</figure>
+<p class="lead">To earn trust, we hide 1,678 real laboratory experiments from the Shields et al. (2021) palladium dataset,
+train GymLab's grey-box model on only <b>50</b> reactions, and test how accurately it predicts the remaining 1,678 — head-to-head
+against two standard black-box Gaussian Process (GP) machine-learning baselines.</p>
+
+<div class="callout">
+  <b>How to read the four charts below:</b> each dot is one separate 50-experiment training split ({{ nums.n50_accepted }} of {{ nums.n50 }} fits passed convergence checks; hover any dot to inspect its exact score). The thick vertical bar is the <b>median</b>, printed on the right. The dashed sage line — or shaded sage band on M5 — marks the pre-registered <b>pass target</b>. Further right is better on M1, M2 and M6; landing inside the shaded 0.80–0.95 band is the goal on M5.
 </div>
-<h2>More data, better predictions</h2>
-<p class="small">Median rank agreement by the number of experiments the model was fitted on.</p>
-<figure class="card narrow">{{ curve | safe }}</figure>
-<h2>Simulation-based calibration</h2>
-<p class="small">{{ nums.sbc_n }} simulated data sets, {{ nums.sbc_accepted }} usable fits. If inference is honest, each parameter's
-rank histogram is flat; the orange line marks the expected count. {{ nums.sbc_flagged }} of {{ nums.sbc_params }} parameters depart from flat at p &lt; 0.01.</p>
+
+<div class="legend">
+  <span class="key grey"></span>Grey box (GymLab kinetic model)
+  <span class="key gpd"></span>Black box: GP on descriptors
+  <span class="key gpo"></span>Black box: GP on one-hot levels
+</div>
+
+<div class="charts">
+  <figure class="card">
+    <figcaption>Rank agreement with real yields (M1)
+      <span class="cap-sub">Spearman ρ: if you rank all 1,678 unseen reactions from worst to best, how closely does the model's order match reality? Pass ≥ 0.60.</span>
+    </figcaption>
+    {{ charts.m1 | safe }}
+  </figure>
+  <figure class="card">
+    <figcaption>Share of the real top 5% found (M2)
+      <span class="cap-sub">Of the ~84 truly highest-yielding reactions in the dataset, what fraction sit inside the model's predicted top 5%? Pass ≥ 0.40.</span>
+    </figcaption>
+    {{ charts.m2 | safe }}
+  </figure>
+  <figure class="card">
+    <figcaption>90% intervals: share of real yields inside (M5; pass 0.80–0.95)
+      <span class="cap-sub">Honest error bars: when the model draws a 90% confidence range, real yields should land inside it 80%–95% of the time (shaded sage band). Too low = overconfident; too high = overly vague.</span>
+    </figcaption>
+    {{ charts.m5 | safe }}
+  </figure>
+  <figure class="card">
+    <figcaption>Spotting reactions that fail (M6)
+      <span class="cap-sub">AUROC for separating inactive/dead recipes (&lt; 10% yield) from active ones. 0.50 is a coin flip; 1.00 is perfect separation. Pass ≥ 0.70.</span>
+    </figcaption>
+    {{ charts.m6 | safe }}
+  </figure>
+</div>
+
+<h2>More data, better predictions (learning curve)</h2>
+<p class="explain">Does the model keep improving when you give it more real experiments? This chart tracks median rank agreement (M1) as the training set grows from 25 to 50 to 100 real reactions — comparing GymLab's kinetic grey box against the two black-box Gaussian processes.</p>
+<figure class="card narrow">
+  <figcaption>Median rank agreement (ρ) vs training budget
+    <span class="cap-sub">Higher lines rank unseen reactions more accurately with fewer lab runs.</span>
+  </figcaption>
+  {{ curve | safe }}
+</figure>
+
+<h2>The rest of the scorecard: M3, M4, M7–M10</h2>
+<p class="explain">Beyond the four charts above, GymLab checks error magnitude, head-to-head wins against black boxes, and — crucially — whether real optimisation algorithms behave the same way inside our worlds as on real chemistry.</p>
+<div class="table-scroll">
+  <table>
+    <thead><tr><th>Check</th><th>What it asks in plain English</th><th>Status (v{{ nums.version or 2 }})</th></tr></thead>
+    <tbody>
+      <tr><td class="mono">M3 &amp; M4</td><td>How big is the average yield error (RMSE) across all unseen reactions and inside the top tier?</td><td><span class="badge sage">Pass</span></td></tr>
+      <tr><td class="mono">M7 &amp; M8</td><td>Does the kinetic grey box beat or match standard Gaussian-process ML on the majority of metrics, including when extrapolating to held-out conditions?</td><td><span class="badge sage">Pass (4 of 5)</span></td></tr>
+      <tr><td class="mono">M9</td><td><b>Optimiser realism:</b> if we run real search algorithms inside our dial-0 worlds versus on the real Shields grid, do they take roughly the same number of experiments to find the best conditions?</td><td><span class="badge coral">Fail (~2× too easy)</span></td></tr>
+      <tr><td class="mono">M10</td><td><b>Landscape fingerprint:</b> does a world's shape (dead share, near-best width, trap peaks) look like a real screen? Shown live for every seed in the <a href="{{ url_for('worlds') }}">3D Explorer</a>.</td><td><span class="badge ocean">Diagnostic</span></td></tr>
+    </tbody>
+  </table>
+</div>
+
+<div class="callout sand">
+  <b>Why M9 matters (and why we show the failure openly):</b> Version 2 predicts real yields well (M1–M8 pass), yet optimisers still solve its base worlds about twice as fast as the real Shields reaction because its surface is slightly too smooth and regular. Fixing M9 — with 20 kraken ligand descriptors under a regularised horseshoe prior, bounded noise, and a strict two-gate ligand domain — is the focus of <a href="{{ url_for('report', name='phase1_version3_proposal') }}">Version 3</a>.
+</div>
+
+<h2>Simulation-based calibration (SBC)</h2>
+<p class="explain">{{ nums.sbc_n }} simulated data sets, {{ nums.sbc_accepted }} usable fits. {{ nums.sbc_flagged }} of {{ nums.sbc_params }} parameters depart from flat at p &lt; 0.01.</p>
+<div class="callout sage">
+  <b>What is SBC in simple words?</b> Think of testing a thermometer in ice water before using it on a real reaction. We generate {{ nums.sbc_n }} fake datasets where we <i>know</i> the exact hidden truth, run our Bayesian sampler (NUTS), and check where the true value lands inside the sampler's ranked guesses. If the maths and code have no bugs or bias, every mini-histogram below stays roughly flat along the dashed sand line.
+</div>
 <figure class="card">{{ sbc | safe }}</figure>
-<p>{% if head.report %}<a class="button ghost" href="{{ url_for('report', name=head.report) }}">Full validation report</a>{% endif %}
-{% if head.sbc_report %}<a class="button ghost" href="{{ url_for('report', name=head.sbc_report) }}">SBC report</a>{% endif %}</p>
+
+<p style="margin-top:18px">{% if head.report %}<a class="button ghost" href="{{ url_for('report', name=head.report) }}">Full validation report</a>{% endif %}
+{% if head.sbc_report %}<a class="button ghost" href="{{ url_for('report', name=head.sbc_report) }}">SBC report</a>{% endif %}
+<a class="button ghost" href="{{ url_for('start') }}#science">Plain-English test guide</a></p>
 {% endblock %}

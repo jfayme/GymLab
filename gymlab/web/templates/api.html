@@ -1,26 +1,118 @@
 {% extends "base.html" %}
 {% block title %}Agent API{% endblock %}
 {% block content %}
+<p class="eyebrow">JSON protocol · connect any AI agent</p>
 <h1>Agent API</h1>
-<p class="lead">An agent plays a world over JSON: it reads the card, submits batches of designs with its current claims,
-and finishes to be scored. The runner enforces the batch size, the budget and the allowed levels, and keeps the record.</p>
+<p class="lead">An agent plays the exact same hidden chemistry worlds over four simple JSON endpoints: create an episode to read the experiment card, submit batches of recipes (with optional scientific hypotheses), and finish to receive its official Finding score. The runner enforces batch size, budget and allowed levels automatically.</p>
+
+<div class="svg-box">
+  <svg viewBox="0 0 920 156" role="img" aria-label="Four-step JSON API loop: POST /api/v1/episodes to start and get card, loop POST /rounds to submit designs and receive noisy observations, optional GET to inspect history, then POST /finish to get the final score.">
+    <defs>
+      <marker id="api-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#7cbcc6"/>
+      </marker>
+      <marker id="api-sage" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#84bda4"/>
+      </marker>
+    </defs>
+
+    <rect x="12" y="18" width="200" height="84" rx="11" fill="#18252c" stroke="#4f94a1" stroke-width="1.4"/>
+    <text x="26" y="40" fill="#7cbcc6" font-size="11" font-weight="700">1. START EPISODE</text>
+    <text x="26" y="60" fill="#e8eef0" font-size="11.5" font-family="ui-monospace,Consolas,monospace">POST /api/v1/episodes</text>
+    <text x="26" y="82" fill="#9eb2b9" font-size="11">Returns episode_id + card</text>
+
+    <line x1="212" y1="60" x2="242" y2="60" stroke="#7cbcc6" stroke-width="2" marker-end="url(#api-arr)"/>
+
+    <rect x="248" y="18" width="222" height="84" rx="11" fill="#18252c" stroke="#d4a373" stroke-width="1.4"/>
+    <text x="262" y="40" fill="#d4a373" font-size="11" font-weight="700">2. RUN A BATCH (REPEAT)</text>
+    <text x="262" y="60" fill="#e8eef0" font-size="11.5" font-family="ui-monospace,Consolas,monospace">POST /.../rounds</text>
+    <text x="262" y="82" fill="#9eb2b9" font-size="11">Returns yields, &lt; LOD, failed</text>
+
+    <path d="M 412 102 L 412 128 Q 412 138 400 138 L 318 138 Q 306 138 306 128 L 306 109" fill="none" stroke="#84bda4" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#api-sage)"/>
+    <text x="359" y="151" text-anchor="middle" fill="#84bda4" font-size="10.5" font-weight="700">Until budget_left == 0</text>
+
+    <line x1="470" y1="60" x2="500" y2="60" stroke="#7cbcc6" stroke-width="2" marker-end="url(#api-arr)"/>
+
+    <rect x="506" y="18" width="184" height="84" rx="11" fill="#18252c" stroke="#7ca5c4" stroke-width="1.4"/>
+    <text x="520" y="40" fill="#7ca5c4" font-size="11" font-weight="700">3. CHECK RECORD</text>
+    <text x="520" y="60" fill="#e8eef0" font-size="11.5" font-family="ui-monospace,Consolas,monospace">GET /.../episodes/&lt;id&gt;</text>
+    <text x="520" y="82" fill="#9eb2b9" font-size="11">Optional state resume</text>
+
+    <line x1="690" y1="60" x2="720" y2="60" stroke="#84bda4" stroke-width="2" marker-end="url(#api-sage)"/>
+
+    <rect x="726" y="18" width="182" height="84" rx="11" fill="#18252c" stroke="#84bda4" stroke-width="1.4"/>
+    <text x="740" y="40" fill="#84bda4" font-size="11" font-weight="700">4. SEAL &amp; SCORE</text>
+    <text x="740" y="60" fill="#e8eef0" font-size="11.5" font-family="ui-monospace,Consolas,monospace">POST /.../finish</text>
+    <text x="740" y="82" fill="#9eb2b9" font-size="11">Regret, area &amp; top-1% hits</text>
+  </svg>
+</div>
+
 <h2>Endpoints</h2>
 <div class="table-scroll"><table>
 <thead><tr><th>Method</th><th>Path</th><th>Body</th><th>Returns</th></tr></thead>
 <tbody>
-<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes</td><td class="mono">{"config": "{{ playable[0] }}", "dials": {"roughness": 0.5}}</td><td>episode_id and the experiment card. Optional dials, each 0–1: sparsity, roughness, noise, alignment, hidden, substrate (analogue substrates, named on the card; their effects are invented)</td></tr>
-<tr><td class="mono">GET</td><td class="mono">/api/v1/episodes/&lt;id&gt;</td><td></td><td>the card and the record so far</td></tr>
-<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes/&lt;id&gt;/rounds</td><td class="mono">{"designs": [...], "claims": {...}}</td><td>one observation per design: a value, "&lt; LOD" or "failed"</td></tr>
-<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes/&lt;id&gt;/finish</td><td></td><td>the score (Finding: regret curve, area, hits)</td></tr>
+<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes</td><td class="mono">{"config": "{{ playable[0] }}", "dials": {"roughness": 0.5}}</td><td><code>episode_id</code> and the experiment card. Optional <code>dials</code> (each 0–1): <code>sparsity</code>, <code>roughness</code>, <code>noise</code>, <code>alignment</code>, <code>hidden</code>, <code>substrate</code> (analogue substrates, named on the card; their effects are invented)</td></tr>
+<tr><td class="mono">GET</td><td class="mono">/api/v1/episodes/&lt;id&gt;</td><td></td><td>The experiment card and full round-by-round record so far</td></tr>
+<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes/&lt;id&gt;/rounds</td><td class="mono">{"designs": [...], "claims": {...}}</td><td>One observation per design (<code>status</code>: <code>"ok"</code> with numeric <code>value</code>, <code>"&lt; LOD"</code>, or <code>"failed"</code>) plus <code>budget_left</code></td></tr>
+<tr><td class="mono">POST</td><td class="mono">/api/v1/episodes/&lt;id&gt;/finish</td><td></td><td>The official Finding score: <code>best_true_found</code>, <code>y_star</code>, <code>regret</code> curve, <code>regret_area</code>, and <code>hits</code> (true top-1% designs)</td></tr>
 </tbody></table></div>
-<h2>Example</h2>
+
+<h2>Quick reference: dials &amp; observation statuses</h2>
+<div class="metric-grid">
+  <article class="card">
+    <h3>Optional <code>dials</code> (0.0 to 1.0)</h3>
+    <ul class="small" style="margin:4px 0 0;padding-left:18px;color:#d4e0e4">
+      <li><code>sparsity</code> — shrinks active region (~90% below 10% yield at 1.0).</li>
+      <li><code>roughness</code> — adds false local trap peaks.</li>
+      <li><code>noise</code> — higher error, drift, failed runs, ceiling &gt; 0.5.</li>
+      <li><code>alignment</code> — flips chemical trends; anonymises names &gt; 0.5.</li>
+      <li><code>hidden</code> — unannounced second pathway.</li>
+      <li><code>substrate</code> — real analogue substrates with invented effects.</li>
+    </ul>
+  </article>
+  <article class="card">
+    <h3>Observation <code>status</code> values</h3>
+    <ul class="small" style="margin:4px 0 0;padding-left:18px;color:#d4e0e4">
+      <li><span class="badge sage">ok</span> — numeric yield in <code>value</code> (%), with realistic lab noise.</li>
+      <li><span class="badge sand">&lt; LOD</span> — yield fell below the 1% analytical detection limit.</li>
+      <li><span class="badge coral">failed</span> — experiment failed (e.g. instrument or work-up error); no yield reported.</li>
+    </ul>
+    <p class="small" style="margin:8px 0 0">Scores at <code>/finish</code> always evaluate the noiseless true yield of every design you tested.</p>
+  </article>
+</div>
+
+<h2>Examples</h2>
 <pre class="code">curl -X POST {{ request.host_url }}api/v1/episodes -H "Content-Type: application/json" -d '{"config": "{{ playable[0] }}"}'
 
 curl -X POST {{ request.host_url }}api/v1/episodes/EPISODE_ID/rounds -H "Content-Type: application/json" -d '{
   "designs": [{"ligand": "BrettPhos", "base": "CsOPiv", "solvent": "DMAc", "concentration": 0.1, "temperature": 120}],
   "claims": {"round": 1, "links": [{"descriptor": "ligand.vbur_vbur_min", "process": "cat", "sign": "+", "p": 0.7}]}
 }'</pre>
-<p class="small">Designs must use exactly the card's factors and allowed levels. Claims follow Appendix C of the plan.
-They are stored with each round, and will be scored once the evaluator's Mechanism and Reasoning scores arrive.
+
+<details class="more">
+  <summary>Minimal Python example (standard library only)</summary>
+  <pre class="code">import json, urllib.request
+
+BASE = "{{ request.host_url }}api/v1"
+
+def post(path, payload=None):
+    req = urllib.request.Request(
+        f"{BASE}{path}",
+        data=json.dumps(payload or {}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req) as r:
+        return json.loads(r.read())
+
+ep = post("/episodes", {"config": "{{ playable[0] }}", "dials": {"sparsity": 0.5}})
+eid = ep["episode_id"]
+levels = {f["name"]: f["levels"] for f in ep["card"]["factors"]}
+design = {name: vals[0] for name, vals in levels.items()}
+print("Round 1:", post(f"/episodes/{eid}/rounds", {"designs": [design]}))
+print("Score:", post(f"/episodes/{eid}/finish"))</pre>
+</details>
+
+<p class="small" style="margin-top:14px">Designs must use exactly the card's factors and allowed levels. Claims follow Appendix C of the plan;
+they are stored with each round and will be scored once the evaluator's Mechanism and Reasoning scores arrive.
 Requests are rate-limited per address.</p>
 {% endblock %}

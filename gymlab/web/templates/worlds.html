@@ -24,7 +24,7 @@
       <button type="button" class="button ghost" id="seed-random">Random world</button>
     </form>
     <p class="small" style="margin:4px 0 8px">Each seed from 1 to {{ "{:,}".format(max_seed) }} is a different <b>core world</b>:
-    one draw of the model, before any dial. Episodes use other seeds, so no world here is ever scored.</p>
+    one draw of the model, before any dial. Episodes use separate seeds, so no world here is ever scored.</p>
     <div class="seg two" role="tablist" aria-label="Model">
       <button type="button" role="tab" data-source="prior" aria-selected="true">Prior draw</button>
       <button type="button" role="tab" data-source="fitted" aria-selected="false" disabled
@@ -62,14 +62,14 @@
     </div>
 
     <h2 class="panel-h">Difficulty dials</h2>
-    <p class="small" style="margin:-4px 0 6px">Dials change the world itself, not just how you see it.</p>
+    <p class="small" style="margin:-4px 0 6px">Dials change the world itself, not just how you see it. Move sliders, then press <b>Compute</b>.</p>
     {% set dial_text = {
-      "sparsity": ("Sparsity", "Most reactions fail: at 1, about 90% of designs fall below 10% yield."),
-      "roughness": ("Roughness", "Hills and dips: many more local optima to get stuck in. The near-best region keeps its size."),
-      "noise": ("Noise", "Noisier, drifting measurements, more failed runs, a detector ceiling above 0.5. Shows in the measured view."),
-      "alignment": ("Alignment", "Chemical trends reversed or swapped between descriptors; above 0.5 the agent sees anonymous names."),
-      "hidden": ("Hidden phenomenon", "A second reaction pathway the card never mentions, with its own descriptor trends."),
-      "substrate": ("Substrates (invented)", "Swaps in real analogues of the Shields substrates, less similar as the dial rises (Tanimoto 0.60 to 0.35). Their effects are invented, so an agent cannot recall the published answer."),
+      "sparsity": ("Sparsity", "Most recipes stop working: at 1, about 90% of designs fall below 10% yield."),
+      "roughness": ("Roughness", "Adds hills and dips (trap local peaks) while keeping the best region a similar size."),
+      "noise": ("Noise", "Noisier, drifting readings, more failed runs, and a detector ceiling above 0.5. Switch to One measured round to see it."),
+      "alignment": ("Alignment", "Chemical trends reversed or swapped between properties; above 0.5 chemical names are anonymised."),
+      "hidden": ("Hidden phenomenon", "Adds a second reaction pathway the experiment card never mentions, with its own descriptor trends."),
+      "substrate": ("Substrates (invented)", "Swaps in real analogues of the Shields substrates (Tanimoto 0.60 down to 0.35) with invented kinetic effects so memory cannot cheat."),
     } %}
     {% for key in live_dials %}
     <div class="ctl" id="dial-{{ key }}">
@@ -80,8 +80,8 @@
     {% endfor %}
 
     <h2 class="panel-h">Model parameters</h2>
-    <p class="small" style="margin:-4px 0 6px">What if this world were different? Move the sliders, then press
-    <b>Compute</b>: the server rebuilds the world with the real model. Sliders start at this world's own values.</p>
+    <p class="small" style="margin:-4px 0 6px">What if this reaction obeyed different kinetics? Adjust the sliders, then press
+    <b>Compute</b> to rebuild the landscape with the real model. Sliders start at this seed's own values.</p>
     <div id="params"></div>
     <div class="ctl gate-box">
       <label class="check" style="margin:0"><input type="checkbox" id="g-on"> Steric gate: switch some ligands off</label>
@@ -115,10 +115,7 @@
 
 <section class="wrap below core" id="core" aria-live="polite">
   <h2>Is this core world realistic?</h2>
-  <p>A single world cannot be validated: validation tests how well the fitting procedure predicts real experiments
-  (see <a href="{{ url_for('results') }}">Results</a>). What one world can show is whether it is a plausible screen and how its
-  landscape compares with the real Shields reaction, on the statistics the validation uses (M9 and M10). These are for the
-  core world of this seed, before any dial.</p>
+  <p>A single simulated world cannot be validated on its own — full predictive validation happens across hundreds of unseen real experiments (see <a href="{{ url_for('results') }}">Results</a>). What this table checks is whether this seed's <b>core world</b> (before any difficulty dial) has a realistic shape compared with the real Shields palladium screen, using the landscape diagnostics behind checks <b>M9</b> and <b>M10</b>.</p>
   <p class="verdict" id="core-verdict"><span class="dot" aria-hidden="true"></span><span>Loading…</span></p>
   <div class="table-scroll"><table class="core-table">
     <thead><tr><th>Statistic</th><th>This world</th><th>Real Shields grid</th><th>What it tells you</th></tr></thead>
@@ -128,30 +125,48 @@
 </section>
 
 <section class="wrap below">
-  <h2>What you are looking at</h2>
-  <ul>
-    <li><b>One hidden world.</b> Each world is one draw of the catalysis model: one set of rate constants for the
-    catalytic cycle, the side reaction and catalyst decomposition. Explorer worlds are never used for playing or scoring.</li>
-    <li><b>Smooth axes and stepped axes.</b> Concentration and temperature can take any value, so they are drawn as smooth
-    surfaces. Ligands, bases and solvents are separate chemicals, so each gets its own strip, with nothing drawn between them.</li>
-    <li><b>White dots</b> mark the real experiment grid: the conditions an agent can actually run.</li>
-    <li><b>Dials</b> change the world itself: sparsity, roughness, noise, alignment and a hidden phenomenon. Set them and press
-    Compute. Noise changes what an agent measures, not the true landscape, so switch the view to <i>One measured round</i> to see it.</li>
-    <li><b>Ligands.</b> The model sees a ligand only through its descriptors, 20 of kraken's DFT properties chosen to
-    represent the rest (model version 3), plus a correction of its own; only a few of the 20 act in any one world. Swap any
-    ligand for one of kraken's 1,558 phosphines: a new ligand inherits part of its correction from Shields ligands with
-    similar descriptors and draws the rest at this world's scale, the ligands you keep keep theirs, and the same ligand
-    behaves the same in any set. A ligand inside the Shields domain is an interpolation (grey on the map): within the Shields
-    ligands' range on every descriptor, and as close to a Shields ligand as the Shields ligands are to each other (D-086).
-    Outside it, the model extrapolates (orange). The two ligands kept for the final test are never offered. New ligands are named by their kraken
-    entry, so an agent cannot recognise the published reaction.</li>
-    <li><b>Seeds.</b> A seed picks one draw of the catalysis model: a different hypothetical palladium reaction with the
-    same experiment layout as the Shields data. The same seed always gives the same world, and the address bar holds the seed,
-    dials and edits, so a link reopens exactly what you see.</li>
-    <li id="synthetic-note" hidden><b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries
-    seeded synthetic descriptor values: the real phosphine descriptors (from the kraken database) are not yet installed on
-    this site. The kinetic model and its priors are the real ones.</li>
-  </ul>
+  <h2>Plain-English guide to what you are seeing</h2>
+  <p class="explain">New to the 3D explorer? Each card below explains one part of the screen — or see the <a href="{{ url_for('start') }}#dials">Start here visual guide</a> for illustrated dial sketches.</p>
+
+  <div class="metric-grid">
+    <article class="card">
+      <h3>Reading the 3D surface</h3>
+      <p class="small" style="margin:0;color:#d4e0e4"><b>Height and coastal colour</b> show yield from 0% (deep harbour blue) through sea-glass sage to ~100% (warm shell cream). <b>Concentration and temperature</b> can vary continuously, so they form smooth hills; <b>ligands, bases and solvents</b> are separate chemicals, so each gets its own strip with a gap between them. <b>Bright dots</b> mark the exact discrete recipes an agent is allowed to run. Hover anywhere to see a 2D cross-section slice in the bottom-right box.</p>
+    </article>
+
+    <article class="card">
+      <h3>True yield vs One measured round</h3>
+      <p class="small" style="margin:0;color:#d4e0e4"><b>True yield</b> shows the hidden noiseless surface an agent never gets to see. <b>One measured round</b> overlays what a laboratory measurement actually returns — including random error, readings below the 1% detection limit (<code>&lt; LOD</code>), and occasional failed runs. Because the <b>Noise</b> dial changes measurements rather than the true chemistry, switch to <i>One measured round</i> to see it in action.</p>
+    </article>
+
+    <article class="card">
+      <h3>Seeds and shareable links</h3>
+      <p class="small" style="margin:0;color:#d4e0e4">Each seed from <code>1</code> to <code>{{ "{:,}".format(max_seed) }}</code> draws a different hypothetical palladium reaction (one set of rates for catalysis, side reaction and decomposition) with the same 5-factor layout as the Shields dataset. The same seed always reproduces the same core world, and your address bar updates with the seed, dials, ligands and parameter edits so you can bookmark or share any exact view.</p>
+    </article>
+
+    <article class="card">
+      <h3>Swapping ligands (two-gate safe domain, D-086)</h3>
+      <p class="small" style="margin:0 0 8px;color:#d4e0e4">Version 3 reads each ligand through <b>20 kraken DFT properties</b> (under a regularised horseshoe prior so only a few act in any one world) plus a similarity correction. On the ligand map:</p>
+      <svg viewBox="0 0 380 78" role="img" aria-label="Two-gate domain diagram: inside both the 20D Shields range and nearest-neighbour radius means interpolation; outside either gate means extrapolation.">
+        <rect x="6" y="8" width="174" height="62" rx="9" fill="#142026" stroke="#7cbcc6" stroke-width="1.4"/>
+        <circle cx="24" cy="28" r="5" fill="rgba(158,178,185,0.85)"/>
+        <text x="36" y="32" fill="#e8eef0" font-size="11.5" font-weight="700">Inside domain (safe)</text>
+        <text x="16" y="50" fill="#9eb2b9" font-size="10">Inside Shields range on all 20</text>
+        <text x="16" y="63" fill="#9eb2b9" font-size="10">properties AND close to a neighbour</text>
+
+        <rect x="196" y="8" width="178" height="62" rx="9" fill="#142026" stroke="#d4a373" stroke-width="1.4"/>
+        <circle cx="214" cy="28" r="5" fill="#d4a373"/>
+        <text x="226" y="32" fill="#d4a373" font-size="11.5" font-weight="700">Outside (extrapolation)</text>
+        <text x="206" y="50" fill="#9eb2b9" font-size="10">Fails either gate: linear slopes</text>
+        <text x="206" y="63" fill="#9eb2b9" font-size="10">stretch past fitted data (caution)</text>
+      </svg>
+      <p class="small" style="margin:6px 0 0">The two extended-set ligands reserved for final real-data validation are never offered here. New ligands display their kraken ID so agents cannot recognise the published reaction.</p>
+    </article>
+  </div>
+
+  <div class="callout sand" id="synthetic-note" hidden>
+    <b>Synthetic descriptors.</b> On this public site each ligand, base and solvent carries seeded synthetic descriptor values because the real phosphine descriptor table (from the kraken database) is not yet installed on this server. The kinetic model and its priors are the real ones.
+  </div>
 </section>
 <script src="{{ url_for('three_js') }}"></script>
 <script src="{{ url_for('static', filename='worlds.js') }}"></script>

@@ -1,24 +1,49 @@
 {% extends "base.html" %}
 {% block title %}Episode{% endblock %}
 {% block content %}
+<p class="eyebrow">Active episode · hidden chemistry world</p>
 <h1>Episode <span class="mono small">{{ ep.id }}</span></h1>
 {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
 <div class="cards two">
   <article class="card">
     <h3>Experiment card</h3>
     <p class="small">World <span class="mono">{{ card.world_id }}</span> · objective <b>{{ card.objective }}</b></p>
-    <p><b>{{ card.budget_used }}</b> of {{ card.budget }} experiments used · batches of up to {{ card.batch_size }}</p>
-    <ul class="small">{% for f in card.factors %}<li><b>{{ f.name }}</b>{% if f.unit %} ({{ f.unit }}){% endif %}: {{ levels[f.name] | length }} levels</li>{% endfor %}</ul>
+    <p style="margin-bottom:6px"><b>{{ card.budget_used }}</b> of {{ card.budget }} experiments used · batches of up to {{ card.batch_size }}</p>
+    {% set pct = (100 * card.budget_used / card.budget) if card.budget else 0 %}
+    <div style="height:8px;border-radius:999px;background:var(--bg-2);border:1px solid var(--line);overflow:hidden;margin:0 0 12px" role="progressbar" aria-valuenow="{{ card.budget_used }}" aria-valuemin="0" aria-valuemax="{{ card.budget }}" aria-label="Experiment budget used">
+      <div style="height:100%;width:{{ '%.0f' % pct }}%;background:linear-gradient(90deg,var(--purple),var(--green))"></div>
+    </div>
+    <p class="small" style="margin:0 0 6px"><b>Allowed choices (factors):</b></p>
+    <ul class="small" style="margin:0;padding-left:18px;color:#d4e0e4">{% for f in card.factors %}<li><b>{{ f.name }}</b>{% if f.unit %} ({{ f.unit }}){% endif %}: {{ levels[f.name] | length }} levels</li>{% endfor %}</ul>
   </article>
+
   <article class="card {{ 'purple' if ep.finished else 'orange' }}">
     {% if ep.finished %}
       <h3>Score (Finding)</h3>
-      <p>Best true yield among your runs: <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>, against the world's optimum of <b>{{ ep.score.y_star }}%</b>.</p>
-      <p>Normalised regret at the end: <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b> (0 is the optimum). Area under the regret curve: <b>{{ ep.score.regret_area }}</b>. Designs in the true top 1%: <b>{{ ep.score.hits }}</b>.</p>
-      <p class="small">Regret uses true values, so lucky noise is not rewarded.</p>
+      <div class="score-grid">
+        <div class="score-box">
+          <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>
+          <span>Best true yield found<br>(world optimum: {{ ep.score.y_star }}%)</span>
+        </div>
+        <div class="score-box">
+          <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b>
+          <span>Final normalised regret<br>(0 = perfect optimum)</span>
+        </div>
+        <div class="score-box">
+          <b>{{ ep.score.hits }}</b>
+          <span>True top-1% hits found<br>(regret area: {{ ep.score.regret_area }})</span>
+        </div>
+      </div>
+      <p class="small" style="margin:8px 0">Best true yield among your runs: <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>, against the world's optimum of <b>{{ ep.score.y_star }}%</b>. Normalised regret at the end: <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b> (0 is the optimum). Area under the regret curve: <b>{{ ep.score.regret_area }}</b>. Designs in the true top 1%: <b>{{ ep.score.hits }}</b>.</p>
+      <div class="callout sage" style="margin:10px 0 12px">
+        <b>What these numbers mean:</b> <b>Normalised regret</b> equals <b>0</b> if you hit the exact optimum and <b>1</b> if you only matched an average random reaction. <b>Regret area</b> rewards finding high yields early rather than on the final round. All scores use noiseless <i>true</i> yields so lucky measurement spikes are never rewarded.
+      </div>
       <a class="button orange" href="{{ url_for('play') }}">Play another world</a>
+      <a class="button ghost" href="{{ url_for('worlds') }}">Explore worlds in 3D</a>
     {% else %}
       <h3>Next batch</h3>
+      <p class="small" style="margin:0 0 8px">Tick 1 to {{ card.batch_size }} rows below, choose conditions for each, and run the batch. You can press <i>Finish and score</i> at any time to reveal how well you did.</p>
       <form method="post" action="{{ url_for('episode_round', episode_id=ep.id) }}">
         <div class="table-scroll"><table class="batch">
           <thead><tr><th>Run</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}</tr></thead>
@@ -35,8 +60,10 @@
     {% endif %}
   </article>
 </div>
+
 <h2>Experiment record</h2>
 {% if rounds %}
+<p class="small" style="margin-top:-6px">Measured yields include realistic lab noise. <code>&lt; LOD</code> means the yield was below the 1% detection limit; <code>failed</code> means the run produced no reading.</p>
 <div class="table-scroll"><table class="record">
   <thead><tr><th>Round</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}<th>Yield (%)</th></tr></thead>
   <tbody>
@@ -46,5 +73,5 @@
   {% endfor %}{% endfor %}
   </tbody>
 </table></div>
-{% else %}<p class="small">No experiments yet.</p>{% endif %}
+{% else %}<p class="small">No experiments yet. Tick one or more rows in <b>Next batch</b> above to run Round 1.</p>{% endif %}
 {% endblock %}

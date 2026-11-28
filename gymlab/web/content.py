@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPORTS = ROOT / "reports"
 DOCS = ROOT / "docs"
 
-COLOURS = {"grey": "#a78bfa", "gp_descriptors": "#2dd4bf", "gp_onehot": "#f59e5b"}  # dark theme
+COLOURS = {"grey": "#7cbcc6", "gp_descriptors": "#d4a373", "gp_onehot": "#7ca5c4"}  # coastal dark
 LABELS = {
     "grey": "Grey box (GymLab)",
     "gp_descriptors": "GP, descriptors",
@@ -120,16 +120,29 @@ def _esc(s: str) -> str:
 
 
 def strip_chart(
-    metric: str, label: str, threshold: float | None, lo: float = 0.0, hi: float = 1.0
+    metric: str,
+    label: str,
+    threshold: float | None,
+    lo: float = 0.0,
+    hi: float = 1.0,
+    band: tuple[float, float] | None = None,
 ) -> str:
     """Dots per subsample (n_cal = 50, accepted grey-box fits) for each model, median marked."""
     subs = [s for s in validation_data()["subsamples"] if s["n_cal"] == 50 and "grey" in s]
-    w, h, left, right, row = 640, 150, 150, 20, 36
+    w, h, left, right, row = 640, 154, 150, 42, 36
 
     def x(v: float) -> float:
         return left + (min(max(v, lo), hi) - lo) / (hi - lo) * (w - left - right)
 
     parts = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="{_esc(label)}">']
+    if band is not None:
+        bx0, bx1 = x(band[0]), x(band[1])
+        parts.append(
+            f'<rect x="{bx0:.1f}" y="10" width="{bx1 - bx0:.1f}" height="{h - 40}" '
+            f'class="pass-band"/>'
+            f'<text x="{(bx0 + bx1) / 2:.1f}" y="14" class="tick pass-label" '
+            f'text-anchor="middle">pass {band[0]:g}–{band[1]:g}</text>'
+        )
     for t in np.linspace(lo, hi, 6):
         parts.append(
             f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="10" y2="{h - 30}" class="grid"/>'
@@ -144,26 +157,31 @@ def strip_chart(
         )
     rng = np.random.default_rng(0)
     for i, model in enumerate(("grey", "gp_descriptors", "gp_onehot")):
-        vals = np.array(
-            [s[model][metric] for s in subs if model in s and metric in s[model]], dtype=float
-        )
-        vals = vals[np.isfinite(vals)]
-        cy = 30 + i * row
+        pairs = [
+            (s.get("key", ""), float(s[model][metric]))
+            for s in subs
+            if model in s and metric in s[model] and np.isfinite(s[model][metric])
+        ]
+        vals = np.array([v for _, v in pairs], dtype=float)
+        cy = 34 + i * row
         parts.append(
             f'<text x="{left - 10}" y="{cy + 4}" class="row-label" text-anchor="end">'
             f"{LABELS[model]}</text>"
         )
-        for v in vals:
+        for key, v in pairs:
             jitter = rng.uniform(-7, 7)
             parts.append(
                 f'<circle cx="{x(v):.1f}" cy="{cy + jitter:.1f}" r="3.2" '
-                f'fill="{COLOURS[model]}" fill-opacity="0.55"/>'
+                f'fill="{COLOURS[model]}" fill-opacity="0.62">'
+                f"<title>{LABELS[model]} ({_esc(key)}): {v:.2f}</title></circle>"
             )
         if len(vals):
             med = float(np.median(vals))
             parts.append(
                 f'<line x1="{x(med):.1f}" x2="{x(med):.1f}" y1="{cy - 12}" '
                 f'y2="{cy + 12}" stroke="{COLOURS[model]}" stroke-width="3"/>'
+                f'<text x="{w - 6}" y="{cy + 4}" class="tick" text-anchor="end">'
+                f"{med:.2f}</text>"
             )
     parts.append("</svg>")
     return "".join(parts)

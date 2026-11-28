@@ -25,9 +25,9 @@
   });
   document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.view === S.view)));
 
-  // ---- colour map (magma-like), sRGB in, linear out -------------------------------------------
-  const STOPS = [[0, 0.19, 0.06, 0.41], [0.2, 0.45, 0.12, 0.51], [0.45, 0.71, 0.21, 0.47],
-    [0.68, 0.94, 0.38, 0.36], [0.85, 0.99, 0.69, 0.47], [1, 0.99, 0.99, 0.75]];
+  // ---- colour map (relaxed coastal ocean-to-sand-to-shell), sRGB in, linear out ---------------
+  const STOPS = [[0, 0.09, 0.18, 0.24], [0.2, 0.13, 0.31, 0.40], [0.45, 0.23, 0.50, 0.54],
+    [0.68, 0.46, 0.69, 0.60], [0.85, 0.83, 0.69, 0.51], [1, 0.95, 0.92, 0.85]];
   const tmp = new THREE.Color();
   function cmap(t, k = 1) {
     t = Math.max(0, Math.min(1, t));
@@ -300,21 +300,21 @@
   function drawLigands() {
     const c = $("lig-map"), g = c.getContext("2d"), v = (L.view = ligView()), z = L.cat.map.xy;
     g.clearRect(0, 0, c.width, c.height);
-    g.fillStyle = "#0e1424"; g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = "#121c21"; g.fillRect(0, 0, c.width, c.height);
     const inWorld = new Set(L.work), orig = new Set(originals());
     for (let i = 0; i < L.cat.entry.length; i++) {
-      g.fillStyle = L.cat.inside[i] ? "rgba(150,160,196,0.55)" : "rgba(246,150,88,0.5)";
+      g.fillStyle = L.cat.inside[i] ? "rgba(158,178,185,0.58)" : "rgba(212,163,115,0.52)";
       g.fillRect(v.px(z[0][i]) - 1.5, v.py(z[1][i]) - 1.5, 3, 3);
     }
     if (L.hull.length) {
-      g.setLineDash([6, 5]); g.strokeStyle = "rgba(167,139,250,0.9)"; g.lineWidth = 2;
+      g.setLineDash([6, 5]); g.strokeStyle = "rgba(124,188,198,0.9)"; g.lineWidth = 2;
       g.beginPath(); L.hull.forEach((h, k) => (k ? g.lineTo(v.px(h[0]), v.py(h[1])) : g.moveTo(v.px(h[0]), v.py(h[1])))); g.closePath(); g.stroke();
       g.setLineDash([]);
     }
-    orig.forEach((e) => { const i = L.idx.get(e); g.strokeStyle = "#a78bfa"; g.lineWidth = 2; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 6, 0, 7); g.stroke(); });
-    inWorld.forEach((e) => { const i = L.idx.get(e); g.fillStyle = "#34d399"; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 4.5, 0, 7); g.fill(); });
+    orig.forEach((e) => { const i = L.idx.get(e); g.strokeStyle = "#7cbcc6"; g.lineWidth = 2; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 6, 0, 7); g.stroke(); });
+    inWorld.forEach((e) => { const i = L.idx.get(e); g.fillStyle = "#84bda4"; g.beginPath(); g.arc(v.px(z[0][i]), v.py(z[1][i]), 4.5, 0, 7); g.fill(); });
     if (L.sel >= 0) { g.strokeStyle = "#fff"; g.lineWidth = 2.5; g.beginPath(); g.arc(v.px(z[0][L.sel]), v.py(z[1][L.sel]), 9, 0, 7); g.stroke(); }
-    g.fillStyle = "#97a0b8"; g.font = "20px system-ui, sans-serif";
+    g.fillStyle = "#9eb2b9"; g.font = "20px system-ui, sans-serif";
     const [lx, ly] = L.cat.map.labels.map((s) => s.split(" (")[0]);
     g.fillText(`${lx} →`, c.width - 150, c.height - 8);
     g.save(); g.translate(18, 150); g.rotate(-Math.PI / 2); g.fillText(`${ly} →`, 0, 0); g.restore();
@@ -592,14 +592,14 @@
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   view.prepend(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x0b1020, 0.022);
+  scene.fog = new THREE.FogExp2(0x0f171b, 0.022);
   const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
   scene.add(new THREE.AmbientLight(0xffffff, 2.1));
   const sun = new THREE.DirectionalLight(0xffffff, 2.8); sun.position.set(6, 12, 8); scene.add(sun);
-  const rim = new THREE.DirectionalLight(0x93c5fd, 1.1); rim.position.set(-8, 6, -6); scene.add(rim);
-  const floor = new THREE.GridHelper(SIZE, 12, 0x475569, 0x1e293b); floor.position.y = -0.01; scene.add(floor);
+  const rim = new THREE.DirectionalLight(0x9ec9d4, 1.1); rim.position.set(-8, 6, -6); scene.add(rim);
+  const floor = new THREE.GridHelper(SIZE, 12, 0x3b535e, 0x1c2b33); floor.position.y = -0.01; scene.add(floor);
   const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(SIZE, H, SIZE)),
-    new THREE.LineBasicMaterial({ color: 0x334155, transparent: true, opacity: 0.6 }));
+    new THREE.LineBasicMaterial({ color: 0x324752, transparent: true, opacity: 0.6 }));
   frame.position.y = H / 2; scene.add(frame);
   const world = new THREE.Group(); scene.add(world);
   const marker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -863,18 +863,18 @@
     if (X.kind === "c") {
       g.beginPath();
       X.segs[0].forEach((s, k) => { const y = Math.max(0, yieldAt(design(s.i, iy))); k ? g.lineTo(xpos(s.p), ypos(y)) : g.moveTo(xpos(s.p), ypos(y)); });
-      g.strokeStyle = "#a78bfa"; g.lineWidth = 2.5; g.stroke();
-      g.lineTo(pad + pw, pad + ph); g.lineTo(pad, pad + ph); g.closePath(); g.fillStyle = "rgba(167,139,250,0.16)"; g.fill();
+      g.strokeStyle = "#7cbcc6"; g.lineWidth = 2.5; g.stroke();
+      g.lineTo(pad + pw, pad + ph); g.lineTo(pad, pad + ph); g.closePath(); g.fillStyle = "rgba(124,188,198,0.16)"; g.fill();
     } else {
       X.order.forEach((i) => {
         const y = Math.max(0, yieldAt(design(i, iy))), cx = xpos(X.centre(i)), bw = X.slot / SIZE * pw * 0.7;
-        g.fillStyle = h && h.ix === i ? "#4ade80" : cssColour(y / cmax());
+        g.fillStyle = h && h.ix === i ? "#84bda4" : cssColour(y / cmax());
         g.fillRect(cx - bw / 2, ypos(y), bw, pad + ph - ypos(y));
       });
     }
     if (h && X.kind === "c") {
       const y = Math.max(0, yieldAt(design(h.ix, iy)));
-      g.fillStyle = "#4ade80"; g.beginPath(); g.arc(xpos(X.centre(h.ix)), ypos(y), 4, 0, 7); g.fill();
+      g.fillStyle = "#84bda4"; g.beginPath(); g.arc(xpos(X.centre(h.ix)), ypos(y), 4, 0, 7); g.fill();
     }
   }
 

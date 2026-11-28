@@ -4,9 +4,9 @@
 <section class="hero">
   <p class="eyebrow">A virtual chemistry laboratory</p>
   <h1>Test experiment-planning agents on hidden chemistry worlds</h1>
-  <p class="lead">Each world is a kinetic model of a real reaction, calibrated on real data and then hidden.
-  An agent plans experiments through the same card a chemist would get, and GymLab scores what it found and learned.</p>
-  <a class="button green" href="{{ url_for('start') }}">New here? Start here</a>
+  <p class="lead">Each world is a physical kinetic model of a real reaction, checked against real laboratory data and then hidden.
+  An agent (or a human) plans batches of reactions through the same card a chemist would get, and GymLab scores what it found and how fast.</p>
+  <a class="button green" href="{{ url_for('start') }}">New here? Visual guide</a>
   <a class="button primary" href="{{ url_for('worlds') }}">Explore a world in 3D</a>
   <a class="button ghost" href="{{ url_for('play') }}">Play a world yourself</a>
   <div>
@@ -30,63 +30,92 @@
   <a class="tile purple" href="{{ url_for('worlds') }}">
     <div class="icon" aria-hidden="true">◭</div>
     <h3>Explore worlds</h3>
-    <p>Fly over a world's yield landscape in 3D, change what is held fixed, and turn the difficulty dials.</p>
+    <p>Fly over a yield surface in 3D, swap ligands from kraken, and turn the six difficulty dials to see them reshape.</p>
     <span class="go">Open the explorer →</span>
   </a>
   <a class="tile green" href="{{ url_for('play') }}">
     <div class="icon" aria-hidden="true">▶</div>
     <h3>Play a world</h3>
-    <p>Plan batches of reactions against a hidden world and see how close you get to its best yield.</p>
+    <p>Pick batches of 5 reactions against a hidden world with realistic lab noise, and see how close you get to the optimum.</p>
     <span class="go">Start an episode →</span>
   </a>
   <a class="tile orange" href="{{ url_for('api_doc') }}">
     <div class="icon" aria-hidden="true">⇄</div>
     <h3>Connect an agent</h3>
-    <p>Your AI agent plays the same worlds over a small JSON API, round by round.</p>
+    <p>Plug in an LLM or Bayesian-optimisation agent over four simple JSON calls, round by round.</p>
     <span class="go">Read the API →</span>
   </a>
   <a class="tile teal" href="{{ url_for('results') }}">
     <div class="icon" aria-hidden="true">◔</div>
     <h3>See the results</h3>
-    <p>How well the models predict real experiments they never saw, and how they compare with black boxes.</p>
+    <p>Inspect how well the grey-box model predicts 1,678 unseen lab experiments compared with black-box ML.</p>
     <span class="go">Open the results →</span>
   </a>
 </section>
 
 <h2>How it works</h2>
+<div class="svg-box">
+  <svg viewBox="0 0 920 132" role="img" aria-label="Three stages: Build hidden worlds from real reaction data and add difficulty dials; Play batches of 5 noisy experiments up to 50 runs; Score against the hidden true optimum.">
+    <defs>
+      <marker id="home-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#7cbcc6"/>
+      </marker>
+    </defs>
+    <rect x="12" y="14" width="276" height="104" rx="12" fill="#18252c" stroke="#4f94a1" stroke-width="1.4"/>
+    <text x="28" y="38" fill="#7cbcc6" font-size="11" font-weight="700" letter-spacing="0.06em">1. BUILD HIDDEN WORLDS</text>
+    <text x="28" y="61" fill="#e8eef0" font-size="13" font-weight="700">Real data → Kinetic grey box</text>
+    <text x="28" y="82" fill="#9eb2b9" font-size="11.5">Fitted on 50 real runs, checked on 1,678.</text>
+    <text x="28" y="100" fill="#9eb2b9" font-size="11.5">Six dials bend difficulty without cheating.</text>
+
+    <line x1="288" y1="66" x2="318" y2="66" stroke="#7cbcc6" stroke-width="2" marker-end="url(#home-arr)"/>
+
+    <rect x="324" y="14" width="276" height="104" rx="12" fill="#18252c" stroke="#d4a373" stroke-width="1.4"/>
+    <text x="340" y="38" fill="#d4a373" font-size="11" font-weight="700" letter-spacing="0.06em">2. PLAY ROUND BY ROUND</text>
+    <text x="340" y="61" fill="#e8eef0" font-size="13" font-weight="700">Batches of 5 · Budget of 50</text>
+    <text x="340" y="82" fill="#9eb2b9" font-size="11.5">Player gets only the card and noisy yields,</text>
+    <text x="340" y="100" fill="#9eb2b9" font-size="11.5">plus &lt; LOD readings and occasional failures.</text>
+
+    <line x1="600" y1="66" x2="630" y2="66" stroke="#7cbcc6" stroke-width="2" marker-end="url(#home-arr)"/>
+
+    <rect x="636" y="14" width="272" height="104" rx="12" fill="#18252c" stroke="#84bda4" stroke-width="1.4"/>
+    <text x="652" y="38" fill="#84bda4" font-size="11" font-weight="700" letter-spacing="0.06em">3. SCORE FAIRLY</text>
+    <text x="652" y="61" fill="#e8eef0" font-size="13" font-weight="700">True optimum stays sealed</text>
+    <text x="652" y="82" fill="#9eb2b9" font-size="11.5">Evaluator measures noiseless regret, speed</text>
+    <text x="652" y="100" fill="#9eb2b9" font-size="11.5">(regret area) and true top-1% hits found.</text>
+  </svg>
+</div>
+
 <div class="steps">
   <article class="step">
     <h3>Build worlds</h3>
-    <p>A grey-box model of competing reaction rates is fitted to 50 real experiments, then checked on the
-    hundreds it never saw. Hidden worlds are drawn from it, and dials make them harder.</p>
+    <p>A grey-box model of competing reaction rates is calibrated on real chemistry data, then checked on hundreds of reactions it never saw. Hidden worlds are drawn from it, and six dials tune how hard they are.</p>
   </article>
   <article class="step">
     <h3>Play</h3>
-    <p>An agent gets the experiment card: the factors, the batch size and the budget. Each round the hidden
-    world returns measured yields, with noise, a detection limit and the odd failed run.</p>
+    <p>An agent gets the experiment card: the factors, the batch size and the budget. Each round the hidden world returns measured yields, with noise, a 1% detection limit and the odd failed run.</p>
   </article>
   <article class="step">
     <h3>Score</h3>
-    <p>Only the evaluator reads the hidden truth. It scores how fast and how close the agent came to the
-    best conditions, and, from its stated hypotheses, what it understood.</p>
+    <p>Only the evaluator reads the hidden truth. It scores how fast and how close the agent came to the best conditions, and — as reasoning checks land — how well its stated hypotheses matched the real mechanism.</p>
   </article>
 </div>
+
 <details class="more">
-  <summary>The two models, one line each</summary>
-  <p><b style="color:var(--blue)">Catalysis</b> (palladium direct arylation, 1,728 measured reactions): three competing rates,
-  catalysis, side reaction and decomposition, each following</p>
+  <summary>The two chemistry models, in plain words and one equation each</summary>
+  <p><b style="color:var(--teal)">Catalysis</b> (palladium direct arylation, 1,728 measured reactions — live now): three competing reaction rates — making the desired product, forming a side-product, and breaking down the catalyst — race against one another. Each rate obeys:</p>
   <p class="math">ln k<sub>j</sub> = α<sub>j</sub> + β<sub>j</sub><sup>⊤</sup>d + n<sub>j</sub> ln c − E<sub>j</sub>/RT</p>
-  <p class="small">d are descriptors of the ligand, base and solvent; c the concentration; T the temperature. A steric gate can switch inactive ligands off.</p>
-  <p><b style="color:var(--green)">Formulation</b> (photocatalytic hydrogen, 1,109 measured formulations): a product of physical factors</p>
+  <p class="small"><b>In simple terms:</b> each rate starts from a baseline speed (<i>α</i>), shifts up or down according to molecular properties of the ligand, base and solvent (<i>d</i>), speeds up or slows down with concentration (<i>c</i>), and climbs with temperature (<i>T</i>). A steric gate can switch overly bulky or mismatched ligands off completely.</p>
+  <p style="margin-top:14px"><b style="color:var(--green)">Formulation</b> (photocatalytic hydrogen production, 1,109 measured formulations — Phase 2): total hydrogen output multiplies physical light-absorption and scavenger-pH factors by pairwise mixing interactions:</p>
   <p class="math">H<sub>2</sub> = A f<sub>light</sub> f<sub>scav</sub>(pH) e<sup>Σθ<sub>ij</sub>x<sub>i</sub>x<sub>j</sub></sup></p>
 </details>
 
 <h2>Where the project stands</h2>
+<p class="explain">Live headline numbers pulled directly from the repository's validation data. Visit <a href="{{ url_for('results') }}">Results</a> for the full charts and <a href="{{ url_for('start') }}#science">Start here</a> for plain-English explanations of each test.</p>
 <div class="stats">
-  <div class="stat"><b>{{ nums.rho if nums.rho is not none else '—' }}</b><span>rank agreement with real yields (ρ; pass ≥ 0.6)</span></div>
-  <div class="stat"><b>{{ nums.recall if nums.recall is not none else '—' }}</b><span>share of the real top 5% found (pass ≥ 0.4)</span></div>
-  <div class="stat"><b>{{ nums.n50_accepted }}/{{ nums.n50 }}</b><span>usable fits from 50 experiments each</span></div>
-  <div class="stat"><b>{{ nums.sbc_accepted }}/{{ nums.sbc_n }}</b><span>simulation checks passed (SBC)</span></div>
+  <div class="stat"><b>{{ nums.rho if nums.rho is not none else '—' }}</b><span><b>M1 rank agreement (ρ)</b> — how well predicted order matches real yields (pass ≥ 0.6)</span></div>
+  <div class="stat"><b>{{ nums.recall if nums.recall is not none else '—' }}</b><span><b>M2 top-5% recall</b> — share of the real winning recipes caught (pass ≥ 0.4)</span></div>
+  <div class="stat"><b>{{ nums.n50_accepted }}/{{ nums.n50 }}</b><span><b>Usable 50-run fits</b> — Bayesian fits that passed convergence checks cleanly</span></div>
+  <div class="stat"><b>{{ nums.sbc_accepted }}/{{ nums.sbc_n }}</b><span><b>SBC maths checks</b> — simulated self-tests confirming unbiased inference</span></div>
 </div>
-<p class="small">Phase 1 of the build: validating the models on real data. <a href="{{ url_for('reports') }}">Task status and every report</a></p>
+<p class="small">Phase 1 of the build: validating the catalysis worlds honestly against real data. <a href="{{ url_for('reports') }}">Task status and every public report →</a></p>
 {% endblock %}

@@ -1,11 +1,28 @@
 {% extends "base.html" %}
 {% block title %}Reports{% endblock %}
 {% block content %}
+<p class="eyebrow">Open science · reproducible records</p>
 <h1>Reports</h1>
-<p class="lead">Every report is written by a script in the repository, never by hand, and says which command made it.</p>
+<p class="lead">Every report in GymLab is generated directly by a script in the repository — never edited by hand — and states the exact command that produced it. Both passes and failures are published openly.</p>
 <p><a class="button ghost" href="{{ url_for('decisions') }}">Design decisions</a>
 <a class="button ghost" href="{{ url_for('validation_log') }}">Validation log</a>
-<a class="button ghost" href="{{ url_for('guide') }}">Build guide</a></p>
+<a class="button ghost" href="{{ url_for('guide') }}">Build guide</a>
+<a class="button ghost" href="{{ url_for('start') }}#science">Plain-English test guide</a></p>
+
+<div class="cards three" style="margin-top:16px">
+  <article class="card">
+    <h3>Validation &amp; SBC reports</h3>
+    <p class="small" style="margin:0;color:#d4e0e4">Numbers from real-data checks (M1–M10) and simulation-based calibration (SBC) showing what passed, what failed, and why.</p>
+  </article>
+  <article class="card">
+    <h3>Design decisions (<code>D-xxx</code>)</h3>
+    <p class="small" style="margin:0;color:#d4e0e4">A dated log of every modelling choice — including pre-registered rules written down <i>before</i> running the experiment.</p>
+  </article>
+  <article class="card">
+    <h3>Proposals &amp; Build guide</h3>
+    <p class="small" style="margin:0;color:#d4e0e4">Diagnostic write-ups (such as the Version 3 plan after M9 failed) and the step-by-step engineering narrative.</p>
+  </article>
+</div>
 
 <h2>All reports</h2>
 <ul class="doclist">
@@ -15,6 +32,7 @@
 </ul>
 
 <h2 id="status">Task status, Phase 1</h2>
+<p class="explain">Live milestone checklist from <code>reports/stop1_summary.md</code>: <span class="state done">done</span> = verified complete, <span class="state partial">partial</span> = in progress, <span class="state todo">todo</span> = queued.</p>
 <div class="table-scroll"><table class="status">
   <thead><tr><th>Task</th><th>What</th><th>Status</th></tr></thead>
   <tbody>
