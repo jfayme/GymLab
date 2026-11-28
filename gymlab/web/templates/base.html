@@ -15,7 +15,7 @@
   <div class="wrap bar">
     <a class="brand" href="{{ url_for('home') }}"><span class="mark" aria-hidden="true">G</span>GymLab</a>
     <nav class="main" aria-label="Main">
-      <a href="{{ url_for('start') }}" class="{{ 'active' if here == 'start' }}">Start here</a>
+      <a href="{{ url_for('home') }}" class="{{ 'active' if here in ('home', 'start') }}">Start here</a>
       <a href="{{ url_for('worlds') }}" class="{{ 'active' if here in ('worlds', 'world_view') }}">Worlds</a>
       <a href="{{ url_for('play') }}" class="{{ 'active' if here in ('play', 'episode_page') }}">Play</a>
       <a href="{{ url_for('results') }}" class="{{ 'active' if here == 'results' }}">Results</a>

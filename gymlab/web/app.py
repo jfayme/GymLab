@@ -121,12 +121,12 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
     @app.get("/")
     def home() -> str:
-        return render_template("home.html", head=content.headline(), nums=content.summary_numbers())
+        return render_template("start.html", head=content.headline())
 
     @app.get("/start")
     def start() -> str:
-        """For someone who has never used the site: what GymLab is, and how to use it."""
-        return render_template("start.html")
+        """Alias for the landing page so existing /start bookmarks keep working."""
+        return render_template("start.html", head=content.headline())
 
     @app.get("/reports")
     def reports() -> str:

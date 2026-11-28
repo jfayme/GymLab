@@ -2,37 +2,110 @@
 {% block title %}Start here{% endblock %}
 {% block content %}
 <section class="hero">
-  <p class="eyebrow">Start here · five-minute visual guide</p>
+  <p class="eyebrow">Start here · about five minutes</p>
   <h1>What GymLab is, and how to use it</h1>
-  <p class="lead">GymLab is a virtual chemistry laboratory for testing AI systems that plan experiments.
-  Instead of spending weeks at a fume hood, an agent runs experiments inside a simulated chemistry <b>world</b>
-  built from real data whose true answers stay hidden. GymLab then scores how fast it found the best conditions
-  — and checks whether our virtual worlds truly behave like real chemistry.</p>
+  <p class="lead">GymLab is a training ground for AI systems that plan experiments. Instead of a real laboratory,
+  the AI runs experiments in a simulated chemistry <b>world</b> that behaves like real chemistry but keeps its
+  answers hidden. GymLab then scores how quickly and how well the AI found good conditions, and what it understood.</p>
+</section>
+
+<section class="tiles" aria-label="What you can do here">
+  <a class="tile purple" href="{{ url_for('worlds') }}">
+    <div class="icon" aria-hidden="true">◭</div>
+    <h3>Explore worlds</h3>
+    <p>Fly over a yield surface in 3D, swap ligands from kraken, and turn the six difficulty dials to see them reshape.</p>
+    <span class="go">Open the explorer →</span>
+  </a>
+  <a class="tile green" href="{{ url_for('play') }}">
+    <div class="icon" aria-hidden="true">▶</div>
+    <h3>Play a world</h3>
+    <p>Pick batches of 5 reactions against a hidden world with realistic lab noise, and see how close you get to the optimum.</p>
+    <span class="go">Start an episode →</span>
+  </a>
+  <a class="tile orange" href="{{ url_for('api_doc') }}">
+    <div class="icon" aria-hidden="true">⇄</div>
+    <h3>Connect an agent</h3>
+    <p>Plug in an LLM or Bayesian-optimisation agent over four simple JSON calls, round by round.</p>
+    <span class="go">Read the API →</span>
+  </a>
+  <a class="tile teal" href="{{ url_for('results') }}">
+    <div class="icon" aria-hidden="true">◔</div>
+    <h3>See the results</h3>
+    <p>Inspect how well the kinetic model predicts unseen lab experiments compared with black-box ML.</p>
+    <span class="go">Open the results →</span>
+  </a>
 </section>
 
 <nav class="toc-pills" aria-label="On this page">
   <a href="#why">Why virtual worlds?</a>
-  <a href="#loop">How a game works</a>
+  <a href="#how">How it works</a>
+  <a href="#loop">Inside one game</a>
   <a href="#dials">The 6 difficulty dials</a>
-  <a href="#science">What the tests measure</a>
+  <a href="#science">How we check the science</a>
   <a href="#engine">How worlds model chemistry</a>
   <a href="#words">Six words you need</a>
-  <a href="#steps">Use the site</a>
   <a href="#faq">Common questions</a>
 </nav>
 
 <h2 id="why"><span class="num">1</span>Why it exists</h2>
 <div class="steps">
   <article class="step"><h3>Real experiments are slow</h3>
-  <p>Testing an AI chemist in a real lab costs weeks, reagents and instrument time for every attempt — and you rarely know the true best reaction you missed.</p></article>
-  <article class="step"><h3>Simulated worlds are fast and fair</h3>
-  <p>A GymLab world answers in milliseconds and knows its own exact optimum and hidden chemistry, so every AI can be scored on the same fair footing.</p></article>
-  <article class="step"><h3>Built from real published data</h3>
-  <p>Each world is a physical kinetic model fitted to real laboratory measurements, then checked honestly against hundreds of reactions it was never shown.</p></article>
+  <p>Testing an AI chemist in a real lab costs weeks and materials for every attempt, and you never know the true best answer.</p></article>
+  <article class="step"><h3>Simulated worlds are fast, and their answers are known</h3>
+  <p>A world answers in milliseconds, and GymLab knows its true optimum and mechanism, so it can score the AI fairly.</p></article>
+  <article class="step"><h3>The worlds are built from real data</h3>
+  <p>Each world is a model of a real reaction, fitted on published experiments and checked against hundreds it never saw.</p></article>
 </div>
 
-<h2 id="loop"><span class="num">2</span>How a game works</h2>
-<p class="explain">Whether a human plays in the browser or an AI plays over JSON, both see the exact same information: a brief experiment card and the noisy yields returned after each batch.</p>
+<h2 id="how"><span class="num">2</span>How it works</h2>
+<div class="svg-box">
+  <svg viewBox="0 0 920 132" role="img" aria-label="Three stages: Build hidden worlds from real reaction data and add difficulty dials; Play batches of 5 noisy experiments up to 50 runs; Score against the hidden true optimum.">
+    <defs>
+      <marker id="home-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#7cbcc6"/>
+      </marker>
+    </defs>
+    <rect x="12" y="14" width="276" height="104" rx="12" fill="#18252c" stroke="#4f94a1" stroke-width="1.4"/>
+    <text x="28" y="38" fill="#7cbcc6" font-size="11" font-weight="700" letter-spacing="0.06em">1. BUILD HIDDEN WORLDS</text>
+    <text x="28" y="61" fill="#e8eef0" font-size="13" font-weight="700">Real data → Kinetic grey box</text>
+    <text x="28" y="82" fill="#9eb2b9" font-size="11.5">Calibrated on real data, checked on unseen runs.</text>
+    <text x="28" y="100" fill="#9eb2b9" font-size="11.5">Six dials bend difficulty without cheating.</text>
+
+    <line x1="288" y1="66" x2="318" y2="66" stroke="#7cbcc6" stroke-width="2" marker-end="url(#home-arr)"/>
+
+    <rect x="324" y="14" width="276" height="104" rx="12" fill="#18252c" stroke="#d4a373" stroke-width="1.4"/>
+    <text x="340" y="38" fill="#d4a373" font-size="11" font-weight="700" letter-spacing="0.06em">2. PLAY ROUND BY ROUND</text>
+    <text x="340" y="61" fill="#e8eef0" font-size="13" font-weight="700">Batches of 5 · Budget of 50</text>
+    <text x="340" y="82" fill="#9eb2b9" font-size="11.5">Player gets only the card and noisy yields,</text>
+    <text x="340" y="100" fill="#9eb2b9" font-size="11.5">plus &lt; LOD readings and occasional failures.</text>
+
+    <line x1="600" y1="66" x2="630" y2="66" stroke="#7cbcc6" stroke-width="2" marker-end="url(#home-arr)"/>
+
+    <rect x="636" y="14" width="272" height="104" rx="12" fill="#18252c" stroke="#84bda4" stroke-width="1.4"/>
+    <text x="652" y="38" fill="#84bda4" font-size="11" font-weight="700" letter-spacing="0.06em">3. SCORE FAIRLY</text>
+    <text x="652" y="61" fill="#e8eef0" font-size="13" font-weight="700">True optimum stays sealed</text>
+    <text x="652" y="82" fill="#9eb2b9" font-size="11.5">Evaluator measures noiseless regret, speed</text>
+    <text x="652" y="100" fill="#9eb2b9" font-size="11.5">(regret area) and true top-1% hits found.</text>
+  </svg>
+</div>
+
+<div class="steps">
+  <article class="step">
+    <h3>Build worlds</h3>
+    <p>A grey-box model of competing reaction rates is calibrated on real chemistry data, then checked on hundreds of reactions it never saw. Hidden worlds are drawn from it, and six dials tune how hard they are.</p>
+  </article>
+  <article class="step">
+    <h3>Play</h3>
+    <p>An agent gets the experiment card: the factors, the batch size and the budget. Each round the hidden world returns measured yields, with noise, a 1% detection limit and the odd failed run.</p>
+  </article>
+  <article class="step">
+    <h3>Score</h3>
+    <p>Only the evaluator reads the hidden truth. It scores how fast and how close the agent came to the best conditions, and — as reasoning checks land — how well its stated hypotheses matched the real mechanism.</p>
+  </article>
+</div>
+
+<h2 id="loop"><span class="num">3</span>Inside one game</h2>
+<p class="explain">Whether a human plays in the browser or an AI plays over JSON, both follow the exact same four-step loop:</p>
 <div class="svg-box">
   <svg viewBox="0 0 920 218" role="img" aria-label="Game loop: read the experiment card, pick a batch of up to 5 reactions, the hidden world measures yields with realistic noise and occasional failures, repeat up to 50 runs, then the evaluator scores regret and top-1% hits.">
     <defs>
@@ -54,7 +127,6 @@
     <text x="28" y="114" fill="#9eb2b9" font-size="11.5">• Batch of 5 · Budget of 50</text>
     <text x="28" y="133" fill="#7cbcc6" font-size="11">Answers stay hidden</text>
 
-    <!-- Arrow 1 -> 2 -->
     <line x1="208" y1="85" x2="239" y2="85" stroke="#7cbcc6" stroke-width="2" marker-end="url(#arr-sea)"/>
 
     <!-- Step 2: Plan batch -->
@@ -67,7 +139,6 @@
     <text x="260" y="113" fill="#d4e0e4" font-size="11">Conc. · Temperature</text>
     <text x="260" y="133" fill="#7ca5c4" font-size="11">Optional: state hypotheses</text>
 
-    <!-- Arrow 2 -> 3 -->
     <line x1="440" y1="85" x2="471" y2="85" stroke="#7cbcc6" stroke-width="2" marker-end="url(#arr-sea)"/>
 
     <!-- Step 3: Hidden world measures -->
@@ -80,12 +151,10 @@
     <text x="492" y="114" fill="#d4a373" font-size="11.5">• &lt; LOD (below 1% yield)</text>
     <text x="492" y="132" fill="#d4827a" font-size="11.5">• Occasional failed run</text>
 
-    <!-- Loop arrow 3 back to 2 -->
     <path d="M 580 146 L 580 182 Q 580 194 568 194 L 355 194 Q 343 194 343 182 L 343 153" fill="none" stroke="#84bda4" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#arr-sage)"/>
     <rect x="385" y="182" width="152" height="22" rx="11" fill="#142026" stroke="rgba(132,189,164,0.4)"/>
     <text x="461" y="197" text-anchor="middle" fill="#84bda4" font-size="11" font-weight="700">Repeat until budget = 50</text>
 
-    <!-- Arrow 3 -> 4 -->
     <line x1="682" y1="85" x2="713" y2="85" stroke="#84bda4" stroke-width="2" marker-end="url(#arr-sage)"/>
 
     <!-- Step 4: Score -->
@@ -101,7 +170,7 @@
   <p class="svg-caption"><b>Key fairness rule:</b> measurements returned in Step 3 include noise, but the evaluator in Step 4 scores your chosen recipes using their noiseless <i>true</i> yields — so getting lucky with one noisy measurement never inflates your score.</p>
 </div>
 
-<h2 id="dials"><span class="num">3</span>What the 6 difficulty dials do</h2>
+<h2 id="dials"><span class="num">4</span>What the 6 difficulty dials do</h2>
 <p class="explain">If every test world matched one published paper, an AI with a good memory could simply recite the winning recipe without doing any science.
 GymLab's six dials each bend the hidden world in a different, realistic way from <code>0</code> (off) to <code>1</code> (strong). Dashed grey shows the smooth base landscape; the solid coastal curve shows what changes.</p>
 
@@ -182,114 +251,161 @@ GymLab's six dials each bend the hidden world in a different, realistic way from
       <text x="65" y="18" text-anchor="middle" fill="#9eb2b9" font-size="10">Main path</text>
       <text x="190" y="14" text-anchor="middle" fill="#7ca5c4" font-size="10" font-weight="700">Secret 2nd path</text>
     </svg>
-    <p class="small" style="margin:6px 0 0">Adds a second competing reaction pathway with its own descriptor rules — never mentioned on the card. Agents must spot it from data alone.</p>
+    <p class="small" style="margin:6px 0 0">Adds a second competing reaction pathway with its own chemical trends — never mentioned on the card. Agents must spot it from data alone.</p>
   </article>
 
   <article class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
       <h3>Substrates</h3><span class="badge sage">Look-alike molecules</span>
     </div>
-    <svg viewBox="0 0 260 88" role="img" aria-label="Substrates dial swaps published starting materials for real look-alike analogues with invented effects">
+    <svg viewBox="0 0 260 88" role="img" aria-label="Substrates dial swaps published starting materials for real look-alike analogues graded by electronics and 3D steric bulk">
       <rect x="20" y="20" width="76" height="44" rx="8" fill="#142026" stroke="#70868e" stroke-dasharray="3 2"/>
-      <text x="58" y="39" text-anchor="middle" fill="#9eb2b9" font-size="10.5" font-weight="700">Shields</text>
-      <text x="58" y="54" text-anchor="middle" fill="#70868e" font-size="9.5">published</text>
+      <text x="58" y="39" text-anchor="middle" fill="#9eb2b9" font-size="10.5" font-weight="700">Published</text>
+      <text x="58" y="54" text-anchor="middle" fill="#70868e" font-size="9.5">reactants</text>
       <line x1="102" y1="42" x2="148" y2="42" stroke="#84bda4" stroke-width="2"/>
       <polygon points="146,37 156,42 146,47" fill="#84bda4"/>
-      <text x="128" y="33" text-anchor="middle" fill="#84bda4" font-size="9">0.60 → 0.35</text>
+      <text x="128" y="33" text-anchor="middle" fill="#84bda4" font-size="9">60 each</text>
       <rect x="160" y="20" width="82" height="44" rx="8" fill="#142026" stroke="#84bda4" stroke-width="1.5"/>
       <text x="201" y="39" text-anchor="middle" fill="#84bda4" font-size="10.5" font-weight="700">Analogue</text>
-      <text x="201" y="54" text-anchor="middle" fill="#d4e0e4" font-size="9.5">invented effect</text>
-      <text x="130" y="79" text-anchor="middle" fill="#9eb2b9" font-size="9.5">Real RDKit neighbours, fresh hidden kinetics</text>
+      <text x="201" y="54" text-anchor="middle" fill="#d4e0e4" font-size="9.5">fresh kinetics</text>
+      <text x="130" y="79" text-anchor="middle" fill="#9eb2b9" font-size="9.5">Electronic + 3D bulk effects around Pd</text>
     </svg>
-    <p class="small" style="margin:6px 0 0">Swaps the published reactants for real chemical look-alikes (Tanimoto similarity 0.60 down to 0.35) with invented kinetic effects so memory cannot cheat.</p>
+    <p class="small" style="margin:6px 0 0">Swaps the published reactants for real look-alike analogues (60 per role, scored by electronic pull and 3D crowding around palladium) with fresh hidden effects so memory cannot cheat.</p>
   </article>
 </div>
 
-<h2 id="science"><span class="num">4</span>How we check the science (Tests &amp; Metrics)</h2>
-<p class="explain">A simulator is only useful if we test it ruthlessly against real lab data — and publish both passes and failures. Here is what every test code on the <a href="{{ url_for('results') }}">Results</a> and <a href="{{ url_for('worlds') }}">Explorer</a> pages means in plain English.</p>
+<h2 id="science"><span class="num">5</span>How we check the science</h2>
+<p class="explain">A virtual laboratory is only trustworthy if we test it honestly against real experiments — and publish both what passes and what fails. We are currently upgrading from <b>Version 2</b> to <b>Version 3</b>; here are the four plain-English tests every model must face.</p>
 
 <div class="metric-grid">
   <article class="card sage">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-      <h3>Predictive checks (M1–M8)</h3><span class="badge sage">v2 passes</span>
+      <h3>1. Predicting unseen real experiments</h3><span class="badge sage">v2 passes · v3 upcoming</span>
     </div>
-    <p class="small" style="margin:0 0 8px">We show the model only <b>50</b> real reactions from Shields et al. (2021) and ask it to predict the other <b>1,678</b> unseen experiments:</p>
+    <p class="small" style="margin:0 0 8px;color:#d4e0e4">We train the model on a subset of the 1,728 published palladium reactions (Shields et al., 2021) and grade it on all the reactions it was never shown:</p>
     <ul class="small" style="margin:0;padding-left:18px;color:#d4e0e4">
-      <li><b>M1 (Rank agreement ρ ≥ 0.6):</b> Does it put better reactions above worse ones?</li>
-      <li><b>M2 (Top-5% recall ≥ 0.4):</b> Does its predicted top 5% catch the real winners?</li>
-      <li><b>M5 (Honest uncertainty, 0.80–0.95):</b> Do its 90% error bars cover ~90% of true yields?</li>
-      <li><b>M6 (Spotting failures):</b> Can it tell dead reactions (&lt; 10% yield) from working ones?</li>
-      <li><b>M7–M8 (Beat black boxes):</b> Does it match or beat standard Gaussian-process ML?</li>
+      <li><b>Ranking:</b> Does it put higher-yielding recipes ahead of weaker ones?</li>
+      <li><b>Catching winners:</b> Does its predicted top 5% capture the real best recipes?</li>
+      <li><b>Honest error bars:</b> Do its 90% confidence intervals contain ~90% of real yields?</li>
+      <li><b>Spotting dead runs &amp; beating black boxes:</b> Can it flag failures (&lt; 10% yield) and match or outperform standard machine-learning baselines?</li>
     </ul>
+    <p class="small" style="margin:8px 0 0">Version 2 passed these checks from 50 reactions; for Version 3 we retired 50 as a fixed default and are choosing the right training size systematically before testing on real data.</p>
   </article>
 
   <article class="card orange">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-      <h3>Optimiser realism (M9)</h3><span class="badge coral">v2 fails → driving v3</span>
+      <h3>2. Real-world search difficulty</h3><span class="badge coral">Fails in v2 · fixing in v3</span>
     </div>
-    <p class="small" style="margin:0 0 8px">Even if predictions look accurate, a virtual world might still be <b>too easy</b> to optimise.</p>
-    <p class="small" style="margin:0;color:#d4e0e4">M9 runs real search algorithms inside our worlds and on the real Shields grid. In version 2, optimisers found the top conditions roughly <b>twice as fast</b> in simulation as on the real data. Reporting that honest failure is why Version 3 is being built.</p>
+    <p class="small" style="margin:0 0 8px;color:#d4e0e4">Accurate predictions are not enough — a simulated landscape can still be <b>too smooth and easy</b> for an AI to solve.</p>
+    <p class="small" style="margin:0;color:#d4e0e4">We run real optimisation algorithms inside our virtual worlds and compare them head-to-head with running the exact same search on the real laboratory dataset. Version 2 <b>Fails</b> this check{% if head and head.m9 == 'fail' %} (optimiser check M9 in the <a href="{{ url_for('report', name='phase1_version3_proposal') }}">Version 3 diagnosis</a>){% endif %}: optimisers found top conditions roughly <b>twice as fast</b> in simulation as on real chemistry. Closing this realism gap is the main reason Version 3 is being built.</p>
   </article>
 
   <article class="card teal">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-      <h3>Landscape fingerprint (M10)</h3><span class="badge ocean">Shown in 3D Explorer</span>
+      <h3>3. Ranking new ligands &amp; how much data is enough</h3><span class="badge ocean">Running now for v3</span>
     </div>
-    <p class="small" style="margin:0;color:#d4e0e4">Compares the shape of any individual core world against the real Shields dataset on five numbers: how wide the near-best region is, how many reactions are inactive, how many random tries it takes to get close, how many false local peaks exist, and how much of the variation comes from chemistry versus random ligand quirks.</p>
+    <p class="small" style="margin:0 0 8px;color:#d4e0e4">Before Version 3 touches the real validation set, we test it across hundreds of simulated worlds where we know the exact hidden rules — scaling from <b>100 to 800 experiments</b> and <b>6 to 48 distinct ligands</b>.</p>
+    <p class="small" style="margin:0;color:#d4e0e4">Crucially, we measure whether the model can <b>rank 12 completely unseen ligands</b> from worst to best and identify which physical properties actually drive the reaction — not merely guess solvent or temperature effects. Two untouched real laboratory ligands (256 runs) are kept sealed for a single final real-world test.</p>
   </article>
 
   <article class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
-      <h3>Simulation-Based Calibration (SBC)</h3><span class="badge sand">Maths self-test</span>
+      <h3>4. Maths self-tests &amp; landscape shape checks</h3><span class="badge sand">Built-in safeguards</span>
     </div>
-    <p class="small" style="margin:0;color:#d4e0e4">Before trusting real-data fits, we simulate fake datasets where we <i>know</i> the hidden parameters, fit our Bayesian model, and check where the true value lands inside its uncertainty range. If the sampler has no bugs or bias, every histogram on the Results page stays flat along the dashed sand line.</p>
+    <p class="small" style="margin:0 0 8px;color:#d4e0e4"><b>Testing the maths first:</b> Like checking a thermometer in ice water before using it on a reaction, we generate fake datasets with known answers, run our fitting engine, and verify that the true values land evenly inside its uncertainty ranges — catching bugs or bias before touching real data.</p>
+    <p class="small" style="margin:0;color:#d4e0e4"><b>Per-world health check:</b> Every seed in the <a href="{{ url_for('worlds') }}">3D Explorer</a> compares its own landscape shape (dead-zone share, winning-zone width, trap peaks and random-search tries) directly against the real dataset.</p>
   </article>
 </div>
 
-<h2 id="engine"><span class="num">5</span>Under the hood: how worlds model chemistry</h2>
-<p class="explain">Rather than a pure black box, GymLab uses a <b>grey-box kinetic model</b> (Version 3) built so it can explain why a reaction works and generate new, unseen ligands cautiously.</p>
+<h2 id="engine"><span class="num">6</span>Under the hood: how worlds model chemistry</h2>
+<p class="explain">Instead of an opaque black box, every GymLab world runs a small physical simulation of competing chemical reactions. Here is how Version 3 turns real molecules into realistic yields — without needing any statistics jargon.</p>
+
 <div class="svg-box">
-  <svg viewBox="0 0 920 176" role="img" aria-label="Three stages of the Version 3 chemistry engine: 20 kraken DFT descriptors filtered by a regularised horseshoe prior, explored by the NUTS Bayesian sampler, feeding three competing reaction rates with a two-gate safe ligand domain.">
+  <svg viewBox="0 0 920 206" role="img" aria-label="Three stages of how Version 3 models chemistry: measure 20 physical properties per ligand, apply a relevance filter that quiets irrelevant noise while letting real drivers act across many plausible worlds, and feed three competing reaction rates inside a strict safe neighbourhood of known ligands.">
     <defs>
       <marker id="arr-eng" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
         <path d="M 1 1 L 9 5 L 1 9 z" fill="#7cbcc6"/>
       </marker>
     </defs>
-    <!-- Box 1 -->
-    <rect x="14" y="18" width="276" height="140" rx="12" fill="#18252c" stroke="#4f94a1" stroke-width="1.4"/>
-    <text x="30" y="42" fill="#7cbcc6" font-size="11" font-weight="700" letter-spacing="0.06em">1. MOLECULE DESCRIPTORS</text>
-    <text x="30" y="64" fill="#e8eef0" font-size="13.5" font-weight="700">20 properties + Horseshoe prior</text>
-    <text x="30" y="88" fill="#9eb2b9" font-size="11.5">Each ligand has 20 quantum properties</text>
-    <text x="30" y="105" fill="#9eb2b9" font-size="11.5">(size, cone angle, electronics) from kraken.</text>
-    <text x="30" y="128" fill="#d4e0e4" font-size="11.5">The <tspan fill="#84bda4" font-weight="700">horseshoe</tspan> squashes irrelevant ones</text>
-    <text x="30" y="144" fill="#d4e0e4" font-size="11.5">to zero while letting real drivers act.</text>
 
-    <line x1="290" y1="88" x2="318" y2="88" stroke="#7cbcc6" stroke-width="2" marker-end="url(#arr-eng)"/>
+    <!-- Panel 1: Physical measurements -->
+    <rect x="12" y="16" width="276" height="174" rx="12" fill="#18252c" stroke="#4f94a1" stroke-width="1.4"/>
+    <text x="28" y="40" fill="#7cbcc6" font-size="11" font-weight="700" letter-spacing="0.06em">1. MEASURE THE MOLECULES</text>
+    <text x="28" y="62" fill="#e8eef0" font-size="13.5" font-weight="700">20 physical properties per ligand</text>
+    <text x="28" y="84" fill="#9eb2b9" font-size="11.5">Instead of memorising names, the model</text>
+    <text x="28" y="101" fill="#9eb2b9" font-size="11.5">reads size, 3D crowding and electronic</text>
+    <text x="28" y="118" fill="#9eb2b9" font-size="11.5">properties for 1,558 real phosphines.</text>
+    <rect x="28" y="136" width="72" height="36" rx="7" fill="#142026" stroke="rgba(124,188,198,0.35)"/>
+    <text x="64" y="158" text-anchor="middle" fill="#7cbcc6" font-size="10.5" font-weight="700">3D Bulk</text>
+    <rect x="110" y="136" width="78" height="36" rx="7" fill="#142026" stroke="rgba(132,189,164,0.35)"/>
+    <text x="149" y="158" text-anchor="middle" fill="#84bda4" font-size="10.5" font-weight="700">Electronics</text>
+    <rect x="198" y="136" width="74" height="36" rx="7" fill="#142026" stroke="rgba(212,163,115,0.35)"/>
+    <text x="235" y="158" text-anchor="middle" fill="#d4a373" font-size="10.5" font-weight="700">Solvent/T</text>
 
-    <!-- Box 2 -->
-    <rect x="324" y="18" width="276" height="140" rx="12" fill="#18252c" stroke="#84bda4" stroke-width="1.4"/>
-    <text x="340" y="42" fill="#84bda4" font-size="11" font-weight="700" letter-spacing="0.06em">2. BAYESIAN SAMPLER (NUTS)</text>
-    <text x="340" y="64" fill="#e8eef0" font-size="13.5" font-weight="700">Honest uncertainty, not one guess</text>
-    <text x="340" y="88" fill="#9eb2b9" font-size="11.5">Instead of guessing one "winner", NUTS</text>
-    <text x="340" y="105" fill="#9eb2b9" font-size="11.5">collects thousands of plausible worlds</text>
-    <text x="340" y="122" fill="#9eb2b9" font-size="11.5">consistent with the lab measurements.</text>
-    <text x="340" y="144" fill="#84bda4" font-size="11.5">Disagreement = honest error bars.</text>
+    <line x1="288" y1="103" x2="316" y2="103" stroke="#7cbcc6" stroke-width="2" marker-end="url(#arr-eng)"/>
 
-    <line x1="600" y1="88" x2="628" y2="88" stroke="#7cbcc6" stroke-width="2" marker-end="url(#arr-eng)"/>
+    <!-- Panel 2: Relevance filter + many plausible worlds -->
+    <rect x="322" y="16" width="278" height="174" rx="12" fill="#18252c" stroke="#84bda4" stroke-width="1.4"/>
+    <text x="338" y="40" fill="#84bda4" font-size="11" font-weight="700" letter-spacing="0.06em">2. FILTER NOISE &amp; KEEP UNCERTAINTY</text>
+    <text x="338" y="62" fill="#e8eef0" font-size="13.5" font-weight="700">Only real drivers stand out</text>
+    <text x="338" y="84" fill="#9eb2b9" font-size="11.5">Most properties get quieted near zero;</text>
+    <text x="338" y="101" fill="#9eb2b9" font-size="11.5">strong chemical effects pass through.</text>
+    <!-- Mini bar visual showing 2 tall green bars + quiet grey noise bars -->
+    <line x1="338" y1="164" x2="582" y2="164" stroke="rgba(168,194,202,0.28)"/>
+    <rect x="344" y="159" width="12" height="5" rx="2" fill="#70868e"/>
+    <rect x="362" y="158" width="12" height="6" rx="2" fill="#70868e"/>
+    <rect x="380" y="122" width="14" height="42" rx="3" fill="#84bda4"/>
+    <rect x="400" y="160" width="12" height="4" rx="2" fill="#70868e"/>
+    <rect x="418" y="159" width="12" height="5" rx="2" fill="#70868e"/>
+    <rect x="436" y="160" width="12" height="4" rx="2" fill="#70868e"/>
+    <rect x="454" y="130" width="14" height="34" rx="3" fill="#7cbcc6"/>
+    <rect x="474" y="159" width="12" height="5" rx="2" fill="#70868e"/>
+    <rect x="492" y="160" width="12" height="4" rx="2" fill="#70868e"/>
+    <rect x="510" y="158" width="12" height="6" rx="2" fill="#70868e"/>
+    <rect x="528" y="160" width="12" height="4" rx="2" fill="#70868e"/>
+    <rect x="546" y="159" width="12" height="5" rx="2" fill="#70868e"/>
+    <rect x="564" y="160" width="12" height="4" rx="2" fill="#70868e"/>
+    <text x="338" y="179" fill="#84bda4" font-size="10">Tall = true drivers</text>
+    <text x="582" y="179" text-anchor="end" fill="#9eb2b9" font-size="10">Flat = quieted noise</text>
 
-    <!-- Box 3 -->
-    <rect x="634" y="18" width="272" height="140" rx="12" fill="#18252c" stroke="#d4a373" stroke-width="1.4"/>
-    <text x="650" y="42" fill="#d4a373" font-size="11" font-weight="700" letter-spacing="0.06em">3. KINETICS &amp; SAFE DOMAIN</text>
-    <text x="650" y="64" fill="#e8eef0" font-size="13.5" font-weight="700">3 competing rates + two gates</text>
-    <text x="650" y="88" fill="#9eb2b9" font-size="11.5">Product, side-product and decomposition</text>
-    <text x="650" y="105" fill="#9eb2b9" font-size="11.5">race against each other to set yield.</text>
-    <text x="650" y="128" fill="#d4e0e4" font-size="11.5">New ligands stay <tspan fill="#d4a373" font-weight="700">in-domain</tspan> only if inside</text>
-    <text x="650" y="144" fill="#d4e0e4" font-size="11.5">both the 20D range and neighbour distance.</text>
+    <line x1="600" y1="103" x2="628" y2="103" stroke="#7cbcc6" stroke-width="2" marker-end="url(#arr-eng)"/>
+
+    <!-- Panel 3: Competing rates + safe neighbourhood -->
+    <rect x="634" y="16" width="274" height="174" rx="12" fill="#18252c" stroke="#d4a373" stroke-width="1.4"/>
+    <text x="650" y="40" fill="#d4a373" font-size="11" font-weight="700" letter-spacing="0.06em">3. COMPETING RATES &amp; SAFE ZONE</text>
+    <text x="650" y="62" fill="#e8eef0" font-size="13.5" font-weight="700">3 reactions race + strict boundary</text>
+    <text x="650" y="84" fill="#9eb2b9" font-size="11.5">Yield comes from a race between:</text>
+    <text x="650" y="103" fill="#84bda4" font-size="11.5">• Desired product formation</text>
+    <text x="650" y="120" fill="#d4a373" font-size="11.5">• Unwanted side reaction</text>
+    <text x="650" y="137" fill="#d4827a" font-size="11.5">• Catalyst breaking down</text>
+    <rect x="650" y="148" width="242" height="30" rx="8" fill="#142026" stroke="rgba(212,163,115,0.4)"/>
+    <text x="771" y="167" text-anchor="middle" fill="#d4a373" font-size="10.5" font-weight="700">80 closest new ligands stay in-domain</text>
   </svg>
-  <p class="svg-caption">Every new ligand outside those two domain gates (decision D-086) is clearly flagged as <b>extrapolation</b> in the 3D explorer, because linear slopes cannot be trusted far from the fitted Shields phosphines.</p>
 </div>
 
-<h2 id="words"><span class="num">6</span>Six words you need</h2>
+<div class="metric-grid">
+  <article class="card">
+    <h3>Why a physical model instead of a pure black box?</h3>
+    <p class="small" style="margin:0;color:#d4e0e4">In a real flask, yield is the outcome of a race between making your product, making side-products, and killing your catalyst. Modelling those three competing rates directly means temperature, concentration and reaction time behave like real chemistry — and every hidden world has an actual mechanism an AI can discover.</p>
+  </article>
+
+  <article class="card">
+    <h3>How it avoids inventing fake patterns</h3>
+    <p class="small" style="margin:0;color:#d4e0e4">If you hand an ordinary model 20 molecular properties and only a small set of tested ligands, it can easily overfit noise and credit the wrong property. GymLab uses a built-in relevance filter that assumes by default most properties do almost nothing — quieting noisy ones toward zero while letting genuinely strong chemical drivers stand out clearly.</p>
+  </article>
+
+  <article class="card">
+    <h3>Honest uncertainty instead of one lucky guess</h3>
+    <p class="small" style="margin:0;color:#d4e0e4">When two chemical properties rise and fall together across the tested ligands, no experiment has yet proved which one is responsible. Rather than guessing one formula, GymLab's fitting engine keeps thousands of plausible worlds that all agree with the lab data. For familiar molecules they agree; for unfamiliar ones they diverge, widening the error bars honestly.</p>
+  </article>
+
+  <article class="card">
+    <h3>Staying inside the safe chemical neighbourhood</h3>
+    <p class="small" style="margin:0;color:#d4e0e4">Because no 20 numbers capture 100% of chemistry, each ligand also shares subtle quirks with close chemical cousins. When swapping in new phosphines from the 1,558-ligand library, GymLab only marks a ligand as <b>in-domain</b> if all 20 of its properties sit inside the known training range <i>and</i> it stays close to a known ligand (80 strictly safe new ligands, still giving tens of trillions of fresh 12-ligand screens). Anything further out is clearly flagged as extrapolation.</p>
+  </article>
+</div>
+
+<h2 id="words"><span class="num">7</span>Six words you need</h2>
 <dl class="terms-simple">
   <dt>World</dt><dd>A simulated reaction built from competing kinetic rates. Every parameter and true yield stays hidden while you play.</dd>
   <dt>Experiment card</dt><dd>The brief given to the player: the goal (highest yield), the 5 factors and their allowed levels, the batch size (5) and the total budget (50).</dd>
@@ -299,23 +415,11 @@ GymLab's six dials each bend the hidden world in a different, realistic way from
   <dt>Score (Regret)</dt><dd>How close your best chosen recipe came to the true optimum (<b>0</b> = found the exact best; <b>1</b> = no better than an average random reaction), how quickly you got there (<b>regret area</b>), and how many distinct <b>top-1%</b> winners you discovered.</dd>
 </dl>
 
-<h2 id="steps"><span class="num">7</span>Use the site in four steps</h2>
-<div class="tiles">
-  <a class="tile purple" href="{{ url_for('worlds') }}"><div class="icon" aria-hidden="true">1</div><h3>Look at a world</h3>
-  <p>Inspect a yield surface in 3D, swap in new kraken ligands, turn the six dials, press Compute and watch the landscape reshape.</p><span class="go">Open the explorer →</span></a>
-  <a class="tile green" href="{{ url_for('play') }}"><div class="icon" aria-hidden="true">2</div><h3>Play one yourself</h3>
-  <p>Pick 5 reactions per round against a hidden world, read noisy yields, try to beat 50 runs, and see your score explained.</p><span class="go">Play a world →</span></a>
-  <a class="tile orange" href="{{ url_for('api_doc') }}"><div class="icon" aria-hidden="true">3</div><h3>Connect your AI</h3>
-  <p>Hook up an LLM or Bayesian-optimisation agent over four simple JSON endpoints: start, run a batch, read history, finish.</p><span class="go">Read the API →</span></a>
-  <a class="tile teal" href="{{ url_for('results') }}"><div class="icon" aria-hidden="true">4</div><h3>Check the science</h3>
-  <p>Inspect real-data prediction charts, learning curves and SBC maths checks alongside standard machine-learning baselines.</p><span class="go">Open the results →</span></a>
-</div>
-
 <h2 id="faq"><span class="num">8</span>Common questions</h2>
 <details class="more"><summary>Is this real chemistry?</summary>
-<p>The worlds are mathematical models, not a wet lab. They are grounded in a real palladium-catalysed direct arylation reaction with 1,728 published experiments (Shields et al., 2021). Fitted on only 50 of those experiments, the version 2 model ranks the other 1,678 in strong agreement with real yields (ρ ≈ 0.7) and beats black-box Gaussian processes on most checks. A second world, photocatalytic hydrogen production, arrives in Phase 2.</p></details>
+<p>The worlds are mathematical models, not a wet lab. They are grounded in a real palladium-catalysed direct arylation reaction with 1,728 published experiments (Shields et al., 2021). Version 2 ranked unseen experiments in strong agreement with real yields and beat black-box machine learning on most checks, while Version 3 is currently under validation to match real-world optimiser difficulty too. A second world, photocatalytic hydrogen production, arrives in Phase 2.</p></details>
 <details class="more"><summary>What does "Prior draw" versus "Fitted to Shields" mean?</summary>
-<p>A <b>prior draw</b> is a plausible synthetic palladium reaction sampled from the model's chemistry rules before fitting to the full 1,728-reaction Shields grid — ideal for exploring how dials work and testing agents without leaking the published optimum. <b>Fitted to Shields</b> draws worlds anchored directly to the real data once the Version 3 full-grid fit passes all convergence checks.</p></details>
+<p>A <b>prior draw</b> is a plausible synthetic palladium reaction sampled from the model's chemistry rules before anchoring to the full 1,728-reaction dataset — ideal for exploring how dials work and testing agents without leaking the published optimum. <b>Fitted to Shields</b> draws worlds anchored directly to the real data once Version 3 passes all validation and convergence checks.</p></details>
 <details class="more"><summary>What is hidden from the player?</summary>
 <p>The kinetic rate constants, the noiseless true yields, the winning condition, and any extra mechanism added by the dials. Players see only the experiment card and their own measurements. Explorer seeds (1–999,999) are strictly separated from scored episode seeds so no one can peek at a game world in 3D.</p></details>
 <details class="more"><summary>Who is GymLab for?</summary>
