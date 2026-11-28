@@ -1,18 +1,100 @@
 {% extends "base.html" %}
 {% block title %}Results{% endblock %}
 {% block content %}
-<p class="eyebrow">Catalysis model{% if nums.version %}, version {{ nums.version }}{% endif %} · real-data checks</p>
-<h1>Does the model predict real experiments it never saw?</h1>
-<p class="lead">To earn trust, we hide 1,678 real laboratory experiments from the Shields et al. (2021) palladium dataset,
-train GymLab's grey-box model on only <b>50</b> reactions, and test how accurately it predicts the remaining 1,678 — head-to-head
-against two standard black-box Gaussian Process (GP) machine-learning baselines.</p>
+<p class="eyebrow">Validation &amp; ongoing Version 3 study</p>
+<h1>How well do GymLab's worlds match real chemistry?</h1>
+<p class="lead">We publish every test openly — both passes and failures. Right now GymLab is upgrading from
+<b>Version 2</b> (which predicted unseen yields accurately but proved too easy for AI optimisers) to <b>Version 3</b>,
+currently running a large simulation study to determine how many experiments and distinct ligands are needed before
+running Version 3's final real-data validation.</p>
+
+<nav class="toc-pills" aria-label="On this page">
+  <a href="#v3">Version 3 &amp; Arm B (running now)</a>
+  <a href="#v2">Version 2 real-data baseline</a>
+  <a href="#curve">Learning curve</a>
+  <a href="#scorecard">Full scorecard</a>
+  <a href="#sbc">Maths self-test (SBC)</a>
+</nav>
+
+<h2 id="v3"><span class="num">1</span>Version 3 &amp; the ongoing data-requirements study (Arm B)</h2>
+<p class="explain">Before touching the real Shields outcomes with Version 3, we test our upgraded chemistry engine on hundreds of simulated worlds where the exact hidden rules are known — answering how much data is truly required to identify which molecular properties drive a reaction and rank brand-new ligands.</p>
+
+<div class="svg-box">
+  <svg viewBox="0 0 920 130" role="img" aria-label="Validation roadmap: Version 2 passed predictive checks but failed optimiser difficulty; Version 3 Arm B simulation study is running now across 100 to 800 experiments and 6 to 48 ligands; Version 3 real-data validation and final 2-ligand test come next.">
+    <defs>
+      <marker id="res-arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#7cbcc6"/>
+      </marker>
+    </defs>
+    <rect x="12" y="14" width="276" height="102" rx="12" fill="#18252c" stroke="#84bda4" stroke-width="1.4"/>
+    <text x="28" y="38" fill="#84bda4" font-size="11" font-weight="700" letter-spacing="0.06em">DONE · VERSION 2 BASELINE</text>
+    <text x="28" y="60" fill="#e8eef0" font-size="13" font-weight="700">Predictions pass · Optimiser fails</text>
+    <text x="28" y="81" fill="#9eb2b9" font-size="11.2">Strong ranking on 1,678 unseen runs (ρ ≈ 0.69),</text>
+    <text x="28" y="98" fill="#d4827a" font-size="11.2">but AI optimisers solve it ~2× too fast.</text>
+
+    <line x1="288" y1="65" x2="318" y2="65" stroke="#7cbcc6" stroke-width="2" marker-end="url(#res-arr)"/>
+
+    <rect x="324" y="14" width="286" height="102" rx="12" fill="#18252c" stroke="#d4a373" stroke-width="1.8"/>
+    <text x="340" y="38" fill="#d4a373" font-size="11" font-weight="700" letter-spacing="0.06em">RUNNING NOW · VERSION 3 (ARM B)</text>
+    <text x="340" y="60" fill="#e8eef0" font-size="13" font-weight="700">100–800 runs · 6–48 ligands</text>
+    <text x="340" y="81" fill="#9eb2b9" font-size="11.2">Finding how much data identifies true drivers</text>
+    <text x="340" y="98" fill="#84bda4" font-size="11.2">and ranks 12 completely unseen ligands.</text>
+
+    <line x1="610" y1="65" x2="640" y2="65" stroke="#7cbcc6" stroke-width="2" marker-end="url(#res-arr)"/>
+
+    <rect x="646" y="14" width="262" height="102" rx="12" fill="#18252c" stroke="#4f94a1" stroke-width="1.4" stroke-dasharray="5 3"/>
+    <text x="662" y="38" fill="#7cbcc6" font-size="11" font-weight="700" letter-spacing="0.06em">NEXT · VERSION 3 REAL VALIDATION</text>
+    <text x="662" y="60" fill="#e8eef0" font-size="13" font-weight="700">Pre-registered real-data test</text>
+    <text x="662" y="81" fill="#9eb2b9" font-size="11.2">Re-test predictions, optimiser difficulty &amp;</text>
+    <text x="662" y="98" fill="#9eb2b9" font-size="11.2">final sealed test on 2 unseen real ligands.</text>
+  </svg>
+</div>
+
+<div class="metric-grid">
+  <article class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+      <h3>50 experiments retired as default</h3><span class="badge sand">Key Arm B finding</span>
+    </div>
+    <p class="small" style="margin:0;color:#d4e0e4">In the first simulation round (12 ligands, 50 experiments, {{ arm_b.p0_accepted or '170/240' }} accepted fits), overall yield prediction looked strong (rank agreement ~0.82), yet only <b>12 of 170</b> fits could pin down even a single active ligand property among the 20 candidates. Because 50 runs is clearly too small to identify mechanisms, the study now sweeps <b>100, 400 and 800 experiments</b> across <b>6, 12, 24 and 48 ligands</b> (880 grid fits + component-count checks + a sensitivity check at looser sparsity).</p>
+  </article>
+
+  <article class="card sage">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+      <h3>Relevance filter beats black-box ARD</h3><span class="badge sage">{{ arm_b.ard_fits or 1520 }} ARD fits done</span>
+    </div>
+    <p class="small" style="margin:0;color:#d4e0e4">We tested a fast Gaussian-process variable selector (ARD) head-to-head against Version 3's built-in relevance filter (regularised horseshoe, chosen <code>p0 = {{ arm_b.chosen_p0 or 1 }}</code>) on the exact same worlds. Across every 12-ligand cell, ARD's precision stayed between <b>0.14 and 0.59</b> (failing the pre-registered <code>0.80</code> floor by flagging too many wrong properties), so the relevance filter stays.</p>
+  </article>
+
+  <article class="card teal">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+      <h3>Honest ranking of 12 unseen ligands</h3><span class="badge ocean">Upgraded metric</span>
+    </div>
+    <p class="small" style="margin:0;color:#d4e0e4">We caught a subtle flaw in our earlier new-ligand check: ranking all recipes together lets base, solvent and temperature dominate even if the unseen ligands themselves are ordered poorly. The running study now scores <b>ligand-level rank agreement</b> across <b>12 held-out ligands</b> per world and whether the model picks the single best unseen ligand.</p>
+  </article>
+
+  <article class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px">
+      <h3>Strict safe ligand zone &amp; upgraded substrates</h3><span class="badge sage">Live in v3</span>
+    </div>
+    <p class="small" style="margin:0;color:#d4e0e4">New phosphine ligands are now restricted to the <b>80 strict two-gate neighbours</b> inside both the 20-property Shields range and nearest-neighbour distance (92 total in-domain, visible in the <a href="{{ url_for('worlds') }}">3D Explorer</a>). Analogue substrates now use <b>60 molecules per role</b> scored with Hammett electronics and 3D steric bulk around palladium.</p>
+  </article>
+</div>
+
+<p style="margin:8px 0 24px">
+  {% if arm_b.has_arm_b %}<a class="button ghost" href="{{ url_for('report', name='phase1_data_requirements_arm_b') }}">Arm B report (interim)</a>{% endif %}
+  {% if arm_b.has_ard %}<a class="button ghost" href="{{ url_for('report', name='phase1_data_requirements_ard') }}">ARD comparison report</a>{% endif %}
+  <a class="button ghost" href="{{ url_for('report', name='phase1_version3_proposal') }}">Version 3 design proposal</a>
+</p>
+
+<h2 id="v2"><span class="num">2</span>Version {{ nums.version or 2 }} real-data baseline (completed benchmark)</h2>
+<p class="explain">Until Version 3 completes Arm B and runs its pre-registered real-data validation, the charts below show our latest completed real-data benchmark (<b>Version {{ nums.version or 2 }}</b>): trained on <b>50</b> real Shields experiments and scored on the remaining <b>1,678</b> unseen reactions against two standard Gaussian Process (GP) black boxes.</p>
 
 <div class="callout">
-  <b>How to read the four charts below:</b> each dot is one separate 50-experiment training split ({{ nums.n50_accepted }} of {{ nums.n50 }} fits passed convergence checks; hover any dot to inspect its exact score). The thick vertical bar is the <b>median</b>, printed on the right. The dashed sage line — or shaded sage band on M5 — marks the pre-registered <b>pass target</b>. Further right is better on M1, M2 and M6; landing inside the shaded 0.80–0.95 band is the goal on M5.
+  <b>How to read the four charts:</b> each dot is one 50-experiment training split ({{ nums.n50_accepted }} of {{ nums.n50 }} fits passed convergence checks; hover any dot to inspect its score). The thick vertical bar is the <b>median</b> (printed on the right). The dashed sage line — or shaded sage band on error-bar coverage — marks the pre-registered <b>pass target</b>.
 </div>
 
 <div class="legend">
-  <span class="key grey"></span>Grey box (GymLab kinetic model)
+  <span class="key grey"></span>Grey box (GymLab kinetic model, v{{ nums.version or 2 }})
   <span class="key gpd"></span>Black box: GP on descriptors
   <span class="key gpo"></span>Black box: GP on one-hot levels
 </div>
@@ -20,32 +102,32 @@ against two standard black-box Gaussian Process (GP) machine-learning baselines.
 <div class="charts">
   <figure class="card">
     <figcaption>Rank agreement with real yields (M1)
-      <span class="cap-sub">Spearman ρ: if you rank all 1,678 unseen reactions from worst to best, how closely does the model's order match reality? Pass ≥ 0.60.</span>
+      <span class="cap-sub">Spearman ρ: if you order all 1,678 unseen reactions from worst to best, how closely does the model match reality? Pass ≥ 0.60.</span>
     </figcaption>
     {{ charts.m1 | safe }}
   </figure>
   <figure class="card">
     <figcaption>Share of the real top 5% found (M2)
-      <span class="cap-sub">Of the ~84 truly highest-yielding reactions in the dataset, what fraction sit inside the model's predicted top 5%? Pass ≥ 0.40.</span>
+      <span class="cap-sub">Of the ~84 highest-yielding real recipes, what fraction sit inside the model's predicted top 5%? Pass ≥ 0.40.</span>
     </figcaption>
     {{ charts.m2 | safe }}
   </figure>
   <figure class="card">
-    <figcaption>90% intervals: share of real yields inside (M5; pass 0.80–0.95)
-      <span class="cap-sub">Honest error bars: when the model draws a 90% confidence range, real yields should land inside it 80%–95% of the time (shaded sage band). Too low = overconfident; too high = overly vague.</span>
+    <figcaption>90% error-bar coverage (M5; pass 0.80–0.95)
+      <span class="cap-sub">Honest uncertainty: when the model draws a 90% range, real yields should land inside 80%–95% of the time (shaded sage band).</span>
     </figcaption>
     {{ charts.m5 | safe }}
   </figure>
   <figure class="card">
     <figcaption>Spotting reactions that fail (M6)
-      <span class="cap-sub">AUROC for separating inactive/dead recipes (&lt; 10% yield) from active ones. 0.50 is a coin flip; 1.00 is perfect separation. Pass ≥ 0.70.</span>
+      <span class="cap-sub">Separating dead recipes (&lt; 10% yield) from active ones (AUROC: 0.50 = coin flip, 1.00 = perfect). Pass ≥ 0.70.</span>
     </figcaption>
     {{ charts.m6 | safe }}
   </figure>
 </div>
 
-<h2>More data, better predictions (learning curve)</h2>
-<p class="explain">Does the model keep improving when you give it more real experiments? This chart tracks median rank agreement (M1) as the training set grows from 25 to 50 to 100 real reactions — comparing GymLab's kinetic grey box against the two black-box Gaussian processes.</p>
+<h2 id="curve"><span class="num">3</span>More data, better predictions (Version {{ nums.version or 2 }} learning curve)</h2>
+<p class="explain">Median rank agreement as the training set grows from 25 to 50 to 100 real reactions — Version 3's validation will extend this curve all the way to 800 experiments.</p>
 <figure class="card narrow">
   <figcaption>Median rank agreement (ρ) vs training budget
     <span class="cap-sub">Higher lines rank unseen reactions more accurately with fewer lab runs.</span>
@@ -53,32 +135,27 @@ against two standard black-box Gaussian Process (GP) machine-learning baselines.
   {{ curve | safe }}
 </figure>
 
-<h2>The rest of the scorecard: M3, M4, M7–M10</h2>
-<p class="explain">Beyond the four charts above, GymLab checks error magnitude, head-to-head wins against black boxes, and — crucially — whether real optimisation algorithms behave the same way inside our worlds as on real chemistry.</p>
+<h2 id="scorecard"><span class="num">4</span>Full Version {{ nums.version or 2 }} scorecard &amp; why Version 3 exists</h2>
 <div class="table-scroll">
   <table>
-    <thead><tr><th>Check</th><th>What it asks in plain English</th><th>Status (v{{ nums.version or 2 }})</th></tr></thead>
+    <thead><tr><th>Check</th><th>What it asks in plain English</th><th>Version {{ nums.version or 2 }}</th><th>Version 3 plan</th></tr></thead>
     <tbody>
-      <tr><td class="mono">M3 &amp; M4</td><td>How big is the average yield error (RMSE) across all unseen reactions and inside the top tier?</td><td><span class="badge sage">Pass</span></td></tr>
-      <tr><td class="mono">M7 &amp; M8</td><td>Does the kinetic grey box beat or match standard Gaussian-process ML on the majority of metrics, including when extrapolating to held-out conditions?</td><td><span class="badge sage">Pass (4 of 5)</span></td></tr>
-      <tr><td class="mono">M9</td><td><b>Optimiser realism:</b> if we run real search algorithms inside our dial-0 worlds versus on the real Shields grid, do they take roughly the same number of experiments to find the best conditions?</td><td><span class="badge coral">Fail (~2× too easy)</span></td></tr>
-      <tr><td class="mono">M10</td><td><b>Landscape fingerprint:</b> does a world's shape (dead share, near-best width, trap peaks) look like a real screen? Shown live for every seed in the <a href="{{ url_for('worlds') }}">3D Explorer</a>.</td><td><span class="badge ocean">Diagnostic</span></td></tr>
+      <tr><td><b>Yield error (M3 &amp; M4)</b></td><td>How small is the average yield error across all unseen runs and inside the top tier?</td><td><span class="badge sage">Pass</span></td><td>Re-tested at Arm B size</td></tr>
+      <tr><td><b>Beat black boxes (M7 &amp; M8)</b></td><td>Does the kinetic model beat or match standard Gaussian-process ML on most metrics?</td><td><span class="badge sage">Pass (4 of 5)</span></td><td>Re-tested at Arm B size</td></tr>
+      <tr><td><b>Optimiser difficulty (M9)</b></td><td>Do real search algorithms take roughly as many runs in our worlds as on the real lab dataset?</td><td><span class="badge coral">Fail (~2× too easy)</span></td><td>Primary target of Version 3</td></tr>
+      <tr><td><b>Landscape shape (M10)</b></td><td>Does a world's shape (dead share, winning target, trap peaks) match a real screen?</td><td><span class="badge ocean">Live in Explorer</span></td><td>Live side-by-side in <a href="{{ url_for('worlds') }}">Worlds</a></td></tr>
     </tbody>
   </table>
 </div>
 
-<div class="callout sand">
-  <b>Why M9 matters (and why we show the failure openly):</b> Version 2 predicts real yields well (M1–M8 pass), yet optimisers still solve its base worlds about twice as fast as the real Shields reaction because its surface is slightly too smooth and regular. Fixing M9 — with 20 kraken ligand descriptors under a regularised horseshoe prior, bounded noise, and a strict two-gate ligand domain — is the focus of <a href="{{ url_for('report', name='phase1_version3_proposal') }}">Version 3</a>.
-</div>
-
-<h2>Simulation-based calibration (SBC)</h2>
-<p class="explain">{{ nums.sbc_n }} simulated data sets, {{ nums.sbc_accepted }} usable fits. {{ nums.sbc_flagged }} of {{ nums.sbc_params }} parameters depart from flat at p &lt; 0.01.</p>
+<h2 id="sbc"><span class="num">5</span>Maths self-test: Simulation-based calibration (SBC)</h2>
+<p class="explain">Version {{ nums.version or 2 }} check: {{ nums.sbc_n }} simulated data sets, {{ nums.sbc_accepted }} usable fits. {{ nums.sbc_flagged }} of {{ nums.sbc_params }} parameters depart from flat at p &lt; 0.01. Version 3 will rerun SBC at the calibration size chosen by Arm B.</p>
 <div class="callout sage">
-  <b>What is SBC in simple words?</b> Think of testing a thermometer in ice water before using it on a real reaction. We generate {{ nums.sbc_n }} fake datasets where we <i>know</i> the exact hidden truth, run our Bayesian sampler (NUTS), and check where the true value lands inside the sampler's ranked guesses. If the maths and code have no bugs or bias, every mini-histogram below stays roughly flat along the dashed sand line.
+  <b>What is this check in plain words?</b> Like testing a thermometer in ice water before using it on a real reaction, we generate {{ nums.sbc_n }} fake datasets where we <i>know</i> the exact hidden truth, run our Bayesian fitting engine, and check where the true value lands inside its uncertainty ranges. If the maths and code have no hidden bias, every mini-histogram stays roughly flat along the dashed sand line.
 </div>
 <figure class="card">{{ sbc | safe }}</figure>
 
-<p style="margin-top:18px">{% if head.report %}<a class="button ghost" href="{{ url_for('report', name=head.report) }}">Full validation report</a>{% endif %}
+<p style="margin-top:18px">{% if head.report %}<a class="button ghost" href="{{ url_for('report', name=head.report) }}">Version {{ nums.version or 2 }} validation report</a>{% endif %}
 {% if head.sbc_report %}<a class="button ghost" href="{{ url_for('report', name=head.sbc_report) }}">SBC report</a>{% endif %}
-<a class="button ghost" href="{{ url_for('home') }}#science">Plain-English test guide</a></p>
+<a class="button ghost" href="{{ url_for('dev_docs') }}">All Dev Docs &amp; reports</a></p>
 {% endblock %}

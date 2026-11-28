@@ -1,70 +1,92 @@
 {% extends "base.html" %}
 {% block title %}Play{% endblock %}
 {% block content %}
-<p class="eyebrow">Interactive console · play the hidden world</p>
-<h1>Play a world</h1>
-<p class="lead">You receive the exact experiment card an AI agent gets: five reaction factors, batches of up to 5 experiments,
-and a total budget of 50. Choose recipes round by round, interpret noisy lab yields, and finish when ready to see how close
-you came to the hidden true optimum.</p>
+<div id="play-lobby">
+  <p class="eyebrow">Virtual Lab Challenge · beat the hidden reaction</p>
+  <h1>Play a hidden chemistry world</h1>
+  <p class="lead">You have <b>50 experiments</b> (run in plates of up to 5 vials at a time) to discover the highest-yielding recipe inside a secret palladium reaction. Pick a mission below — or customise the difficulty dials — and see how close you get to the hidden optimum!</p>
 
-<div class="cards two">
-  <form method="post" action="{{ url_for('play_start') }}" class="card start" style="max-width:none">
-    <h3>Configure your hidden world</h3>
-    <label for="config">Chemistry</label>
-    <select id="config" name="config">{% for c in playable %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
-    <p class="small" style="margin:6px 0 0"><b>Difficulty dials.</b> Each makes the hidden world harder in its own way; leave all <b>Off</b> for your first game (a clean base world drawn from the model's priors).</p>
+  <h2><span class="num">1</span>Choose a mission preset</h2>
+  <div class="mission-grid" role="group" aria-label="Mission presets">
+    <button type="button" class="mission-card selected" data-dials='{"sparsity":0,"roughness":0,"noise":0,"alignment":0,"hidden":0,"substrate":0}'>
+      <div class="mission-top"><span class="badge sage">Starter</span><span class="mission-stars">★☆☆</span></div>
+      <h3>Apprentice Chemist</h3>
+      <p>A clean, realistic hidden palladium reaction. Ideal for your first run to learn the 5-factor rhythm and spot trends.</p>
+      <div class="mission-tags"><span class="badge ocean">All dials off</span></div>
+    </button>
+
+    <button type="button" class="mission-card" data-dials='{"sparsity":0.5,"roughness":0.5,"noise":0,"alignment":0,"hidden":0,"substrate":0}'>
+      <div class="mission-top"><span class="badge ocean">Explorer</span><span class="mission-stars">★★☆</span></div>
+      <h3>Needle in a Haystack</h3>
+      <p>Most recipes flop and false local peaks try to trap you. Screen broadly in Round 1 before zooming in!</p>
+      <div class="mission-tags"><span class="badge sand">Sparsity 0.5</span><span class="badge ocean">Roughness 0.5</span></div>
+    </button>
+
+    <button type="button" class="mission-card" data-dials='{"sparsity":0,"roughness":0,"noise":0.5,"alignment":0,"hidden":0.5,"substrate":0}'>
+      <div class="mission-top"><span class="badge sand">Detective</span><span class="mission-stars">★★☆</span></div>
+      <h3>Messy Wet Lab</h3>
+      <p>Noisy readings, occasional failed vials, and an unannounced second chemical pathway hiding in the data.</p>
+      <div class="mission-tags"><span class="badge sand">Noise 0.5</span><span class="badge ocean">Hidden path 0.5</span></div>
+    </button>
+
+    <button type="button" class="mission-card" data-dials='{"sparsity":0.5,"roughness":0,"noise":0,"alignment":1,"hidden":0,"substrate":0.5}'>
+      <div class="mission-top"><span class="badge coral">Hard Mode</span><span class="mission-stars">★★★</span></div>
+      <h3>Blind Discovery</h3>
+      <p>Chemical names are anonymised, textbook intuition is flipped, and new analogue reactants replace the published ones.</p>
+      <div class="mission-tags"><span class="badge coral">Blind names</span><span class="badge sage">New substrates</span></div>
+    </button>
+  </div>
+
+  <h2><span class="num">2</span>Fine-tune difficulty &amp; enter the lab</h2>
+  <form method="post" action="{{ url_for('play_start') }}" class="card">
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:8px">
+      <div>
+        <label for="config" style="font-weight:700;margin-right:8px">Reaction system</label>
+        <select id="config" name="config">{% for c in playable %}<option value="{{ c }}">{{ c }}</option>{% endfor %}</select>
+      </div>
+      <button class="button green" type="submit" style="margin:0;padding:11px 22px;font-size:1rem">Enter the lab &amp; start episode →</button>
+    </div>
+
     {% set dials = [
-      ("sparsity", "Sparsity", "most recipes drop below 10% yield"),
-      ("roughness", "Roughness", "extra ripples and false local trap peaks"),
-      ("noise", "Noise", "noisier measurements, drift, failed runs, ceiling > 0.5"),
-      ("alignment", "Alignment", "chemical trends reversed; names hidden above 0.5"),
-      ("hidden", "Hidden phenomenon", "an unannounced second reaction pathway"),
-      ("substrate", "Substrates", "real analogue substrates with invented effects, so memory cannot cheat")] %}
-    {% for key, name, what in dials %}
-    <label for="{{ key }}">{{ name }} <span class="small">({{ what }})</span></label>
-    <select id="{{ key }}" name="{{ key }}">
-      <option value="0">Off</option>
-      <option value="0.5">Moderate (0.5)</option>
-      <option value="1">Strong (1)</option>
-    </select>
-    {% endfor %}
-    <div><button class="button orange" type="submit">Start an episode</button></div>
-    <p class="small" style="margin:4px 0 0">Every episode draws a fresh hidden world with its own secret seed. Bookmark the episode URL to return later.</p>
+      ("sparsity", "Sparsity", "Most recipes drop below 10% yield, leaving a narrow winning pocket."),
+      ("roughness", "Roughness", "Adds hills and false trap peaks across the yield surface."),
+      ("noise", "Noise", "Noisier analytical readings, drift, failed vials & ceiling (> 0.5)."),
+      ("alignment", "Alignment", "Reverses textbook chemical trends; hides chemical names above 0.5."),
+      ("hidden", "Hidden pathway", "Adds a secret second competing reaction pathway."),
+      ("substrate", "Analogue substrates", "Swaps in real look-alike reactants with fresh hidden kinetics.")] %}
+    <div class="dial-pick-grid">
+      {% for key, name, what in dials %}
+      <div class="dial-pick">
+        <label for="{{ key }}">{{ name }}</label>
+        <p>{{ what }}</p>
+        <select id="{{ key }}" name="{{ key }}">
+          <option value="0">Off</option>
+          <option value="0.5">Moderate (0.5)</option>
+          <option value="1">Strong (1.0)</option>
+        </select>
+      </div>
+      {% endfor %}
+    </div>
+
+    <p class="small" style="margin:4px 0 0">Every episode draws a fresh hidden world with its own secret seed. Bookmark the episode URL to pause and return anytime.</p>
     {% if synthetic_descriptors %}<p class="small" style="margin:4px 0 0">Worlds on this public site use seeded synthetic descriptor values for each ligand, base and solvent: the real phosphine descriptors (from the kraken database) are not yet installed on this site.</p>{% endif %}
   </form>
 
-  <article class="card">
-    <h3>What to expect when you play</h3>
-    <p class="small" style="color:#d4e0e4">Each reaction you run returns one of three realistic laboratory outcomes:</p>
-    <div class="svg-box" style="padding:10px;margin:10px 0">
-      <svg viewBox="0 0 420 96" role="img" aria-label="Three measurement outcomes: normal noisy yield percentage, below detection limit less than 1%, or failed run.">
-        <rect x="6" y="8" width="128" height="78" rx="9" fill="#18252c" stroke="#84bda4" stroke-width="1.3"/>
-        <text x="70" y="34" text-anchor="middle" fill="#84bda4" font-size="16" font-weight="800">74.2%</text>
-        <text x="70" y="54" text-anchor="middle" fill="#e8eef0" font-size="11" font-weight="700">Measured yield</text>
-        <text x="70" y="72" text-anchor="middle" fill="#9eb2b9" font-size="9.5">True yield + lab noise</text>
-
-        <rect x="146" y="8" width="128" height="78" rx="9" fill="#18252c" stroke="#d4a373" stroke-width="1.3"/>
-        <text x="210" y="34" text-anchor="middle" fill="#d4a373" font-size="15" font-weight="800">&lt; LOD</text>
-        <text x="210" y="54" text-anchor="middle" fill="#e8eef0" font-size="11" font-weight="700">Below detection</text>
-        <text x="210" y="72" text-anchor="middle" fill="#9eb2b9" font-size="9.5">Too low (&lt; 1% yield)</text>
-
-        <rect x="286" y="8" width="128" height="78" rx="9" fill="#18252c" stroke="#d4827a" stroke-width="1.3"/>
-        <text x="350" y="34" text-anchor="middle" fill="#d4827a" font-size="15" font-weight="800">failed</text>
-        <text x="350" y="54" text-anchor="middle" fill="#e8eef0" font-size="11" font-weight="700">Run failed</text>
-        <text x="350" y="72" text-anchor="middle" fill="#9eb2b9" font-size="9.5">No reading — try again</text>
-      </svg>
-    </div>
-
-    <h3 style="margin-top:16px">Quick beginner tips</h3>
-    <ul class="small" style="padding-left:18px;color:#d4e0e4;margin:6px 0 12px">
-      <li><b>Explore broadly in Round 1:</b> vary ligands, bases and solvents across your first 5 runs before fine-tuning concentration or temperature.</li>
-      <li><b>Do not chase a single lucky number:</b> measurements carry noise, but your final score is graded on noiseless <i>true</i> yields.</li>
-      <li><b>Want to see what a dial does first?</b> Open the <a href="{{ url_for('worlds') }}">3D World Explorer</a> to watch any dial reshape a landscape live (explorer worlds are never used in episodes).</li>
-    </ul>
-
-    <div class="callout sage" style="margin-bottom:0">
-      <b>Suggested first challenge:</b> start with all dials <b>Off</b> to learn the 5-factor rhythm, then try <b>Sparsity 0.5</b> or <b>Noise 0.5</b> to feel how quickly optimisation gets tougher.
-    </div>
-  </article>
+  <h2><span class="num">3</span>How the virtual lab works (30-second rules)</h2>
+  <div class="steps">
+    <article class="step">
+      <h3>Fill a 5-vial plate</h3>
+      <p>Choose up to 5 recipes each round (Ligand, Base, Solvent, Concentration, Temperature) — or use our one-click <i>Diverse screen</i> and <i>Vary around my best</i> lab helpers.</p>
+    </article>
+    <article class="step">
+      <h3>Read realistic lab results</h3>
+      <p>Each vial returns a noisy yield (e.g. <b>74.2%</b>), <code>&lt; LOD</code> (below the 1% detection limit), or an occasional <code>failed</code> run — just like real high-throughput screening.</p>
+    </article>
+    <article class="step">
+      <h3>Climb to Gold medal</h3>
+      <p>Finish anytime (or after 50 runs) to reveal the hidden true optimum, your medal grade, and how fast you closed the gap — scored on noiseless true yields.</p>
+    </article>
+  </div>
 </div>
+<script src="{{ url_for('static', filename='play.js') }}"></script>
 {% endblock %}

@@ -1,38 +1,53 @@
 {% extends "base.html" %}
-{% block title %}Reports{% endblock %}
+{% block title %}Dev Docs{% endblock %}
 {% block content %}
-<p class="eyebrow">Open science · reproducible records</p>
-<h1>Reports</h1>
-<p class="lead">Every report in GymLab is generated directly by a script in the repository — never edited by hand — and states the exact command that produced it. Both passes and failures are published openly.</p>
-<p><a class="button ghost" href="{{ url_for('decisions') }}">Design decisions</a>
-<a class="button ghost" href="{{ url_for('validation_log') }}">Validation log</a>
-<a class="button ghost" href="{{ url_for('guide') }}">Build guide</a>
-<a class="button ghost" href="{{ url_for('home') }}#science">Plain-English test guide</a></p>
+<p class="eyebrow">Development documentation · open engineering record</p>
+<h1>Development documentation</h1>
+<p class="lead">Everything technical behind GymLab lives here in one place: the narrative build guide, every dated design decision, the immutable validation log, and every script-generated research report — publishing both passes and failures openly.</p>
 
-<div class="cards three" style="margin-top:16px">
-  <article class="card">
-    <h3>Validation &amp; SBC reports</h3>
-    <p class="small" style="margin:0;color:#d4e0e4">Numbers from real-data checks (M1–M10) and simulation-based calibration (SBC) showing what passed, what failed, and why.</p>
-  </article>
-  <article class="card">
-    <h3>Design decisions (<code>D-xxx</code>)</h3>
-    <p class="small" style="margin:0;color:#d4e0e4">A dated log of every modelling choice — including pre-registered rules written down <i>before</i> running the experiment.</p>
-  </article>
-  <article class="card">
-    <h3>Proposals &amp; Build guide</h3>
-    <p class="small" style="margin:0;color:#d4e0e4">Diagnostic write-ups (such as the Version 3 plan after M9 failed) and the step-by-step engineering narrative.</p>
-  </article>
-</div>
+<section class="tiles" style="grid-template-columns:repeat(3,minmax(0,1fr));margin-top:20px" aria-label="Core engineering documents">
+  {% if has_guide %}
+  <a class="tile purple" href="{{ url_for('guide') }}">
+    <div class="icon" aria-hidden="true">📖</div>
+    <h3>Build guide</h3>
+    <p>The full narrative engineering walkthrough: model design, calibration workflow, Version 3 Arm B commands, and current status.</p>
+    <span class="go">Open Build guide →</span>
+  </a>
+  {% endif %}
+  <a class="tile green" href="{{ url_for('decisions') }}">
+    <div class="icon" aria-hidden="true">🧭</div>
+    <h3>Design decisions</h3>
+    <p>Dated record (<code>D-001</code> to latest) of every modelling choice, including pre-registered pass rules written before running experiments.</p>
+    <span class="go">Read decisions log →</span>
+  </a>
+  <a class="tile teal" href="{{ url_for('validation_log') }}">
+    <div class="icon" aria-hidden="true">📋</div>
+    <h3>Validation log</h3>
+    <p>Chronological run ledger recording exact Git commits, priors hashes, seeds, and outcomes of every validation pass.</p>
+    <span class="go">Read validation log →</span>
+  </a>
+</section>
 
-<h2>All reports</h2>
-<ul class="doclist">
-{% for r in reports %}
-  <li><a href="{{ url_for('report', name=r.name) }}">{{ r.title }}</a><span class="mono">reports/{{ r.name }}.md</span></li>
+<nav class="toc-pills" aria-label="On this page">
+  <a href="#reports">Script-generated reports</a>
+  <a href="#status">Phase 1 milestone checklist</a>
+  <a href="{{ url_for('results') }}">Visual results &amp; Version 3 status</a>
+  <a href="{{ url_for('home') }}#science">Plain-English science guide</a>
+</nav>
+
+<h2 id="reports">Script-generated research reports</h2>
+<p class="explain">Every report below is written directly by a script in the repository (never edited by hand) and prints the exact command that generated it.</p>
+{% for heading, items in groups %}
+  <h3 style="margin:22px 0 8px;color:var(--purple-2)">{{ heading }}</h3>
+  <ul class="doclist">
+  {% for r in items %}
+    <li><a href="{{ url_for('report', name=r.name) }}">{{ r.title }}</a><span class="mono">reports/{{ r.name }}.md</span></li>
+  {% endfor %}
+  </ul>
 {% endfor %}
-</ul>
 
-<h2 id="status">Task status, Phase 1</h2>
-<p class="explain">Live milestone checklist from <code>reports/stop1_summary.md</code>: <span class="state done">done</span> = verified complete, <span class="state partial">partial</span> = in progress, <span class="state todo">todo</span> = queued.</p>
+<h2 id="status">Phase 1 milestone checklist</h2>
+<p class="explain">Live task table from <code>reports/stop1_summary.md</code>: <span class="state done">done</span> = verified complete, <span class="state partial">partial</span> = in progress, <span class="state todo">todo</span> = queued. Version 3's Arm B data-requirements study is currently running ahead of Version 3 pre-registration.</p>
 <div class="table-scroll"><table class="status">
   <thead><tr><th>Task</th><th>What</th><th>Status</th></tr></thead>
   <tbody>

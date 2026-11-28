@@ -13,14 +13,14 @@
   <a class="tile purple" href="{{ url_for('worlds') }}">
     <div class="icon" aria-hidden="true">◭</div>
     <h3>Explore worlds</h3>
-    <p>Fly over a yield surface in 3D, swap ligands from kraken, and turn the six difficulty dials to see them reshape.</p>
+    <p>Use the 3-step World Builder: compare core seeds side-by-side with real Shields 3D data, test dials before/after, and inspect 2D structures of new ligands and substrates.</p>
     <span class="go">Open the explorer →</span>
   </a>
   <a class="tile green" href="{{ url_for('play') }}">
     <div class="icon" aria-hidden="true">▶</div>
     <h3>Play a world</h3>
-    <p>Pick batches of 5 reactions against a hidden world with realistic lab noise, and see how close you get to the optimum.</p>
-    <span class="go">Start an episode →</span>
+    <p>Enter the 5-vial Virtual Lab Challenge: pick a mission preset, screen conditions round by round, track your discovery curve, and chase a Gold medal.</p>
+    <span class="go">Enter the lab →</span>
   </a>
   <a class="tile orange" href="{{ url_for('api_doc') }}">
     <div class="icon" aria-hidden="true">⇄</div>
@@ -31,7 +31,7 @@
   <a class="tile teal" href="{{ url_for('results') }}">
     <div class="icon" aria-hidden="true">◔</div>
     <h3>See the results</h3>
-    <p>Inspect how well the kinetic model predicts unseen lab experiments compared with black-box ML.</p>
+    <p>Follow Version 3's ongoing simulation study (Arm B) alongside our Version 2 real-data validation charts and black-box baselines.</p>
     <span class="go">Open the results →</span>
   </a>
 </section>
@@ -425,5 +425,5 @@ GymLab's six dials each bend the hidden world in a different, realistic way from
 <details class="more"><summary>Who is GymLab for?</summary>
 <p>Researchers building autonomous experiment-planning agents (LLM scientists, Bayesian optimisation, hybrid systems), chemistry students curious about reaction optimisation under tight budgets, and anyone who wants transparent benchmarks rather than black-box claims.</p></details>
 <details class="more"><summary>Where are the full technical details?</summary>
-<p>Every validation report, design decision and test log is generated directly from scripts and published in <a href="{{ url_for('reports') }}">Reports</a>. The <a href="{{ url_for('guide') }}">build guide</a> walks through the full engineering record.</p></details>
+<p>Every validation report, design decision, validation log, and the complete engineering build guide live together in <a href="{{ url_for('dev_docs') }}">Dev Docs</a>, generated directly from scripts in the repository.</p></details>
 {% endblock %}

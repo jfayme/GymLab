@@ -33,6 +33,58 @@ def title_of(text: str, fallback: str) -> str:
     return m.group(1).strip() if m else fallback
 
 
+def arm_b_summary() -> dict[str, Any]:
+    """Current Version 3 Arm B simulation-study figures read from committed reports."""
+    arm_b = REPORTS / "phase1_data_requirements_arm_b.md"
+    ard = REPORTS / "phase1_data_requirements_ard.md"
+    out: dict[str, Any] = {
+        "has_arm_b": arm_b.exists(),
+        "has_ard": ard.exists(),
+        "chosen_p0": None,
+        "ard_fits": None,
+        "p0_accepted": None,
+    }
+    if arm_b.exists():
+        txt = arm_b.read_text(encoding="utf-8")
+        m_p0 = re.search(r"\*\*Chosen p0 = (\d+)\*\*", txt)
+        if m_p0:
+            out["chosen_p0"] = int(m_p0.group(1))
+        counts = re.findall(r"^\|\s*\d+\s*\|\s*(\d+)/(\d+)\s*\|", txt, flags=re.M)
+        if counts:
+            ok = sum(int(a) for a, _ in counts)
+            tot = sum(int(b) for _, b in counts)
+            out["p0_accepted"] = f"{ok}/{tot}"
+    if ard.exists():
+        txt = ard.read_text(encoding="utf-8")
+        m_ard = re.search(r"ARD fits:\s*(\d+)", txt)
+        if m_ard:
+            out["ard_fits"] = int(m_ard.group(1))
+    return out
+
+
+def grouped_reports() -> list[tuple[str, list[dict[str, str]]]]:
+    """Group script-generated markdown reports into plain-English categories for Dev Docs."""
+    groups: list[tuple[str, list[dict[str, str]]]] = [
+        ("Version 3 & Data-Requirements Study (Arm B)", []),
+        ("Validation, Calibration & Dials", []),
+        ("Prior Predictive & Mechanism Checks", []),
+        ("Phase Summaries & Data Audits", []),
+    ]
+    for r in list_reports():
+        n = r["name"]
+        if "data_requirements" in n or "version3" in n:
+            groups[0][1].append(r)
+        elif "validation" in n or "sbc" in n or "dial" in n:
+            groups[1][1].append(r)
+        elif any(
+            k in n for k in ("prior_predictive", "gate_recovery", "selection_recovery", "lifecycle")
+        ):
+            groups[2][1].append(r)
+        else:
+            groups[3][1].append(r)
+    return [(title, items) for title, items in groups if items]
+
+
 def list_reports() -> list[dict[str, str]]:
     out = []
     for p in sorted(REPORTS.glob("*.md")):

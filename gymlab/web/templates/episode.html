@@ -1,77 +1,217 @@
 {% extends "base.html" %}
-{% block title %}Episode{% endblock %}
+{% block title %}Lab Bench · Episode{% endblock %}
 {% block content %}
-<p class="eyebrow">Active episode · hidden chemistry world</p>
-<h1>Episode <span class="mono small">{{ ep.id }}</span></h1>
-{% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+{# Compute public player-side stats (never reads hidden truth) #}
+{% set ns = namespace(best=-1.0, ok=0, lod=0, failed=0, total=0) %}
+{% for r in rounds %}{% for o in r.observations %}
+  {% set ns.total = ns.total + 1 %}
+  {% if o.status == 'ok' %}
+    {% set ns.ok = ns.ok + 1 %}
+    {% if o.value > ns.best %}{% set ns.best = o.value %}{% endif %}
+  {% elif o.status == '< LOD' %}
+    {% set ns.lod = ns.lod + 1 %}
+  {% else %}
+    {% set ns.failed = ns.failed + 1 %}
+  {% endif %}
+{% endfor %}{% endfor %}
+{% set pct = (100 * card.budget_used / card.budget) if card.budget else 0 %}
+{% set factor_names = card.factors | map(attribute='name') | list %}
+{% set rank_label = 'Reaction Master' if ns.best >= 90 else ('High-Yield Pro' if ns.best >= 80 else ('Promising Lead' if ns.best >= 65 else ('Catalyst Scout' if ns.best >= 40 else ('First Signal' if ns.best >= 10 else 'Ready to Screen')))) %}
 
-<div class="cards two">
-  <article class="card">
-    <h3>Experiment card</h3>
-    <p class="small">World <span class="mono">{{ card.world_id }}</span> · objective <b>{{ card.objective }}</b></p>
-    <p style="margin-bottom:6px"><b>{{ card.budget_used }}</b> of {{ card.budget }} experiments used · batches of up to {{ card.batch_size }}</p>
-    {% set pct = (100 * card.budget_used / card.budget) if card.budget else 0 %}
-    <div style="height:8px;border-radius:999px;background:var(--bg-2);border:1px solid var(--line);overflow:hidden;margin:0 0 12px" role="progressbar" aria-valuenow="{{ card.budget_used }}" aria-valuemin="0" aria-valuemax="{{ card.budget }}" aria-label="Experiment budget used">
-      <div style="height:100%;width:{{ '%.0f' % pct }}%;background:linear-gradient(90deg,var(--purple),var(--green))"></div>
+<div id="play-bench"
+  data-factors='{{ factor_names | tojson }}'
+  data-levels='{{ levels | tojson }}'
+  data-rounds='{{ rounds | tojson }}'
+  data-batch-size="{{ card.batch_size }}"
+  data-budget-left="{{ card.budget - card.budget_used }}"
+  {% if ep.finished and ep.score.regret %}data-regret='{{ ep.score.regret | tojson }}'{% endif %}>
+
+  <p class="eyebrow">Virtual Lab Bench · Episode <span class="mono">{{ ep.id }}</span></p>
+  <h1>{% if ep.finished %}Lab Report &amp; Final Score{% else %}Run your hidden palladium reaction{% endif %}</h1>
+  {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+
+  <!-- Live 4-Tile Lab HUD -->
+  <div class="lab-hud">
+    <div class="hud-tile">
+      <div class="hud-k">Best measured yield</div>
+      <div class="hud-v sage">{% if ns.best >= 0 %}{{ '%.1f' % ns.best }}%{% else %}—{% endif %}</div>
+      <div class="hud-s">Highest reading so far (with lab noise)</div>
     </div>
-    <p class="small" style="margin:0 0 6px"><b>Allowed choices (factors):</b></p>
-    <ul class="small" style="margin:0;padding-left:18px;color:#d4e0e4">{% for f in card.factors %}<li><b>{{ f.name }}</b>{% if f.unit %} ({{ f.unit }}){% endif %}: {{ levels[f.name] | length }} levels</li>{% endfor %}</ul>
+    <div class="hud-tile">
+      <div class="hud-k">Lab budget used</div>
+      <div class="hud-v">{{ card.budget_used }} / {{ card.budget }}</div>
+      <div class="plate-bar" role="progressbar" aria-valuenow="{{ card.budget_used }}" aria-valuemin="0" aria-valuemax="{{ card.budget }}" aria-label="Experiment budget used">
+        <div class="plate-bar-fill" style="width:{{ '%.0f' % pct }}%"></div>
+      </div>
+    </div>
+    <div class="hud-tile">
+      <div class="hud-k">Chemist rank</div>
+      <div class="hud-v sand" style="font-size:1.18rem;padding-top:4px">{{ rank_label }}</div>
+      <div class="hud-s">Round {{ rounds | length }} completed · batches of {{ card.batch_size }}</div>
+    </div>
+    <div class="hud-tile">
+      <div class="hud-k">Vial outcomes</div>
+      <div class="hud-v" style="font-size:1.18rem;padding-top:4px">{{ ns.ok }} ok · {{ ns.lod }} &lt; LOD</div>
+      <div class="hud-s">{% if ns.failed %}{{ ns.failed }} failed vial{{ 's' if ns.failed != 1 }}{% else %}No failed vials yet{% endif %}</div>
+    </div>
+  </div>
+
+  {% if ep.finished %}
+  <!-- ==================== FINAL SCORECARD ==================== -->
+  {% set fin_reg = ep.score.regret[-1] if ep.score.regret else 1.0 %}
+  {% set medal = ('🏆', 'Gold Chemist', 'Remarkable optimisation — you landed right at the hidden peak!') if fin_reg <= 0.05 else (('🥈', 'Silver Optimiser', 'Strong screening — you found conditions very close to the hidden optimum.') if fin_reg <= 0.20 else (('🥉', 'Bronze Explorer', 'Good progress — you uncovered productive chemistry inside the hidden world.') if fin_reg <= 0.45 else ('🧪', 'Lab Apprentice', 'Tough hidden landscape! Try a diverse Round 1 screen next time.'))) %}
+  <article class="card purple">
+    <h3>Score (Finding)</h3>
+    <div class="medal-banner">
+      <div class="medal-icon" aria-hidden="true">{{ medal[0] }}</div>
+      <div>
+        <h3 style="margin:0;color:var(--ink)">{{ medal[1] }}</h3>
+        <p class="small" style="margin:2px 0 0;color:#dfeee7">{{ medal[2] }}</p>
+      </div>
+    </div>
+
+    <div class="score-grid">
+      <div class="score-box">
+        <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>
+        <span>Your best true yield<br>(hidden world optimum: {{ ep.score.y_star }}%)</span>
+      </div>
+      <div class="score-box">
+        <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b>
+        <span>Final normalised regret<br>(0 = exact optimum · 1 = random avg)</span>
+      </div>
+      <div class="score-box">
+        <b>{{ ep.score.hits }}</b>
+        <span>True top-1% hits found<br>(speed / regret area: {{ ep.score.regret_area }})</span>
+      </div>
+    </div>
+
+    <div class="svg-box" id="regret-svg" style="padding:10px;margin:12px 0"></div>
+
+    <div class="callout sage" style="margin:10px 0 14px">
+      <b>Why your score may differ slightly from your best reading:</b> the evaluator scores every recipe you tried using its noiseless <i>true</i> yield, so lucky measurement spikes never inflate your score. Lower <b>regret area</b> rewards finding high yields early.
+    </div>
+    <a class="button green" href="{{ url_for('play') }}">Play a new hidden world →</a>
+    <a class="button ghost" href="{{ url_for('worlds') }}">Explore worlds in 3D</a>
   </article>
 
-  <article class="card {{ 'purple' if ep.finished else 'orange' }}">
-    {% if ep.finished %}
-      <h3>Score (Finding)</h3>
-      <div class="score-grid">
-        <div class="score-box">
-          <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>
-          <span>Best true yield found<br>(world optimum: {{ ep.score.y_star }}%)</span>
-        </div>
-        <div class="score-box">
-          <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b>
-          <span>Final normalised regret<br>(0 = perfect optimum)</span>
-        </div>
-        <div class="score-box">
-          <b>{{ ep.score.hits }}</b>
-          <span>True top-1% hits found<br>(regret area: {{ ep.score.regret_area }})</span>
-        </div>
+  {% else %}
+  <!-- ==================== ACTIVE 5-VIAL LAB BENCH ==================== -->
+  {% if rounds %}
+  <div class="cards two" style="margin-bottom:16px">
+    <article class="card">
+      <h3>Yield discovery curve</h3>
+      <p class="small" style="margin:0 0 8px">Hover any dot to inspect that run. The sage line tracks your rising personal best.</p>
+      <div class="svg-box" id="play-progress-svg" style="padding:8px;margin:0"></div>
+    </article>
+    <article class="card">
+      <h3>Best signals so far</h3>
+      <p class="small" style="margin:0 0 4px">Highest measured yield seen for each reaction factor across your runs:</p>
+      <ul class="insight-list" id="play-insights">
+        <li class="small">Run your first batch to unlock factor signals.</li>
+      </ul>
+    </article>
+  </div>
+  {% endif %}
+
+  <article class="card orange">
+    <div class="plate-toolbar">
+      <div>
+        <h3 style="margin:0">Prepare Round {{ (rounds | length) + 1 }} · 5-Vial Reaction Plate</h3>
+        <p class="small" style="margin:2px 0 0">Toggle vials on/off, tweak conditions, or use a quick lab helper below.</p>
       </div>
-      <p class="small" style="margin:8px 0">Best true yield among your runs: <b>{{ ep.score.best_true_found if ep.score.best_true_found is not none else '—' }}%</b>, against the world's optimum of <b>{{ ep.score.y_star }}%</b>. Normalised regret at the end: <b>{{ ep.score.regret[-1] if ep.score.regret else 1 }}</b> (0 is the optimum). Area under the regret curve: <b>{{ ep.score.regret_area }}</b>. Designs in the true top 1%: <b>{{ ep.score.hits }}</b>.</p>
-      <div class="callout sage" style="margin:10px 0 12px">
-        <b>What these numbers mean:</b> <b>Normalised regret</b> equals <b>0</b> if you hit the exact optimum and <b>1</b> if you only matched an average random reaction. <b>Regret area</b> rewards finding high yields early rather than on the final round. All scores use noiseless <i>true</i> yields so lucky measurement spikes are never rewarded.
+      <div class="plate-helpers">
+        <button type="button" class="button ghost" id="btn-diverse" title="Fill all 5 vials with diverse ligands, bases, solvents, concentrations and temperatures">🎲 Diverse 5-vial screen</button>
+        <button type="button" class="button ghost" id="btn-vary-best" title="Copy your best recipe so far into all 5 vials and vary one factor per vial">🎯 Vary around my best</button>
+        <button type="button" class="button ghost" id="btn-copy-v1" title="Duplicate Vial 1 settings into all vials">📋 Copy Vial 1 → all</button>
       </div>
-      <a class="button orange" href="{{ url_for('play') }}">Play another world</a>
-      <a class="button ghost" href="{{ url_for('worlds') }}">Explore worlds in 3D</a>
-    {% else %}
-      <h3>Next batch</h3>
-      <p class="small" style="margin:0 0 8px">Tick 1 to {{ card.batch_size }} rows below, choose conditions for each, and run the batch. You can press <i>Finish and score</i> at any time to reveal how well you did.</p>
-      <form method="post" action="{{ url_for('episode_round', episode_id=ep.id) }}">
-        <div class="table-scroll"><table class="batch">
-          <thead><tr><th>Run</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}</tr></thead>
-          <tbody>
-          {% for i in range(card.batch_size) %}
-            <tr><td><input type="checkbox" name="use_{{ i }}" id="use_{{ i }}" {% if i == 0 %}checked{% endif %} aria-label="Run row {{ i + 1 }}"></td>
-            {% for f in card.factors %}<td><select name="{{ f.name }}_{{ i }}" aria-label="{{ f.name }}, row {{ i + 1 }}">{% for v in levels[f.name] %}<option>{{ v }}</option>{% endfor %}</select></td>{% endfor %}</tr>
+    </div>
+
+    <form method="post" action="{{ url_for('episode_round', episode_id=ep.id) }}">
+      <div class="vial-grid">
+        {% for i in range(card.batch_size) %}
+        <div class="vial-card {{ 'on' if i == 0 else 'off' }}" id="vial-{{ i }}">
+          <div class="vial-head">
+            <label class="vial-toggle" for="use_{{ i }}">
+              <input type="checkbox" name="use_{{ i }}" id="use_{{ i }}" {% if i == 0 %}checked{% endif %} aria-label="Run vial {{ i + 1 }}">
+              <span>Vial {{ i + 1 }}</span>
+            </label>
+            <span class="vial-dot" aria-hidden="true"></span>
+          </div>
+          {% for f in card.factors %}
+          <div class="vial-field">
+            <label for="{{ f.name }}_{{ i }}">{{ f.name }}{% if f.unit %} ({{ f.unit }}){% endif %}</label>
+            <select id="{{ f.name }}_{{ i }}" name="{{ f.name }}_{{ i }}" aria-label="{{ f.name }}, row {{ i + 1 }}">
+              {% for v in levels[f.name] %}<option>{{ v }}</option>{% endfor %}
+            </select>
+          </div>
           {% endfor %}
-          </tbody>
-        </table></div>
-        <button class="button orange" type="submit">Run the ticked rows</button>
-      </form>
-      <form method="post" action="{{ url_for('episode_finish', episode_id=ep.id) }}"><button class="button ghost" type="submit">Finish and score</button></form>
-    {% endif %}
-  </article>
-</div>
+        </div>
+        {% endfor %}
+      </div>
 
-<h2>Experiment record</h2>
-{% if rounds %}
-<p class="small" style="margin-top:-6px">Measured yields include realistic lab noise. <code>&lt; LOD</code> means the yield was below the 1% detection limit; <code>failed</code> means the run produced no reading.</p>
-<div class="table-scroll"><table class="record">
-  <thead><tr><th>Round</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}<th>Yield (%)</th></tr></thead>
-  <tbody>
-  {% for r in rounds %}{% for d in r.designs %}{% set o = r.observations[loop.index0] %}
-    <tr><td>{{ r.round }}</td>{% for f in card.factors %}<td>{{ d[f.name] }}</td>{% endfor %}
-    <td class="num">{% if o.status == 'ok' %}{{ '%.1f' % o.value }}{% else %}<span class="state todo">{{ o.status }}</span>{% endif %}</td></tr>
-  {% endfor %}{% endfor %}
-  </tbody>
-</table></div>
-{% else %}<p class="small">No experiments yet. Tick one or more rows in <b>Next batch</b> above to run Round 1.</p>{% endif %}
+      <div class="plate-actions">
+        <button class="button green" type="submit" id="run-batch-btn">Run 1 vial ▶</button>
+        <span class="small">{{ card.budget - card.budget_used }} experiments remaining in budget</span>
+      </div>
+    </form>
+
+    <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+      <details style="flex:1 1 320px">
+        <summary class="small" style="cursor:pointer;font-weight:700;color:var(--purple-2)">Need a chemistry hint? What the 5 factors control</summary>
+        <ul class="small" style="margin:6px 0 0;padding-left:18px;color:#d4e0e4">
+          <li><b>Ligand:</b> tunes bulk and electronics around palladium — often the biggest lever.</li>
+          <li><b>Base &amp; Solvent:</b> control proton removal and catalyst solubility; strong ligand×base pairs often exist.</li>
+          <li><b>Concentration &amp; Temperature:</b> higher heat speeds catalysis, but can also accelerate side reactions or kill the catalyst!</li>
+        </ul>
+      </details>
+      <form method="post" action="{{ url_for('episode_finish', episode_id=ep.id) }}" style="margin:0">
+        <button class="button ghost" type="submit" style="margin:0">Finish &amp; reveal score</button>
+      </form>
+    </div>
+  </article>
+  {% endif %}
+
+  <!-- ==================== EXPERIMENT NOTEBOOK ==================== -->
+  <div class="record-head">
+    <h2>Experiment record</h2>
+    {% if rounds %}
+    <div class="sort-pills" role="tablist" aria-label="Sort experiment record">
+      <button type="button" role="tab" data-sort="oldest" aria-selected="true">Chronological</button>
+      <button type="button" role="tab" data-sort="newest" aria-selected="false">Newest first</button>
+      <button type="button" role="tab" data-sort="yield" aria-selected="false">Highest yield</button>
+    </div>
+    {% endif %}
+  </div>
+  {% if rounds %}
+  <p class="small" style="margin:6px 0 10px">Measured yields include realistic lab noise. <code>&lt; LOD</code> = below 1% detection limit; <code>failed</code> = vial gave no reading.</p>
+  <div class="table-scroll"><table class="record">
+    <thead><tr><th>Round</th>{% for f in card.factors %}<th>{{ f.name }}</th>{% endfor %}<th>Yield (%)</th></tr></thead>
+    <tbody id="record-body">
+    {% for r in rounds %}{% for d in r.designs %}{% set o = r.observations[loop.index0] %}
+      {% set ynum = o.value if o.status == 'ok' else (-1 if o.status == '< LOD' else -2) %}
+      {% set is_best = (o.status == 'ok' and ns.best >= 0 and o.value == ns.best) %}
+      <tr data-yield="{{ ynum }}">
+        <td>#{{ r.round }}</td>
+        {% for f in card.factors %}<td>{{ d[f.name] }}</td>{% endfor %}
+        <td class="num">
+          {% if o.status == 'ok' %}
+            <div class="yield-cell">
+              <div class="yield-mini"><i class="{{ 'top' if is_best else ('hi' if o.value >= 50 else '') }}" style="width:{{ '%.0f' % (o.value if o.value <= 100 else 100) }}%"></i></div>
+              <span><b>{{ '%.1f' % o.value }}%</b>{% if is_best %} <span class="badge sand">★ Best</span>{% endif %}</span>
+            </div>
+          {% elif o.status == '< LOD' %}
+            <span class="badge sand">&lt; LOD</span>
+          {% else %}
+            <span class="badge coral">{{ o.status }}</span>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}{% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <p class="small">No experiments yet — click <b>🎲 Diverse 5-vial screen</b> above and hit <b>Run 5 vials ▶</b> to kick off Round 1!</p>
+  {% endif %}
+</div>
+<script src="{{ url_for('static', filename='play.js') }}"></script>
 {% endblock %}

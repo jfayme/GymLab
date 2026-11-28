@@ -128,10 +128,22 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         """Alias for the landing page so existing /start bookmarks keep working."""
         return render_template("start.html", head=content.headline())
 
+    @app.get("/docs")
+    def dev_docs() -> str:
+        return render_template(
+            "reports.html",
+            groups=content.grouped_reports(),
+            tasks=content.task_status(),
+            has_guide=(ROOT / "docs" / "guide.html").exists(),
+        )
+
     @app.get("/reports")
     def reports() -> str:
         return render_template(
-            "reports.html", reports=content.list_reports(), tasks=content.task_status()
+            "reports.html",
+            groups=content.grouped_reports(),
+            tasks=content.task_status(),
+            has_guide=(ROOT / "docs" / "guide.html").exists(),
         )
 
     @app.get("/reports/<name>")
@@ -160,10 +172,13 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         # the guide is the artifact's page (a fragment); the site is dark, so open it in its own
         # dark theme (its CSS defines one under data-theme="dark")
         html = page.read_text(encoding="utf-8")
-        back = ('<a href="/" style="position:fixed;top:10px;right:14px;z-index:1000;'
-                'padding:6px 12px;border-radius:8px;background:#18252c;color:#e8eef0;'
-                'font:600 14px system-ui,sans-serif;text-decoration:none;'
-                'border:1px solid #354c57">&larr; GymLab site</a>')  # fmt: skip
+        back = ('<div style="position:fixed;top:10px;right:14px;z-index:1000;display:flex;gap:8px">'
+                '<a href="/docs" style="padding:6px 12px;border-radius:8px;background:#18252c;'
+                'color:#e8eef0;font:600 14px system-ui,sans-serif;text-decoration:none;'
+                'border:1px solid #354c57">&larr; Dev Docs</a>'
+                '<a href="/" style="padding:6px 12px;border-radius:8px;background:#142026;'
+                'color:#9eb2b9;font:600 14px system-ui,sans-serif;text-decoration:none;'
+                'border:1px solid #354c57">GymLab</a></div>')  # fmt: skip
         if not html.lstrip().lower().startswith("<!doctype"):
             html = (
                 '<!doctype html><html lang="en" data-theme="dark"><meta charset="utf-8">'
@@ -194,6 +209,7 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             sbc=content.sbc_grid(),
             nums=content.summary_numbers(),
             head=content.headline(),
+            arm_b=content.arm_b_summary(),
         )
 
     # ---- worlds: one explorer page (D-065) -----------------------------------------------

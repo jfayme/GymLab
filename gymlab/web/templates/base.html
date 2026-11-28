@@ -19,9 +19,8 @@
       <a href="{{ url_for('worlds') }}" class="{{ 'active' if here in ('worlds', 'world_view') }}">Worlds</a>
       <a href="{{ url_for('play') }}" class="{{ 'active' if here in ('play', 'episode_page') }}">Play</a>
       <a href="{{ url_for('results') }}" class="{{ 'active' if here == 'results' }}">Results</a>
-      <a href="{{ url_for('reports') }}" class="{{ 'active' if here in ('reports', 'report', 'decisions', 'validation_log') }}">Reports</a>
       <a href="{{ url_for('api_doc') }}" class="{{ 'active' if here == 'api_doc' }}">API</a>
-      <a href="{{ url_for('guide') }}">Guide</a>
+      <a href="{{ url_for('dev_docs') }}" class="{{ 'active' if here in ('dev_docs', 'reports', 'report', 'decisions', 'validation_log', 'guide') }}">Dev Docs</a>
     </nav>
   </div>
 </header>
