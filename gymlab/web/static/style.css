@@ -411,8 +411,14 @@ main.explorer-main { padding: 0; }
 .core-table td:nth-child(3) { color: #d4e0e4; }
 .core-table td.wrap-ok { color: var(--muted); font-size: 0.84rem; min-width: 16ch; }
 
-/* Explorer: the kraken ligand picker (D-070) */
-#lig-map { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); cursor: crosshair; display: block; }
+/* Explorer: the kraken ligand, solvent & base pickers (D-070, D-093) */
+.mol-subtabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; background: var(--bg-2); padding: 4px; border-radius: 10px; border: 1px solid var(--line); margin: 0 0 10px; }
+.mol-subtabs button { border: 0; background: transparent; color: var(--muted); padding: 6px 4px; border-radius: 7px; font: inherit; font-size: 0.77rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 4px; transition: background 0.15s, color 0.15s; }
+.mol-subtabs button:hover:not([aria-selected="true"]) { background: rgba(168, 194, 202, 0.08); color: var(--ink); }
+.mol-subtabs button[aria-selected="true"] { background: var(--purple); color: #0c171b; }
+.mol-subtabs .mdot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; flex: none; }
+.mol-subtabs button[aria-selected="true"] .mdot { background: #0c171b; }
+#lig-map, .comp-map { width: 100%; height: auto; border-radius: 8px; border: 1px solid var(--line); cursor: crosshair; display: block; }
 .lig-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; margin: 6px 0; color: var(--muted); }
 .lig-legend > span { white-space: nowrap; }
 .lig-legend .sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }

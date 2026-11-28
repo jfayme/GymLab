@@ -18,7 +18,7 @@
         </button>
         <span class="step-line" aria-hidden="true"></span>
         <button type="button" class="world-tab" role="tab" data-tab="molecules" aria-selected="false"
-          data-tip="Step 3: Swap in safe-zone phosphine ligands or analogue substrates, with a side-by-side 2D chemical structure studio next to your 3D landscape.">
+          data-tip="Step 3: Swap in safe-zone phosphine ligands, Lapkin solvents, alkali-alkanoate bases, or analogue substrates, with a side-by-side 2D chemical structure studio.">
           <span class="tab-num">3</span>New molecules <span class="tab-pill" id="tab-mol-pill">default</span>
         </button>
       </div>
@@ -34,6 +34,8 @@
   data-api="{{ url_for('world_landscape', seed=0) }}"
   data-ref-api="{{ url_for('shields_reference') }}"
   data-lig-struct-api="{{ url_for('ligand_structures') }}"
+  data-solvents-api="{{ url_for('solvents_api') }}"
+  data-bases-api="{{ url_for('bases_api') }}"
   data-sub-struct-url="{{ url_for('static', filename='substrate_structures.json') }}"
   data-initial="{{ initial }}" data-max-seed="{{ max_seed }}" data-live-dials="{{ live_dials | join(',') }}">
 
@@ -160,44 +162,25 @@
         </details>
 
         <button type="button" class="button ghost step-next" id="go-molecules"
-          data-tip="Move to Step 3 to swap in new safe-zone phosphine ligands or analogue starting substrates.">Next: New ligands &amp; substrates →</button>
+          data-tip="Move to Step 3 to swap in new phosphine ligands, solvents, bases, or analogue starting substrates.">Next: New molecules →</button>
       </div>
 
       <!-- ==================== TAB 3: NEW MOLECULES ==================== -->
       <div data-tab-panel="molecules" hidden>
-        <h1>3. New ligands &amp; substrates</h1>
+        <h1>3. New molecules</h1>
         <div class="tab-context">
           <span>Building on <b>Core world #<span class="ctx-seed">{{ initial }}</span></b></span>
           <button type="button" data-jump="core">Change seed</button>
         </div>
 
-        {% if "substrate" in live_dials %}
-        <div class="sub-card">
-          <h3>
-            <span class="ctl-label">Swap starting substrates
-              <span class="tip-i" tabindex="0" data-tip="Replaces the published aryl bromide and imidazole starting materials with real look-alike analogues (60 per role, graded by Hammett electronics and 3D steric crowding around palladium). Fresh hidden kinetics prevent AI agents from reciting the published paper.">?</span>
-            </span>
-          </h3>
-          <div class="ctl" id="dial-substrate" style="margin:6px 0 0">
-            <div class="ctl-head">
-              <span class="ctl-label">Analogue distance
-                <span class="tip-i" tabindex="0" data-tip="0.00 keeps the original Shields reactants. Set a value above 0 (e.g. 0.30–1.00) and click 'Generate analogues' to draw a matching pair and compare their 2D structures in the centre panel.">?</span>
-              </span>
-              <span class="ctl-val" id="v-substrate">0.00</span>
-            </div>
-            <input type="range" class="dial" id="substrate" data-dial="substrate" min="0" max="1" step="0.05" value="0" aria-describedby="d-substrate">
-            <p id="d-substrate">Set distance (0.05–1.00), then click <b>Generate analogues</b> to compare side-by-side.</p>
-          </div>
-          <div class="sub-actions">
-            <button type="button" class="button green" id="gen-sub"
-              data-tip="Applies your chosen analogue distance (or 0.50 if still at 0) and updates the side-by-side 2D structures and 3D landscape immediately.">Generate analogues</button>
-            <button type="button" class="button ghost" id="reset-sub"
-              data-tip="Restore the original Shields aryl bromide and heteroarene reactants.">Use Shields</button>
-          </div>
+        <div class="mol-subtabs" role="tablist" aria-label="Molecule component type">
+          <button type="button" role="tab" data-mol-sec="ligands" aria-selected="true">Ligands <span class="mdot" id="mdot-lig" hidden></span></button>
+          <button type="button" role="tab" data-mol-sec="solvents" aria-selected="false">Solvents <span class="mdot" id="mdot-solv" hidden></span></button>
+          <button type="button" role="tab" data-mol-sec="bases" aria-selected="false">Bases <span class="mdot" id="mdot-base" hidden></span></button>
+          <button type="button" role="tab" data-mol-sec="substrates" aria-selected="false">Substrates <span class="mdot" id="mdot-sub" hidden></span></button>
         </div>
-        {% endif %}
 
-        <div class="sub-card" id="lig-box">
+        <div class="sub-card" id="lig-box" data-mol-panel="ligands">
           <h3>
             <span class="ctl-label">Swap phosphine ligands
               <span class="tip-i" tabindex="0" data-tip="Shows the 92 phosphine ligands that passed our strict two-gate domain test (12 original Shields ligands + 80 safe new neighbours). Click any dot to inspect its 2D structure and add it to your world.">?</span>
@@ -231,6 +214,102 @@
             <ul class="lig-list" id="lig-list"></ul>
           </div>
         </div>
+
+        <div class="sub-card" id="solv-box" data-mol-panel="solvents" hidden>
+          <h3>
+            <span class="ctl-label">Swap solvents (Lapkin)
+              <span class="tip-i" tabindex="0" data-tip="78 eligible aprotic solvents from Lapkin's library (36 inside the Shields dielectric × HBA hull). To stay close to what the model was fitted on (D-094), 6 close neighbours are selectable for worlds alongside the 4 Shields solvents.">?</span>
+            </span>
+            <span class="drawer-meta" id="solv-count"></span>
+          </h3>
+          <p class="small" id="solv-note">Loading eligible Lapkin solvents…</p>
+          <div id="solv-ui" hidden>
+            <canvas class="comp-map" id="solv-map" width="552" height="340" aria-label="Eligible Lapkin solvents mapped by dielectric constant and HBA"></canvas>
+            <p class="small lig-legend">
+              <span><span class="sw world"></span>in this world</span>
+              <span><span class="sw shields"></span>original 4 + hull</span>
+              <span><span class="sw in"></span>6 selectable new</span>
+              <span id="solv-leg-out" hidden><span class="sw out"></span>other eligible (ref)</span>
+            </p>
+            <label class="check" style="margin:2px 0 6px;font-size:0.78rem;color:var(--muted)"
+              data-tip="Off by default so only the 10 selectable solvents (4 Shields + 6 close-neighbour pool, D-094) are shown. Tick to also inspect the remaining 72 eligible Lapkin solvents for chemical context.">
+              <input type="checkbox" id="solv-show-out"> Also show other eligible solvents (reference)
+            </label>
+
+            <div class="mol-box" id="solv-struct-box">
+              <div class="mol-svg" id="solv-svg"><span class="small">Click any dot on the map to inspect its 2D structure</span></div>
+              <div class="mol-meta" id="solv-pick">Click a dot above to inspect a solvent.</div>
+            </div>
+
+            <div class="lig-actions">
+              <button type="button" class="button ghost" id="solv-add" disabled data-tip="Add the inspected solvent to your world (2 to 10 total), then press Apply changes.">Add selected</button>
+              <button type="button" class="button ghost" id="solv-random" data-tip="Swap in 4 new solvents from the 6 close-neighbour pool (D-094).">4 random safe</button>
+              <button type="button" class="button ghost" id="solv-restore" data-tip="Restore the 4 original Shields solvents (BuOAc, p-Xylene, BuCN, DMAc).">Reset to 4</button>
+            </div>
+            <ul class="lig-list" id="solv-list"></ul>
+          </div>
+        </div>
+
+        <div class="sub-card" id="base-box" data-mol-panel="bases" hidden>
+          <h3>
+            <span class="ctl-label">Swap bases (alkali alkanoates)
+              <span class="tip-i" tabindex="0" data-tip="Alkali-metal alkanoates (acetate, propanoate, isobutyrate, pivalate with Li–Cs) matching the Shields basicity range (pKa 4.76–5.03). 6 inside-hull single-ion swaps (RbOAc, RbOPiv, K/Cs propanoate & isobutyrate) are selectable for worlds (D-094).">?</span>
+            </span>
+            <span class="drawer-meta" id="base-count"></span>
+          </h3>
+          <p class="small" id="base-note">Loading alkali-metal alkanoate bases…</p>
+          <div id="base-ui" hidden>
+            <canvas class="comp-map" id="base-map" width="552" height="340" aria-label="Alkali-metal alkanoate bases mapped by anion volume and cation radius"></canvas>
+            <p class="small lig-legend">
+              <span><span class="sw world"></span>in this world</span>
+              <span><span class="sw shields"></span>original 4 + hull</span>
+              <span><span class="sw in"></span>6 selectable new</span>
+              <span id="base-leg-out" hidden><span class="sw out"></span>other alkanoates (ref)</span>
+            </p>
+            <label class="check" style="margin:2px 0 6px;font-size:0.78rem;color:var(--muted)"
+              data-tip="Off by default so only the 10 selectable bases (4 Shields + 6 single-ion-swap pool, D-094) are shown. Tick to also inspect RbO2CEt, RbO2CiPr and the 8 Li/Na salts for reference.">
+              <input type="checkbox" id="base-show-out"> Also show other alkali alkanoates (reference)
+            </label>
+
+            <div class="mol-box" id="base-struct-box">
+              <div class="mol-svg" id="base-svg"><span class="small">Click any dot on the map to inspect its 2D structure</span></div>
+              <div class="mol-meta" id="base-pick">Click a dot above to inspect a base.</div>
+            </div>
+
+            <div class="lig-actions">
+              <button type="button" class="button ghost" id="base-add" disabled data-tip="Add the inspected base to your world (2 to 10 total), then press Apply changes.">Add selected</button>
+              <button type="button" class="button ghost" id="base-random" data-tip="Swap in 4 new bases from the 6 inside-hull single-ion-swap pool (D-094).">4 random safe</button>
+              <button type="button" class="button ghost" id="base-restore" data-tip="Restore the 4 original Shields bases (KOAc, KOPiv, CsOAc, CsOPiv).">Reset to 4</button>
+            </div>
+            <ul class="lig-list" id="base-list"></ul>
+          </div>
+        </div>
+
+        {% if "substrate" in live_dials %}
+        <div class="sub-card" data-mol-panel="substrates" hidden>
+          <h3>
+            <span class="ctl-label">Swap starting substrates
+              <span class="tip-i" tabindex="0" data-tip="Replaces the published aryl bromide and imidazole starting materials with real look-alike analogues (60 per role, graded by Hammett electronics and 3D steric crowding around palladium). Fresh hidden kinetics prevent AI agents from reciting the published paper.">?</span>
+            </span>
+          </h3>
+          <div class="ctl" id="dial-substrate" style="margin:6px 0 0">
+            <div class="ctl-head">
+              <span class="ctl-label">Analogue distance
+                <span class="tip-i" tabindex="0" data-tip="0.00 keeps the original Shields reactants. Set a value above 0 (e.g. 0.30–1.00) and click 'Generate analogues' to draw a matching pair and compare their 2D structures in the centre panel.">?</span>
+              </span>
+              <span class="ctl-val" id="v-substrate">0.00</span>
+            </div>
+            <input type="range" class="dial" id="substrate" data-dial="substrate" min="0" max="1" step="0.05" value="0" aria-describedby="d-substrate">
+            <p id="d-substrate">Set distance (0.05–1.00), then click <b>Generate analogues</b> to compare side-by-side.</p>
+          </div>
+          <div class="sub-actions">
+            <button type="button" class="button green" id="gen-sub"
+              data-tip="Applies your chosen analogue distance (or 0.50 if still at 0) and updates the side-by-side 2D structures and 3D landscape immediately.">Generate analogues</button>
+            <button type="button" class="button ghost" id="reset-sub"
+              data-tip="Restore the original Shields aryl bromide and heteroarene reactants.">Use Shields</button>
+          </div>
+        </div>
+        {% endif %}
       </div>
 
       <!-- ==================== SHARED SLICE & SUMMARY ==================== -->
@@ -293,18 +372,11 @@
         <div class="mol-studio-head">
           <div>
             <b>2D Molecule comparison</b>
-            <span>Original Shields reactants &amp; ligands vs. your world</span>
+            <span>Original Shields reactants, ligands, solvents &amp; bases vs. your world</span>
           </div>
         </div>
-        <div class="mol-studio-body">
-          <div>
-            <div class="studio-sec-h">
-              <span>Starting substrates · Original Shields → Your world</span>
-              <span class="drawer-meta" id="studio-sub-status">Shields originals</span>
-            </div>
-            <div class="sub-compare-list" id="studio-substrates"></div>
-          </div>
-          <div>
+        <div class="mol-studio-body" id="mol-studio-body">
+          <div id="studio-sec-ligands">
             <div class="studio-sec-h">
               <span>Phosphine ligands · Original 12 vs. Active in world</span>
               <span class="drawer-meta" id="studio-lig-status">12 original</span>
@@ -322,6 +394,51 @@
                 <div class="lig-mini-grid" id="studio-lig-work"></div>
               </div>
             </div>
+          </div>
+
+          <div id="studio-sec-solvents">
+            <div class="studio-sec-h">
+              <span>Solvents (Lapkin) · Original 4 vs. Active in world</span>
+              <span class="drawer-meta" id="studio-solv-status">4 original</span>
+            </div>
+            <div class="studio-notice" id="studio-solv-notice" hidden>
+              <b>Lapkin solvent bundle not uploaded to this server yet.</b> Run <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code> once to install the 82 eligible solvents &amp; 2D drawings on Railway's volume (D-093).
+            </div>
+            <div class="lig-compare-cols" id="studio-solv-cols">
+              <div>
+                <div class="lig-col-h">Original Shields <span id="studio-solv-orig-count">4</span></div>
+                <div class="lig-mini-grid" id="studio-solv-orig"></div>
+              </div>
+              <div>
+                <div class="lig-col-h">In your world <span id="studio-solv-work-count">4</span></div>
+                <div class="lig-mini-grid" id="studio-solv-work"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="studio-sec-bases">
+            <div class="studio-sec-h">
+              <span>Bases (alkali alkanoates) · Original 4 vs. Active in world</span>
+              <span class="drawer-meta" id="studio-base-status">4 original</span>
+            </div>
+            <div class="lig-compare-cols">
+              <div>
+                <div class="lig-col-h">Original Shields <span id="studio-base-orig-count">4</span></div>
+                <div class="lig-mini-grid" id="studio-base-orig"></div>
+              </div>
+              <div>
+                <div class="lig-col-h">In your world <span id="studio-base-work-count">4</span></div>
+                <div class="lig-mini-grid" id="studio-base-work"></div>
+              </div>
+            </div>
+          </div>
+
+          <div id="studio-sec-substrates">
+            <div class="studio-sec-h">
+              <span>Starting substrates · Original Shields → Your world</span>
+              <span class="drawer-meta" id="studio-sub-status">Shields originals</span>
+            </div>
+            <div class="sub-compare-list" id="studio-substrates"></div>
           </div>
         </div>
       </div>

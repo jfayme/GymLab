@@ -576,3 +576,70 @@ def test_play_variable_plates_rivals_and_2d_space_map(client: Any) -> None:
     beid = br.headers["Location"].rsplit("/", 1)[-1]
     bmap_text = client.get(f"/api/v1/play/{beid}/map").get_data(as_text=True)
     assert "BrettPhos" not in bmap_text and "ligand-A" in bmap_text
+
+
+def test_bases_and_solvents_swaps_in_explorer_and_admin_upload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-093: alkali-alkanoate bases (always live) and Lapkin solvents (pinned volume upload)."""
+    from gymlab.episode import runner
+    from gymlab.web import structures
+    from gymlab.worlds import components as comp
+
+    monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    monkeypatch.setenv("GYMLAB_ADMIN_TOKEN", "solv-tok")
+    app = create_app(tmp_path / "vol")
+    app.config["TESTING"] = True
+    c = app.test_client()
+    hdr = {"Authorization": "Bearer solv-tok"}
+
+    # 1. Bases catalogue (20 alkali alkanoates: 4 Shields + 8 inside + 8 Li/Na outside)
+    rb = c.get("/api/v1/bases")
+    assert rb.status_code == 200
+    bb = rb.get_json()
+    assert bb["n_eligible"] == 20 and bb["n_inside"] == 12 and bb["n_new_inside"] == 8
+    assert all("<svg" in it["svg"] for it in bb["items"])
+
+    # Base swap in landscape + core
+    bl = c.get("/api/v1/worlds/5/landscape?bases=KOAc|RbOAc|CsOPiv|KO2CEt")
+    assert bl.status_code == 200
+    bbody = bl.get_json()
+    base_lv = next(f["levels"] for f in bbody["factors"] if f["name"] == "base")
+    assert base_lv == ["KOAc", "RbOAc", "CsOPiv", "KO2CEt"]
+    assert len(bbody["bases"]) == 4 and all(x["inside"] for x in bbody["bases"])
+    assert c.get("/api/v1/worlds/5/core?bases=KOAc|RbOAc|CsOPiv|KO2CEt").status_code == 200
+    assert c.get("/api/v1/worlds/5/landscape?bases=KOAc|CsF").status_code == 400
+
+    # 2. Pinned solvent bundle upload + comma-safe '|' solvent swaps without local Lapkin xlsx
+    if not (comp.LAPKIN.exists() and comp.SOLVENT_SMILES.exists()):
+        return
+    solv_bytes = structures.build_solvent_bundle_bytes()
+    assert structures.payload_sha256(solv_bytes) == structures.SOLVENT_BUNDLE_SHA256
+    assert c.post("/admin/solvents", data=b"{}", headers=hdr).status_code == 400
+    up = c.post("/admin/solvents", data=solv_bytes, headers=hdr)
+    assert up.status_code == 201 and up.get_json()["n_solvents"] == 82
+
+    # Simulate Railway: Lapkin xlsx absent, served strictly from the uploaded volume bundle
+    monkeypatch.setattr(comp, "LAPKIN", tmp_path / "missing.xlsx")
+    rs = c.get("/api/v1/solvents")
+    assert rs.status_code == 200
+    sb = rs.get_json()
+    assert sb["n_eligible"] == 82 and sb["n_inside"] == 40 and sb["n_new_inside"] == 36
+    assert all("<svg" in it["svg"] for it in sb["items"])
+
+    # Combined solvent (with IUPAC comma!) + base swap in landscape and core (D-094 pools)
+    q = "solvents=BuOAc|DMAc|1,3,5-trimethylbenzene|cyclohexanone&bases=KOAc|RbOAc|CsOPiv|KO2CEt"
+    sl = c.get(f"/api/v1/worlds/5/landscape?{q}")
+    assert sl.status_code == 200
+    sbody = sl.get_json()
+    solv_lv = next(f["levels"] for f in sbody["factors"] if f["name"] == "solvent")
+    assert solv_lv == ["BuOAc", "DMAc", "1,3,5-trimethylbenzene", "cyclohexanone"]
+    assert len(sbody["solvents"]) == 4 and len(sbody["bases"]) == 4
+    sc = c.get(f"/api/v1/worlds/5/core?{q}")
+    assert sc.status_code == 200 and len(sc.get_json()["solvents"]) == 4
+    assert c.get("/api/v1/worlds/5/landscape?solvents=BuOAc|2,4-pentanedione").status_code == 400
+    # Outside D-094 pool is rejected cleanly when D-094 is active
+    base_cat = comp.base_catalogue(runner.config_and_pool("shields_direct_arylation")[0])
+    if getattr(base_cat, "pool", ()):
+        assert c.get("/api/v1/worlds/5/landscape?bases=KOAc|RbO2CEt").status_code == 400
+    runner._world.cache_clear()

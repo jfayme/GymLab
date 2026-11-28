@@ -3,10 +3,10 @@
     $env:GYMLAB_ADMIN_TOKEN = "<token>"
     python -m gymlab.web.upload_railway https://gymlab.up.railway.app
 
-Installs both volume-only assets that stay out of Git (D-002, D-021):
-1. The 1,728 unmodified Shields experimental yields (``/admin/shields-reference``) for the
-   side-by-side 3D comparison in Tab 1.
+Installs all three volume-only assets that stay out of Git (D-002, D-021, D-093):
+1. The 1,728 unmodified Shields experimental yields (``/admin/shields-reference``) for Tab 1.
 2. The 92 in-domain phosphine 2D chemical structures (``/admin/ligand-structures``) for Tab 3.
+3. The 82 eligible Lapkin solvents + descriptors + 2D structures (``/admin/solvents``) for Tab 3.
 """
 
 from __future__ import annotations
@@ -60,9 +60,15 @@ def main(argv: list[str] | None = None) -> int:
         print("Ligand structures SHA-256 differs from pinned value.", file=sys.stderr)
         return 2
 
+    solv_bytes = structures.build_solvent_bundle_bytes()
+    if structures.payload_sha256(solv_bytes) != structures.SOLVENT_BUNDLE_SHA256:
+        print("Solvent bundle SHA-256 differs from pinned value.", file=sys.stderr)
+        return 2
+
     ok1 = _post(f"{base}/admin/shields-reference", token, shields_bytes, "shields-reference")
     ok2 = _post(f"{base}/admin/ligand-structures", token, lig_bytes, "ligand-structures")
-    return 0 if (ok1 and ok2) else 1
+    ok3 = _post(f"{base}/admin/solvents", token, solv_bytes, "solvents")
+    return 0 if (ok1 and ok2 and ok3) else 1
 
 
 if __name__ == "__main__":

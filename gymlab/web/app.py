@@ -242,8 +242,44 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
 
         return check_entries(catalogue(cfg), arg.split(","))
 
-    def explorer_parts(seed: int, entries: list[str] | None) -> tuple[Any, Any, Any]:
-        """(configuration, encoder, core parameters) of an explorer world, ligands swapped."""
+    def base_names(cfg: Any) -> list[str] | None:
+        """The explorer's base set (?bases=KOAc|RbOAc|...; D-093), or None."""
+        arg = request.args.get("bases", "")
+        if not arg:
+            return None
+        from gymlab.worlds.components import base_catalogue, check_names
+
+        sep = "|" if "|" in arg else ","
+        return check_names(base_catalogue(cfg), arg.split(sep))
+
+    def solvent_names(cfg: Any) -> tuple[list[str] | None, Any]:
+        """The explorer's solvent set (?solvents=BuOAc|N,N-dimethylformamide; D-093) and cat."""
+        arg = request.args.get("solvents", "")
+        if not arg:
+            return None, None
+        from gymlab.web import structures
+        from gymlab.worlds.components import check_names
+
+        try:
+            cat = structures.solvent_catalogue_from_data(data, cfg)
+        except FileNotFoundError as e:
+            raise ValueError(
+                "new solvents need the Lapkin solvent bundle, which is not installed on this site"
+            ) from e
+        # Solvent IUPAC names contain commas (e.g. N,N-dimethylformamide), so URLs split on '|'
+        return check_names(cat, arg.split("|")), cat
+
+    def explorer_parts(
+        seed: int,
+        entries: list[str] | None,
+        bases: list[str] | None = None,
+        solvents: list[str] | None = None,
+        solvent_cat: Any = None,
+    ) -> tuple[Any, Any, Any]:
+        """(configuration, encoder, core parameters) of an explorer world with component swaps."""
+        import inspect
+
+        from gymlab.worlds import components as comp
         from gymlab.worlds.ligands import ligand_world
         from gymlab.worlds.sampler import sample_prior_params, shields_encoder
 
@@ -252,14 +288,35 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         params = sample_prior_params(cfg, enc, seed)
         if entries:
             cfg, enc, params = ligand_world(cfg, enc, params, entries, seed)
+        if bases:
+            cfg, enc, params = comp.component_world(cfg, enc, params, "base", bases, seed)
+        if solvents:
+            has_cat = "cat" in inspect.signature(comp.component_world).parameters
+            if solvent_cat is not None and has_cat:
+                cfg, enc, params = comp.component_world(
+                    cfg, enc, params, "solvent", solvents, seed, cat=solvent_cat
+                )
+            else:
+                if solvent_cat is not None:
+                    comp._CACHE[(cfg.chemistry, cfg.catalogue, "solvent")] = solvent_cat
+                cfg, enc, params = comp.component_world(cfg, enc, params, "solvent", solvents, seed)
         return cfg, enc, params
 
-    def ligand_tag(entries: list[str] | None) -> str:
+    def swap_tag(
+        entries: list[str] | None,
+        bases: list[str] | None = None,
+        solvents: list[str] | None = None,
+    ) -> str:
         import hashlib
 
-        if not entries:
-            return ""
-        return "_L" + hashlib.sha256(",".join(entries).encode()).hexdigest()[:16]
+        tag = ""
+        if entries:
+            tag += "_L" + hashlib.sha256(",".join(entries).encode()).hexdigest()[:16]
+        if bases:
+            tag += "_B" + hashlib.sha256("|".join(bases).encode()).hexdigest()[:16]
+        if solvents:
+            tag += "_S" + hashlib.sha256("|".join(solvents).encode()).hexdigest()[:16]
+        return tag
 
     def ligand_info(cfg: Any, entries: list[str] | None) -> list[dict[str, Any]] | None:
         if not entries:
@@ -269,6 +326,21 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         cat = catalogue(cfg)
         return [{"name": cat.name_of(e), "entry": e, "inside": bool(cat.inside[e])}
                 for e in entries]  # fmt: skip
+
+    def base_info(cfg: Any, names: list[str] | None) -> list[dict[str, Any]] | None:
+        if not names:
+            return None
+        from gymlab.worlds.components import base_catalogue
+
+        cat = base_catalogue(cfg)
+        return [{"name": n, "entry": cat.entry_of(n), "inside": bool(cat.inside[cat.entry_of(n)])}
+                for n in names]  # fmt: skip
+
+    def solvent_info(names: list[str] | None, cat: Any) -> list[dict[str, Any]] | None:
+        if not names or cat is None:
+            return None
+        return [{"name": n, "entry": cat.entry_of(n), "inside": bool(cat.inside[cat.entry_of(n)])}
+                for n in names]  # fmt: skip
 
     @app.get("/api/v1/ligands")
     def ligands() -> Response | tuple[Response, int]:
@@ -401,12 +473,64 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         tmp.replace(target)
         return jsonify(installed=target.name, n_ligands=92), 201
 
+    @app.get("/api/v1/bases")
+    def bases_api() -> Response:
+        """All 20 alkali-metal alkanoate bases with descriptors, hull flags & 2D SVGs (D-093)."""
+        import json
+
+        from gymlab.web import structures
+
+        cfg, _ = runner.config_and_pool("shields_direct_arylation")
+        body = json.dumps(structures.base_catalogue_payload(cfg), separators=(",", ":"))
+        resp = Response(body, mimetype="application/json")
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+    @app.get("/api/v1/solvents")
+    def solvents_api() -> Response | tuple[Response, int]:
+        """The 82 eligible Lapkin solvents with descriptors, hull flags & 2D SVGs (D-093)."""
+        from gymlab.web import structures
+
+        raw = structures.load_solvent_bundle_bytes(data)
+        if raw is None:
+            return jsonify(
+                installed=False,
+                error="the Lapkin solvent bundle is not installed on this server yet",
+            ), 404
+        resp = Response(raw, mimetype="application/json")
+        resp.headers["Cache-Control"] = "public, max-age=86400"
+        return resp
+
+    @app.post("/admin/solvents")
+    def install_solvents() -> tuple[Response, int]:
+        """Install the pinned 82-solvent Lapkin bundle + 2D SVGs on the data volume (D-093)."""
+        import hmac
+
+        from gymlab.web import structures
+
+        token = os.environ.get("GYMLAB_ADMIN_TOKEN", "")
+        if not token:
+            abort(404)
+        if not limiter.allow("admin", client()):
+            return jsonify(error="too many attempts; try later"), 429
+        given = request.headers.get("Authorization", "")
+        if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
+            return jsonify(error="not authorised"), 403
+        request.max_content_length = UPLOAD_MAX
+        raw = request.get_data(cache=False)
+        if structures.payload_sha256(raw) != structures.SOLVENT_BUNDLE_SHA256:
+            return jsonify(error="not the pinned solvent bundle (SHA-256 differs)"), 400
+        target = structures.solvent_bundle_path(data)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_suffix(".upload")
+        tmp.write_bytes(raw)
+        tmp.replace(target)
+        return jsonify(installed=target.name, n_solvents=82, n_inside=40), 201
+
     @app.get("/api/v1/worlds/<int:seed>/landscape")
     def world_landscape(seed: int) -> Response | tuple[Response, int]:
-        """An explorer world's true yield on a fine grid, for the explorer (viz.landscape), with
-        optional dials and what-if edits of its parameters (D-066), computed by the real engine
-        when the visitor presses Compute. Dial values are rounded to 0.05; every result is
-        cached, so a setting already computed by anyone costs nothing."""
+        """An explorer world's true yield on a fine grid, with optional dials, component swaps
+        (ligands, bases, solvents), and what-if edits (D-066, D-093)."""
         import hashlib
         import json
 
@@ -417,12 +541,15 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         if not explorer_seed(seed):
             abort(404)
         args = dict(request.args)
+        swap_keys = {"ligands", "bases", "solvents"}
         dial_args = {k: v for k, v in args.items() if k in KNOWN}
-        edit_args = {k: v for k, v in args.items() if k not in KNOWN and k != "ligands"}
+        edit_args = {k: v for k, v in args.items() if k not in KNOWN and k not in swap_keys}
         cfg, _ = runner.config_and_pool("shields_direct_arylation")
         enc = runner.site_encoder(cfg) or shields_encoder(cfg)
         try:
             entries = ligand_entries(cfg)
+            bases = base_names(cfg)
+            solvents, solv_cat = solvent_names(cfg)
             dials = runner.check_dials(dial_args or None)
             edits = check_edits(edit_args, tuple(enc.descriptor_names))
         except (runner.EpisodeError, ValueError) as e:
@@ -430,20 +557,29 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         dials = {k: round(round(v / 0.05) * 0.05, 2) for k, v in dials.items()}
         dials = {k: v for k, v in dials.items() if v}
         mode = "_synthetic" if runner.synthetic_descriptors() else ""  # never mix the two (D-062)
-        tag = ligand_tag(entries) + "".join(f"_{k}{v:.2f}" for k, v in sorted(dials.items()))
+        tag = swap_tag(entries, bases, solvents) + "".join(
+            f"_{k}{v:.2f}" for k, v in sorted(dials.items())
+        )
         if edits:
             key = json.dumps(edits, sort_keys=True).encode()
             tag += "_e" + hashlib.sha256(key).hexdigest()[:16]
         path = viewer_cache / f"landscape_{seed}{mode}{tag}.json"
 
         def build() -> dict[str, Any]:
-            wcfg, wenc, params = explorer_parts(seed, entries)
+            wcfg, wenc, params = explorer_parts(seed, entries, bases, solvents, solv_cat)
             world = make_world(wcfg, apply_edits(params, edits), wenc, draw_index=-1, seed=seed,
                                dials=dials)  # fmt: skip
-            data: dict[str, Any] = landscape(world)
-            data.update(seed=seed, dials=dials, edits=edits, ligands=ligand_info(cfg, entries),
-                        synthetic_descriptors=runner.synthetic_descriptors())  # fmt: skip
-            return data
+            out: dict[str, Any] = landscape(world)
+            out.update(
+                seed=seed,
+                dials=dials,
+                edits=edits,
+                ligands=ligand_info(cfg, entries),
+                bases=base_info(cfg, bases),
+                solvents=solvent_info(solvents, solv_cat),
+                synthetic_descriptors=runner.synthetic_descriptors(),
+            )
+            return out
 
         return cached(path, build)
 
@@ -460,21 +596,31 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         cfg, _ = runner.config_and_pool("shields_direct_arylation")
         try:
             entries = ligand_entries(cfg)
+            bases = base_names(cfg)
+            solvents, solv_cat = solvent_names(cfg)
         except ValueError as e:
             return jsonify(error=str(e)), 400
         mode = "_synthetic" if runner.synthetic_descriptors() else ""
 
         def build() -> dict[str, Any]:
-            wcfg, wenc, params = explorer_parts(seed, entries)
+            wcfg, wenc, params = explorer_parts(seed, entries, bases, solvents, solv_cat)
             world = make_world(wcfg, params, wenc, draw_index=-1, seed=seed)
             comps = [f for f, x in wcfg.factors.items() if x.role == "component"]
             conds = [f for f, x in wcfg.factors.items() if x.role != "component"]
             metrics = core_metrics(world, candidate_pool(wcfg), comps, conds)
-            return {"seed": seed, "source": "prior", "world": metrics, "real": real_grid(),
-                    "ligands": ligand_info(cfg, entries),
-                    "synthetic_descriptors": runner.synthetic_descriptors()}  # fmt: skip
+            return {
+                "seed": seed,
+                "source": "prior",
+                "world": metrics,
+                "real": real_grid(),
+                "ligands": ligand_info(cfg, entries),
+                "bases": base_info(cfg, bases),
+                "solvents": solvent_info(solvents, solv_cat),
+                "synthetic_descriptors": runner.synthetic_descriptors(),
+            }
 
-        return cached(viewer_cache / f"core_{seed}{mode}{ligand_tag(entries)}.json", build)
+        tag = swap_tag(entries, bases, solvents)
+        return cached(viewer_cache / f"core_{seed}{mode}{tag}.json", build)
 
     @app.get("/vendor/three.min.js")
     def three_js() -> Response:

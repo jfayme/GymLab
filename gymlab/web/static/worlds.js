@@ -15,7 +15,7 @@
   const $ = (id) => document.getElementById(id);
   const S = { seed: +root.dataset.initial || 1, dials: {}, edits: {}, base: null, touched: new Set(),
     d: null, coreData: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth",
-    ligands: null, tab: "core", molLeft: "chem", dialLeft: "core" };
+    ligands: null, bases: null, solvents: null, tab: "core", molLeft: "chem", dialLeft: "core", molSec: "ligands" };
   const DIALS = [...document.querySelectorAll("input.dial")].map((el) => el.dataset.dial);
   const cache = new Map();
   let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
@@ -23,6 +23,8 @@
     if (k === "view") { if (v === "measured") S.view = "measured"; return; }
     if (k === "tab") { if (v === "dials" || v === "molecules" || v === "core") S.tab = v; return; }
     if (k === "ligands") { S.ligands = v.split(",").filter(Boolean); return; }
+    if (k === "bases") { S.bases = v.split(v.includes("|") ? "|" : ",").filter(Boolean); return; }
+    if (k === "solvents") { S.solvents = v.split("|").filter(Boolean); return; }
     if (k !== "world") (startEdits = startEdits || {})[k] = v;
   });
   document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.view === S.view)));
@@ -71,23 +73,26 @@
   };
   const isPool = (f, i) => F()[f].kind === "component" || F()[f].pool_levels.some((p) => Math.abs(p - F()[f].levels[i]) < 1e-6);
 
-  function query(dials, edits, ligands) {
+  function query(dials, edits, ligands, bases, solvents) {
     const q = new URLSearchParams();
     if (ligands && ligands.length) q.set("ligands", ligands.join(","));
+    if (bases && bases.length) q.set("bases", bases.join("|"));
+    if (solvents && solvents.length) q.set("solvents", solvents.join("|"));
     Object.keys(dials).sort().forEach((k) => { if (dials[k]) q.set(k, dials[k]); });
     Object.keys(edits).sort().forEach((k) => q.set(k, edits[k]));
     const s = q.toString();
     return s ? `?${s}` : "";
   }
   function syncURL() {
-    const q = query(S.dials, S.edits, S.ligands);
+    const q = query(S.dials, S.edits, S.ligands, S.bases, S.solvents);
     const t = S.tab !== "core" ? `&tab=${S.tab}` : "";
     history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}${S.view === "measured" ? "&view=measured" : ""}${t}`);
   }
   function syncSeedLabels() {
     if ($("hdr-seed")) $("hdr-seed").textContent = String(S.seed);
     document.querySelectorAll(".ctx-seed").forEach((el) => { el.textContent = String(S.seed); });
-    const hasMod = Object.keys(S.dials).length || Object.keys(S.edits).length || (S.ligands && S.ligands.length);
+    const hasMod = Object.keys(S.dials).length || Object.keys(S.edits).length
+      || (S.ligands && S.ligands.length) || (S.bases && S.bases.length) || (S.solvents && S.solvents.length);
     if ($("world-badge-title")) {
       $("world-badge-title").textContent = hasMod ? `Your world · Seed #${S.seed} (modified)` : `Core world · Seed #${S.seed}`;
     }
@@ -148,6 +153,16 @@
   document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
   document.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.jump)));
   document.querySelectorAll("[data-mol-left]").forEach((b) => b.addEventListener("click", () => setMolLeft(b.dataset.molLeft)));
+  function setMolSec(sec, scrollStudio) {
+    S.molSec = sec;
+    document.querySelectorAll("[data-mol-sec]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.molSec === sec)));
+    document.querySelectorAll("[data-mol-panel]").forEach((p) => { p.hidden = p.dataset.molPanel !== sec; });
+    if (scrollStudio && leftMode() === "chem") {
+      const target = $(`studio-sec-${sec}`);
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+  document.querySelectorAll("[data-mol-sec]").forEach((b) => b.addEventListener("click", () => setMolSec(b.dataset.molSec, true)));
   if ($("go-dials")) $("go-dials").addEventListener("click", () => setTab("dials"));
   if ($("go-molecules")) $("go-molecules").addEventListener("click", () => setTab("molecules"));
   if ($("gen-sub")) {
@@ -158,6 +173,8 @@
       S.dials = dialsFromUI();
       S.edits = editsFromUI();
       S.ligands = ligandsFromUI();
+      S.bases = basesFromUI();
+      S.solvents = solventsFromUI();
       load();
     });
   }
@@ -170,6 +187,8 @@
       S.dials = dialsFromUI();
       S.edits = editsFromUI();
       S.ligands = ligandsFromUI();
+      S.bases = basesFromUI();
+      S.solvents = solventsFromUI();
       load();
     });
   }
@@ -182,7 +201,7 @@
     DIALS.forEach((k) => { $(k).value = values[k] || 0; $(`v-${k}`).textContent = (+$(k).value).toFixed(2); });
   }
   async function load() {
-    const q = query(S.dials, S.edits, S.ligands), key = `${S.seed}${q}`;
+    const q = query(S.dials, S.edits, S.ligands, S.bases, S.solvents), key = `${S.seed}${q}`;
     showLoading(true);
     try {
       if (!cache.has(key)) {
@@ -319,8 +338,9 @@
     DIALS.forEach((k) => { if (e[k] !== undefined) { $(k).value = e[k]; $(`v-${k}`).textContent = (+e[k]).toFixed(2); } });
   }
   function pending() {
-    const dials = dialsFromUI(), edits = editsFromUI(), ligs = ligandsFromUI();
-    const ui = query(dials, edits, ligs), now = query(S.dials, S.edits, S.ligands);
+    const dials = dialsFromUI(), edits = editsFromUI();
+    const ligs = ligandsFromUI(), bases = basesFromUI(), solvs = solventsFromUI();
+    const ui = query(dials, edits, ligs, bases, solvs), now = query(S.dials, S.edits, S.ligands, S.bases, S.solvents);
     const waiting = ui !== now;
     $("pending").hidden = !waiting;
     $("compute").classList.toggle("ready", waiting);
@@ -337,17 +357,25 @@
       pb.textContent = editCount ? `${editCount} edited` : "default";
       pb.classList.toggle("active", editCount > 0);
     }
+    const hasLig = !!(ligs && ligs.length), hasSolv = !!(solvs && solvs.length);
+    const hasBase = !!(bases && bases.length), hasSub = !!dials.substrate;
+    if ($("mdot-lig")) $("mdot-lig").hidden = !hasLig;
+    if ($("mdot-solv")) $("mdot-solv").hidden = !hasSolv;
+    if ($("mdot-base")) $("mdot-base").hidden = !hasBase;
+    if ($("mdot-sub")) $("mdot-sub").hidden = !hasSub;
     const mp = $("tab-mol-pill");
     if (mp) {
-      const hasLig = !!(ligs && ligs.length), hasSub = !!dials.substrate;
-      mp.textContent = hasLig && hasSub ? "both" : hasLig ? "ligands" : hasSub ? "substrates" : "default";
-      mp.classList.toggle("active", hasLig || hasSub);
+      const activeKinds = [hasLig && "ligands", hasSolv && "solvents", hasBase && "bases", hasSub && "substrates"].filter(Boolean);
+      mp.textContent = activeKinds.length === 0 ? "default" : activeKinds.length === 1 ? activeKinds[0] : `${activeKinds.length} swapped`;
+      mp.classList.toggle("active", activeKinds.length > 0);
     }
   }
   $("compute").addEventListener("click", () => {
     S.dials = dialsFromUI();
     S.edits = editsFromUI();
     S.ligands = ligandsFromUI();
+    S.bases = basesFromUI();
+    S.solvents = solventsFromUI();
     load();
   });
   $("reset").addEventListener("click", () => {
@@ -357,13 +385,18 @@
     S.dials = {};
     S.edits = {};
     S.ligands = null;
+    S.bases = null;
+    S.solvents = null;
     if (L.cat) { L.work = originals(); drawLigands(); listLigands(); }
+    if (SolvP) SolvP.reset(true);
+    if (BaseP) BaseP.reset(true);
     load();
   });
   const levelsSig = (d) => d.factors.map((f) => f.levels.join("|")).join("#");
 
   // ---- ligands: swap in kraken phosphines (two-gate safe zone by default, D-086) -----------------
   const L = { cat: null, work: null, sel: -1, idx: new Map(), hull: [], view: null, showOut: false, svgs: null };
+  let SolvP = null, BaseP = null;
   const LIG_API = API.replace(/worlds$/, "ligands");
   const originals = () => L.cat.original.map((o) => o.entry);
   const sameList = (a, b) => a.length === b.length && a.every((e, i) => e === b[i]);
@@ -537,11 +570,13 @@
     if (best >= 0) pickLigand(best);
   });
 
-  // ---- ChemDraw-style 2D Molecule Comparison Studio (Substrates + Ligands, Tab 3 left pane) ------
+  // ---- ChemDraw-style 2D Molecule Comparison Studio (Ligands + Solvents + Bases + Substrates) ----
   const SUB = { d: null };
   function renderStudio() {
-    renderStudioSubstrates();
     renderStudioLigands();
+    if (SolvP) SolvP.renderStudio();
+    if (BaseP) BaseP.renderStudio();
+    renderStudioSubstrates();
   }
   function renderStudioSubstrates() {
     const box = $("studio-substrates");
@@ -664,6 +699,268 @@
   });
   $("lig-restore").addEventListener("click", () => { L.work = originals(); changed(); });
   initLigands();
+
+  // ---- Solvents (Lapkin) & Bases (alkali alkanoates) pickers + 2D Studio (D-093) -----------------
+  function makeComponentPicker(cfg) {
+    const P = {
+      cat: null, work: null, sel: -1, byName: new Map(), hull: [], anchor: [], view: null, showOut: false,
+      origNames() { return P.cat ? P.cat.original.map((o) => o.name) : []; },
+      fromUI() { return P.cat && P.work && !sameList(P.work, P.origNames()) ? P.work.slice() : null; },
+      visible(i) { return P.showOut || P.cat.items[i].in_pool || P.work.includes(P.cat.items[i].name); },
+      reset(silent) {
+        if (!P.cat) return;
+        P.work = P.origNames();
+        P.draw(); P.list();
+        if (P.sel >= 0) P.pick(P.sel);
+        P.renderStudio();
+        if (!silent) pending();
+      },
+      updateNote() {
+        const el = $(`${cfg.prefix}-note`);
+        if (!el || !P.cat) return;
+        const nOrig = P.cat.original.length, nPoolNew = P.cat.n_new_pool, nOther = P.cat.n_eligible - P.cat.n_pool;
+        el.innerHTML = P.showOut
+          ? `Showing all <b>${P.cat.n_eligible}</b> ${cfg.plural}: <b>${nOrig} original + ${nPoolNew} selectable neighbours</b> (grey) and <b>${nOther} reference-only</b> (sand). Click any dot to view its 2D structure.`
+          : `Showing the <b>${P.cat.n_pool}</b> selectable ${cfg.plural} (<b>${nOrig} original + ${nPoolNew} close-neighbour pool</b>). Click any dot to inspect its 2D structure and swap it in.`;
+        if ($(`${cfg.prefix}-leg-out`)) $(`${cfg.prefix}-leg-out`).hidden = !P.showOut;
+      },
+      calcView() {
+        const c = $(`${cfg.prefix}-map`), pad = 34;
+        const vis = [];
+        for (let i = 0; i < P.cat.items.length; i++) if (P.visible(i)) vis.push(P.cat.items[i]);
+        const xs = vis.map((it) => it.z[0]), ys = vis.map((it) => it.z[1]);
+        const dx = (Math.max(...xs) - Math.min(...xs)) * 0.14 || 0.6;
+        const dy = (Math.max(...ys) - Math.min(...ys)) * 0.14 || 0.6;
+        const x0 = Math.min(...xs) - dx, x1 = Math.max(...xs) + dx;
+        const y0 = Math.min(...ys) - dy, y1 = Math.max(...ys) + dy;
+        const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+        return {
+          px: (x) => pad + ((clamp(x, x0, x1) - x0) / (x1 - x0 || 1)) * (c.width - 1.5 * pad),
+          py: (y) => c.height - pad - ((clamp(y, y0, y1) - y0) / (y1 - y0 || 1)) * (c.height - 1.5 * pad),
+        };
+      },
+      draw() {
+        const c = $(`${cfg.prefix}-map`);
+        if (!c || !P.cat) return;
+        const g = c.getContext("2d"), v = (P.view = P.calcView());
+        g.clearRect(0, 0, c.width, c.height);
+        g.fillStyle = "#121c21"; g.fillRect(0, 0, c.width, c.height);
+        const inWorld = new Set(P.work), orig = new Set(P.origNames());
+        const dotR = P.cat.items.length > 30 ? 4.4 : 6.0;
+        if (P.hull.length >= 3) {
+          g.setLineDash([6, 5]); g.strokeStyle = "rgba(124,188,198,0.85)"; g.lineWidth = 2;
+          g.fillStyle = "rgba(124,188,198,0.06)";
+          g.beginPath(); P.hull.forEach((h, k) => (k ? g.lineTo(v.px(h[0]), v.py(h[1])) : g.moveTo(v.px(h[0]), v.py(h[1]))));
+          g.closePath(); g.fill(); g.stroke();
+          g.setLineDash([]);
+        }
+        P.cat.items.forEach((it, i) => {
+          if (!P.visible(i)) return;
+          g.fillStyle = it.in_pool ? "rgba(158,178,185,0.85)" : "rgba(212,163,115,0.62)";
+          g.beginPath(); g.arc(v.px(it.z[0]), v.py(it.z[1]), dotR, 0, 7); g.fill();
+        });
+        orig.forEach((name) => {
+          const i = P.byName.get(name); if (i == null) return;
+          const it = P.cat.items[i];
+          g.strokeStyle = "#7cbcc6"; g.lineWidth = 2.6;
+          g.beginPath(); g.arc(v.px(it.z[0]), v.py(it.z[1]), dotR + 3.5, 0, 7); g.stroke();
+        });
+        inWorld.forEach((name) => {
+          const i = P.byName.get(name); if (i == null) return;
+          const it = P.cat.items[i];
+          g.fillStyle = "#84bda4";
+          g.beginPath(); g.arc(v.px(it.z[0]), v.py(it.z[1]), dotR + 1.2, 0, 7); g.fill();
+        });
+        if (P.sel >= 0 && P.visible(P.sel)) {
+          const it = P.cat.items[P.sel];
+          g.strokeStyle = "#fff"; g.lineWidth = 2.6;
+          g.beginPath(); g.arc(v.px(it.z[0]), v.py(it.z[1]), dotR + 6.5, 0, 7); g.stroke();
+        }
+        g.fillStyle = "#9eb2b9"; g.font = "18px system-ui, sans-serif";
+        const [lx, ly] = P.cat.labels || P.cat.descriptors;
+        g.fillText(`${lx} →`, c.width - 210, c.height - 8);
+        g.save(); g.translate(18, 225); g.rotate(-Math.PI / 2); g.fillText(`${ly} →`, 0, 0); g.restore();
+        const cnt = $(`${cfg.prefix}-count`);
+        if (cnt) {
+          cnt.textContent = `${P.work.length} selected`;
+          cnt.classList.toggle("active", !sameList(P.work, P.origNames()));
+        }
+      },
+      pick(i) {
+        P.sel = i;
+        const it = P.cat.items[i];
+        const el = $(`${cfg.prefix}-pick`);
+        if (el) {
+          el.innerHTML = "";
+          const head = document.createElement("div");
+          const tagCls = it.in_pool ? "in" : "out";
+          const tagTxt = it.is_original ? "Shields" : (it.in_pool ? "selectable pool" : (it.inside ? "inside hull · ref only" : "extrapolation · ref only"));
+          head.innerHTML = `<b></b> · <span class="tag ${tagCls}">${tagTxt}</span> · ${cfg.detail(it)}`;
+          head.querySelector("b").textContent = it.name;
+          const smi = document.createElement("code");
+          smi.textContent = it.smiles || "";
+          el.append(head, smi);
+        }
+        const svgBox = $(`${cfg.prefix}-svg`);
+        if (svgBox) {
+          svgBox.innerHTML = it.svg || `<span class="small">${esc(it.smiles || it.name)}</span>`;
+        }
+        const addBtn = $(`${cfg.prefix}-add`);
+        if (addBtn) addBtn.disabled = !it.in_pool || P.work.includes(it.name) || P.work.length >= 12;
+        P.draw();
+      },
+      list() {
+        const ul = $(`${cfg.prefix}-list`);
+        if (!ul || !P.cat) return;
+        ul.innerHTML = "";
+        P.work.forEach((name) => {
+          const i = P.byName.get(name), it = P.cat.items[i];
+          const li = document.createElement("li");
+          const btn = document.createElement("button");
+          btn.type = "button"; btn.className = "lig-name"; btn.textContent = name;
+          btn.onclick = () => P.pick(i);
+          const tag = document.createElement("span");
+          tag.className = `tag ${it.inside ? "in" : "out"}`; tag.textContent = it.inside ? "safe" : "outside";
+          const rm = document.createElement("button");
+          rm.type = "button"; rm.className = "lig-rm"; rm.textContent = "×"; rm.title = "Remove from this world";
+          rm.disabled = P.work.length <= 2;
+          rm.onclick = () => { P.work = P.work.filter((x) => x !== name); P.onChange(); };
+          li.append(btn, tag, rm);
+          ul.appendChild(li);
+        });
+      },
+      renderStudio() {
+        const origBox = $(`studio-${cfg.prefix}-orig`), workBox = $(`studio-${cfg.prefix}-work`);
+        if (!origBox || !workBox || !P.cat) return;
+        const origList = P.origNames(), origSet = new Set(origList), workSet = new Set(P.work);
+        const nKept = origList.filter((n) => workSet.has(n)).length;
+        const nNew = P.work.filter((n) => !origSet.has(n)).length;
+        if ($(`studio-${cfg.prefix}-orig-count`)) $(`studio-${cfg.prefix}-orig-count`).textContent = `${origList.length} (${nKept} kept)`;
+        if ($(`studio-${cfg.prefix}-work-count`)) $(`studio-${cfg.prefix}-work-count`).textContent = `${P.work.length}`;
+        const st = $(`studio-${cfg.prefix}-status`);
+        if (st) {
+          st.textContent = nNew ? `${nKept} kept · ${nNew} new` : `${origList.length} original Shields`;
+          st.classList.toggle("active", nNew > 0 || nKept < origList.length);
+        }
+        const makeCard = (name, badgeHtml, cls) => {
+          const i = P.byName.get(name), it = P.cat.items[i];
+          const div = document.createElement("div");
+          div.className = `mol-card clickable ${cls}`;
+          const svg = it.svg || `<div class="mol-fallback-smi">${esc(it.smiles || name)}</div>`;
+          div.innerHTML = `<div class="mol-card-top"><b>${esc(name)}</b>${badgeHtml}</div>` +
+            `<div class="mol-card-svg">${svg}</div>` +
+            `<div class="mol-card-foot">${cfg.foot(it)}</div>`;
+          div.onclick = () => { setMolSec(cfg.sec, false); P.pick(i); };
+          return div;
+        };
+        origBox.replaceChildren(...origList.map((n) => {
+          const kept = workSet.has(n);
+          return makeCard(n, kept ? `<span class="tag in">kept</span>` : `<span class="tag out">swapped</span>`, kept ? "" : "dim");
+        }));
+        workBox.replaceChildren(...P.work.map((n) => {
+          const i = P.byName.get(n), it = P.cat.items[i], isOrig = origSet.has(n);
+          const b = isOrig ? `<span class="tag in">Shields</span>`
+            : (it.inside ? `<span class="tag in" style="color:var(--green)">new safe</span>` : `<span class="tag out">outside</span>`);
+          return makeCard(n, b, isOrig ? "" : "hi");
+        }));
+      },
+      onChange() {
+        P.draw(); P.list();
+        if (P.sel >= 0) P.pick(P.sel);
+        P.renderStudio();
+        pending();
+      },
+      async init() {
+        const url = cfg.api;
+        if (!url) return;
+        try {
+          const r = await fetch(url);
+          const body = await r.json();
+          if (!r.ok) throw new Error(body.error || r.statusText);
+          P.cat = body;
+          body.items.forEach((it, i) => P.byName.set(it.name, i));
+          const origPts = P.origNames().map((n) => P.cat.items[P.byName.get(n)].z);
+          P.anchor = origPts;
+          P.hull = hullOf(origPts);
+          const initial = cfg.initial();
+          P.work = initial ? initial.filter((n) => P.byName.has(n)) : P.origNames();
+          if (P.work.length < 2) P.work = P.origNames();
+          if (P.work.some((n) => !P.cat.items[P.byName.get(n)].inside)) {
+            P.showOut = true;
+            if ($(`${cfg.prefix}-show-out`)) $(`${cfg.prefix}-show-out`).checked = true;
+          }
+          P.updateNote();
+          if ($(`${cfg.prefix}-ui`)) $(`${cfg.prefix}-ui`).hidden = false;
+          if ($(`studio-${cfg.prefix}-notice`)) $(`studio-${cfg.prefix}-notice`).hidden = true;
+          if ($(`studio-${cfg.prefix}-cols`)) $(`studio-${cfg.prefix}-cols`).hidden = false;
+          P.draw(); P.list(); P.renderStudio();
+          if (P.work.length) P.pick(P.byName.get(P.work[0]));
+          pending();
+        } catch (e) {
+          if ($(`${cfg.prefix}-note`)) $(`${cfg.prefix}-note`).textContent = `${cfg.missing}: ${String(e.message || e)}.`;
+          if ($(`studio-${cfg.prefix}-notice`)) $(`studio-${cfg.prefix}-notice`).hidden = false;
+          if ($(`studio-${cfg.prefix}-cols`)) $(`studio-${cfg.prefix}-cols`).hidden = true;
+        }
+      },
+    };
+    const showOut = $(`${cfg.prefix}-show-out`);
+    if (showOut) showOut.addEventListener("change", (ev) => { P.showOut = ev.target.checked; P.updateNote(); P.draw(); });
+    const cvMap = $(`${cfg.prefix}-map`);
+    if (cvMap) {
+      cvMap.addEventListener("click", (ev) => {
+        if (!P.cat || !P.view) return;
+        const x = (ev.offsetX * cvMap.width) / cvMap.clientWidth;
+        const y = (ev.offsetY * cvMap.height) / cvMap.clientHeight;
+        let best = -1, bd = 20 * 20;
+        P.cat.items.forEach((it, i) => {
+          if (!P.visible(i)) return;
+          const dx = P.view.px(it.z[0]) - x, dy = P.view.py(it.z[1]) - y, d2 = dx * dx + dy * dy;
+          if (d2 < bd) { bd = d2; best = i; }
+        });
+        if (best >= 0) P.pick(best);
+      });
+    }
+    const addBtn = $(`${cfg.prefix}-add`);
+    if (addBtn) {
+      addBtn.addEventListener("click", () => {
+        if (P.sel < 0 || !P.cat) return;
+        const it = P.cat.items[P.sel];
+        if (it.in_pool && !P.work.includes(it.name) && P.work.length < 12) { P.work = [...P.work, it.name]; P.onChange(); }
+      });
+    }
+    const rndBtn = $(`${cfg.prefix}-random`);
+    if (rndBtn) {
+      rndBtn.addEventListener("click", () => {
+        if (!P.cat) return;
+        const pool = P.cat.items.filter((it) => it.in_pool && !it.is_original).map((it) => it.name);
+        for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+        P.work = pool.slice(0, 4);
+        P.onChange();
+      });
+    }
+    const rstBtn = $(`${cfg.prefix}-restore`);
+    if (rstBtn) rstBtn.addEventListener("click", () => P.reset(false));
+    return P;
+  }
+
+  SolvP = makeComponentPicker({
+    prefix: "solv", sec: "solvents", plural: "eligible solvents", api: root.dataset.solventsApi,
+    missing: "Lapkin solvents are not installed here yet",
+    initial: () => S.solvents,
+    detail: (it) => `ε ${it.raw.dielectric} · HBA ${it.raw.hba} · b.p. ${it.raw.boiling_point} °C · ${esc(it.formula)}`,
+    foot: (it) => `ε ${it.raw.dielectric} · HBA ${it.raw.hba} · b.p. ${it.raw.boiling_point} °C`,
+  });
+  BaseP = makeComponentPicker({
+    prefix: "base", sec: "bases", plural: "alkali alkanoate bases", api: root.dataset.basesApi,
+    missing: "Base catalogue could not load",
+    initial: () => S.bases,
+    detail: (it) => `vol ${it.raw.anion_volume} Å³ · r(${esc(it.cation)}) ${it.raw.cation_radius} Å · pKa ${it.raw.pka_water}`,
+    foot: (it) => `vol ${it.raw.anion_volume} · r ${it.raw.cation_radius} Å · pKa ${it.raw.pka_water}`,
+  });
+  function solventsFromUI() { return SolvP ? SolvP.fromUI() : null; }
+  function basesFromUI() { return BaseP ? BaseP.fromUI() : null; }
+  SolvP.init();
+  BaseP.init();
   document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => {
     document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
     S.view = b.dataset.view;
@@ -790,7 +1087,7 @@
   const pct = (x) => (x == null ? "—" : x > 0 && x < 0.1 ? `${(100 * x).toFixed(1)}%` : `${Math.round(100 * x)}%`);
   const num = (x, d = 2) => (x == null || Number.isNaN(+x) ? "—" : (+x).toFixed(d));
   async function loadCore() {
-    const seed = S.seed, lq = query({}, {}, S.ligands), ckey = `${seed}${lq}`;
+    const seed = S.seed, lq = query({}, {}, S.ligands, S.bases, S.solvents), ckey = `${seed}${lq}`;
     let body = coreCache.get(ckey);
     if (!body) {
       $("core-verdict").lastElementChild.textContent = "Measuring this core world…";
@@ -804,7 +1101,7 @@
         return;
       }
     }
-    if (seed !== S.seed || lq !== query({}, {}, S.ligands)) return; // the visitor moved on
+    if (seed !== S.seed || lq !== query({}, {}, S.ligands, S.bases, S.solvents)) return; // the visitor moved on
     const w = body.world, real = body.real || {}, fw = w.fingerprint, fr = real.fingerprint || {};
     const rnd = (x) => (x == null ? "more than 300" : String(x));
     const rows = [
@@ -836,8 +1133,11 @@
     $("core-verdict").className = `verdict ${ok ? "ok" : ""}`;
     $("core-verdict").lastElementChild.textContent = verdict;
     const m9 = real.m9 || {};
-    const ligs = body.ligands, outside = ligs ? ligs.filter((x) => !x.inside).length : 0;
-    $("core-note").textContent = (ligs ? `This world uses ${ligs.length} custom ligands (${outside} outside the safe zone); the real lab dataset uses the original 12 ligands. ` : "") + `On the real dataset, Bayesian optimisation typically needs about ${m9.gp_ei_median ?? "—"} experiments and blind random search ${m9.random_median ?? "—"} to reach the top region. Shape statistics above are measured from one simulated noisy round, matching how the real dataset was measured once.` + (body.synthetic_descriptors ? " Note: this server is currently using synthetic property values rather than the real phosphine library." : "");
+    const swapBits = [];
+    if (body.ligands) swapBits.push(`${body.ligands.length} custom ligands (${body.ligands.filter((x) => !x.inside).length} outside)`);
+    if (body.solvents) swapBits.push(`${body.solvents.length} custom solvents (${body.solvents.filter((x) => !x.inside).length} outside hull)`);
+    if (body.bases) swapBits.push(`${body.bases.length} custom bases (${body.bases.filter((x) => !x.inside).length} outside hull)`);
+    $("core-note").textContent = (swapBits.length ? `This world uses ${swapBits.join(", ")}; the real lab dataset uses the original Shields sets. ` : "") + `On the real dataset, Bayesian optimisation typically needs about ${m9.gp_ei_median ?? "—"} experiments and blind random search ${m9.random_median ?? "—"} to reach the top region. Shape statistics above are measured from one simulated noisy round, matching how the real dataset was measured once.` + (body.synthetic_descriptors ? " Note: this server is currently using synthetic property values rather than the real phosphine library." : "");
   }
 
   DIALS.forEach((k) => $(k).addEventListener("input", () => {
