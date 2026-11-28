@@ -41,7 +41,12 @@ DataGuard. Measured, over accepted fits:
 seeds and noise levels, then the worst over k; the best worst case wins; p0 values whose worst
 case lies within one standard error of the best one's tie, and ties go to the mean sign recall,
 then to the smaller p0. ``grid``: L = 6, 12, 24, 48; k = 1, 2, 4, 8; n = 25, 100, 400; both noise
-levels; ten seeds; the chosen p0 (960 fits). Results are resumable, one JSON file per fit.
+levels; ten seeds; the chosen p0 (960 fits). ``components`` (PI, D-080): worlds with the ligand
+alone or with the ligand and the base, at L = 12, every n of 25, 50, 100, 200 and 400 up to half
+the world's grid, k = 1, 2, 4, 8, both noise levels, ten seeds (480 fits); the three-component
+worlds are the p0 stage's and the grid's. Results are resumable, one JSON file per fit.
+
+    uv run python -m gymlab.audit.data_requirements run --stage components --workers 14
 """
 
 from __future__ import annotations
@@ -79,16 +84,35 @@ P0_VALUES = (1, 2, 4)
 K_VALUES = (1, 2, 4, 8)
 GRID = {"L": (6, 12, 24, 48), "n": (25, 100, 400)}
 M1_MIN, SIGN_RECALL_MIN = 0.6, 0.8  # the plan's M1 level and D-061's sign recall
+# The component stage (PI, D-080): the ligand alone, or the ligand and the base, at L = 12; every
+# n up to half the world's grid (the validation plan's cap, D-056). Three components are the
+# p0 stage and the grid's L = 12 row.
+COMPONENT_SETS = {1: ("ligand",), 2: ("ligand", "base"), 3: ("ligand", "base", "solvent")}
+COMPONENT_N = (25, 50, 100, 200, 400)
+COMPONENT_L = 12
+CONDITION_DESIGNS = 9  # 3 concentrations × 3 temperatures
 
 
 def key_of(t: dict[str, Any]) -> str:
-    return f"{t['stage']}_L{t['L']}_k{t['k']}_n{t['n']}_{t['noise']}_p{t['p0']:g}_{t['i']:02d}"
+    comp = f"_c{t['components']}" if t.get("components", 3) != 3 else ""
+    return (f"{t['stage']}_L{t['L']}{comp}_k{t['k']}_n{t['n']}_{t['noise']}_p{t['p0']:g}"
+            f"_{t['i']:02d}")  # fmt: skip
 
 
 def world_seed(t: dict[str, Any]) -> int:
     """The world's seed: from the cell and the seed index, not from p0 or the stage."""
-    cell = f"L{t['L']}_k{t['k']}_n{t['n']}_{t['noise']}_{t['i']}"
+    comp = f"_c{t['components']}" if t.get("components", 3) != 3 else ""
+    cell = f"L{t['L']}{comp}_k{t['k']}_n{t['n']}_{t['noise']}_{t['i']}"
     return SEED + zlib.crc32(cell.encode()) % 1_000_000
+
+
+def component_cells() -> list[tuple[int, int]]:
+    """(components, n) of the component stage: n at most half of the world's grid."""
+    out = []
+    for c in (1, 2):
+        designs = COMPONENT_L * 4 ** (c - 1) * CONDITION_DESIGNS
+        out += [(c, n) for n in COMPONENT_N if n <= designs / 2]
+    return out
 
 
 def tasks(stage: str, p0: float | None = None) -> list[dict[str, Any]]:
@@ -101,10 +125,50 @@ def tasks(stage: str, p0: float | None = None) -> list[dict[str, Any]]:
             raise ValueError("the grid runs at the chosen p0: run `choose` first")
         cells = [(L, k, n, noise, float(p0)) for L in GRID["L"] for k in K_VALUES
                  for n in GRID["n"] for noise in NOISE]  # fmt: skip
+    elif stage == "components":
+        if p0 is None:
+            raise ValueError("the component stage runs at the chosen p0: run `choose` first")
+        return [{"stage": stage, "L": COMPONENT_L, "components": c, "k": k, "n": n,
+                 "noise": noise, "p0": float(p0), "i": i}
+                for c, n in component_cells() for k in K_VALUES for noise in NOISE
+                for i in range(SEEDS)]  # fmt: skip
     else:
         raise ValueError(f"unknown stage {stage!r}")
     return [{"stage": stage, "L": L, "k": k, "n": n, "noise": noise, "p0": p, "i": i}
             for L, k, n, noise, p in cells for i in range(SEEDS)]  # fmt: skip
+
+
+def reduced_config(components: int) -> Any:
+    """The configuration with only the first ``components`` of ligand, base and solvent; every
+    reference to a dropped factor (matching pairs, residual levels and pairs, the base's
+    off-cycle reservoir, literature signs) removed with it."""
+    from gymlab.config.loader import read_yaml
+    from gymlab.config.schema import ChemistryConfig
+
+    keep = set(COMPONENT_SETS[components])
+    raw = read_yaml(ROOT / "configs" / "chemistry" / f"{CONFIG}.yaml")
+    drop = {n for n, f in raw["factors"].items() if f["role"] == "component" and n not in keep}
+    for n in drop:
+        del raw["factors"][n]
+    ops = raw.get("operators", {})
+    if "pairwise_matching" in ops:
+        pairs = [p for p in ops["pairwise_matching"].get("pairs", []) if not set(p) & drop]
+        if pairs:
+            ops["pairwise_matching"]["pairs"] = pairs
+        else:
+            del ops["pairwise_matching"]
+    if "structured_residual" in ops:
+        sr = ops["structured_residual"]
+        sr["levels"] = [lv for lv in sr.get("levels", []) if lv not in drop]
+        sr["pairs"] = [p for p in sr.get("pairs", []) if not set(p) & drop]
+    off = raw["modules"].get("off_cycle")
+    if isinstance(off, dict) and off.get("component") in drop:
+        raw["modules"]["off_cycle"] = "off"
+    for key in ("literature_signs", "signs"):
+        raw[key] = {k: v for k, v in raw.get(key, {}).items()
+                    if k.split(":")[1].split(".")[0] not in drop}  # fmt: skip
+    raw.pop("alternative_descriptors", None)
+    return ChemistryConfig.model_validate(raw)
 
 
 def context() -> dict[str, Any]:
@@ -171,12 +235,15 @@ def world_and_data(t: dict[str, Any], c: dict[str, Any]) -> dict[str, Any]:
     from gymlab.worlds.design import candidate_pool
     from gymlab.worlds.sampler import make_world, sample_prior_params
 
-    cfg, cat, priors = c["cfg"], c["cat"], c["priors"]
+    cat, priors = c["cat"], c["priors"]
+    n_comp = int(t.get("components", 3))
+    cfg = c["cfg"] if n_comp == 3 else reduced_config(n_comp)
+    z_other = {f: z for f, z in c["z_other"].items() if f in cfg.factors}
     ws = world_seed(t)
     rng = np.random.default_rng(np.random.SeedSequence([ws, 0xB]))
     entries = [str(e) for e in rng.choice(c["pool"], size=t["L"] + H_NEW, replace=False)]
-    cfg_all, enc_all = with_ligands(cfg, cat, c["z_other"], entries)
-    cfg_l, enc_l = with_ligands(cfg, cat, c["z_other"], entries[: t["L"]])
+    cfg_all, enc_all = with_ligands(cfg, cat, z_other, entries)
+    cfg_l, enc_l = with_ligands(cfg, cat, z_other, entries[: t["L"]])
     params = sample_prior_params(cfg_all, enc_all, ws, priors)
     side_sd = float(priors.raw["beta"].get("side_delta_sd", 0.0))
     params, active, truth = plant(params, enc_all.descriptor_names, cat.factor, t["k"], side_sd,
@@ -293,7 +360,7 @@ def chosen_p0() -> float | None:
 def run(stage: str, workers: int, limit: int | None = None) -> None:
     folder = OUT / stage
     folder.mkdir(parents=True, exist_ok=True)
-    todo = [t for t in tasks(stage, chosen_p0() if stage == "grid" else None)
+    todo = [t for t in tasks(stage, chosen_p0() if stage != "p0" else None)
             if not (folder / f"{key_of(t)}.json").exists()]  # fmt: skip
     if limit is not None:
         todo = todo[:limit]
@@ -309,6 +376,19 @@ def run(stage: str, workers: int, limit: int | None = None) -> None:
         rec = json.loads(line)
         print(f"{name}: accepted={rec['accepted']} new-ligand rho={rec['new_ligand_rho']:.2f} "
               f"({rec['seconds']:.0f} s)", flush=True)  # fmt: skip
+
+
+def _cell(rs: list[dict[str, Any]]) -> str:
+    """Mean M1 / sign recall / new-ligand ρ over the accepted fits, with the acceptance;
+    bold where M1 and sign recall both reach their levels."""
+    ok = [r for r in rs if r["accepted"]]
+    if not ok:
+        return f"— (0/{len(rs)})"
+    m1 = _mean_se([r["M1"] for r in ok])[0]
+    sr = _mean_se([r["sign_recall"] for r in ok])[0]
+    nl = _mean_se([r["new_ligand_rho"] for r in ok])[0]
+    text = f"{m1:.2f} / {sr:.2f} / {nl:.2f} ({len(ok)}/{len(rs)})"
+    return f"**{text}**" if m1 >= M1_MIN and sr >= SIGN_RECALL_MIN else text
 
 
 def _mean_se(values: list[float]) -> tuple[float, float, int]:
@@ -333,7 +413,7 @@ def choose(recs: list[dict[str, Any]]) -> dict[str, Any]:
         table[float(p)] = {"per_k": per_k, "worst_k": worst_k,
                            "worst": worst if per_k[worst_k][2] else -np.inf, "worst_se": se,
                            "sign_recall": _mean_se([r["sign_recall"] for r in mine])[0],
-                           "fits": len(mine)}  # fmt: skip
+                           "accepted_fits": len(mine)}  # fmt: skip
     best = max(table, key=lambda p: table[p]["worst"])
     margin = table[best]["worst_se"] if np.isfinite(table[best]["worst_se"]) else 0.0
     tied = [p for p in table if table[best]["worst"] - table[p]["worst"] <= margin]
@@ -365,13 +445,35 @@ def report() -> str:
                   "| --- |" + " --- |" * (len(K_VALUES) + 3)]  # fmt: skip
         for p, row in ch["table"].items():
             cells = [f"{m:.2f} ± {s:.2f} ({n})" if n else "—" for m, s, n in row["per_k"].values()]
-            acc = sum(1 for r in p0_recs if float(r["p0"]) == p and r["accepted"])
+            mine = [r for r in p0_recs if float(r["p0"]) == p]  # every fit, accepted or not
+            acc = sum(1 for r in mine if r["accepted"])
             worst = f"{row['worst']:.2f} (k = {row['worst_k']})"
-            tail = f" | {worst} | {row['sign_recall']:.2f} | {acc}/{row['fits']} |"
+            tail = f" | {worst} | {row['sign_recall']:.2f} | {acc}/{len(mine)} |"
             lines.append(f"| {p:g} | " + " | ".join(cells) + tail)
         lines += ["", f"**Chosen p0 = {ch['p0']:g}** (best worst case: p0 = "
                   f"{ch['best_worst_case']:g}; within one standard error: "
                   f"{', '.join(f'{p:g}' for p in ch['tied'])}).", ""]  # fmt: skip
+        lines += ["Acceptance and recovery, all p0 together (rejected: divergences or R-hat "
+                  "above 1.01, the version 3 rule):", "",
+                  "| k | accepted | recall | precision (fits that select) | fits selecting any "
+                  "| share true | share fitted | M1 |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]  # fmt: skip
+        for k in K_VALUES:
+            at_k = [r for r in p0_recs if r["k"] == k]
+            ok = [r for r in at_k if r["accepted"]]
+            if not ok:
+                lines.append(f"| {k} | 0/{len(at_k)} | — | — | — | — | — | — |")
+                continue
+
+            def m(key: str, rs: list[dict[str, Any]] = ok) -> str:
+                return f"{_mean_se([r[key] for r in rs])[0]:.2f}"
+
+            some = [r for r in ok if r["selected"]]
+            prec = m("precision", some) if some else "—"
+            lines.append(f"| {k} | {len(ok)}/{len(at_k)} | {m('recall')} | {prec} | "
+                         f"{len(some)}/{len(ok)} | {m('share_true')} | {m('share_fit')} | "
+                         f"{m('M1')} |")  # fmt: skip
+        lines.append("")
     grid = records("grid")
     if grid:
         lines += ["## Recommendation table (the chosen p0)", "",
@@ -381,20 +483,29 @@ def report() -> str:
                   "| --- | --- |" + " --- |" * len(K_VALUES)]  # fmt: skip
         for L in GRID["L"]:
             for n in GRID["n"]:
-                cells = []
-                for k in K_VALUES:
-                    rs = [
-                        r for r in grid if (r["L"], r["n"], r["k"]) == (L, n, k) and r["accepted"]
-                    ]
-                    if not rs:
-                        cells.append("—")
-                        continue
-                    m1 = _mean_se([r["M1"] for r in rs])[0]
-                    sr = _mean_se([r["sign_recall"] for r in rs])[0]
-                    nl = _mean_se([r["new_ligand_rho"] for r in rs])[0]
-                    text = f"{m1:.2f} / {sr:.2f} / {nl:.2f}"
-                    cells.append(f"**{text}**" if m1 >= M1_MIN and sr >= SIGN_RECALL_MIN else text)
+                cells = [_cell([r for r in grid if (r["L"], r["n"], r["k"]) == (L, n, k)])
+                         for k in K_VALUES]  # fmt: skip
                 lines.append(f"| {L} | {n} | " + " | ".join(cells) + " |")
+        lines.append("")
+    comp = records("components")
+    if comp:
+        p0c = chosen_p0()
+        three = [r for r in grid if r["L"] == COMPONENT_L] + [
+            r for r in p0_recs if p0c is not None and float(r["p0"]) == p0c
+        ]
+        rows = comp + [dict(r, components=3) for r in three]
+        lines += [f"## How many points for how many components ({COMPONENT_L} ligands, the "
+                  "chosen p0; PI, D-080)", "",
+                  "Components: the ligand alone; with the base; with the base and the solvent "
+                  "(the grid's and the p0 stage's worlds). Cells as above; n is capped at half "
+                  "the world's grid.", "",
+                  "| components | n | " + " | ".join(f"k = {k}" for k in K_VALUES) + " |",
+                  "| --- | --- |" + " --- |" * len(K_VALUES)]  # fmt: skip
+        for c in (1, 2, 3):
+            for n in sorted({r["n"] for r in rows if r.get("components", 3) == c}):
+                at = [r for r in rows if r.get("components", 3) == c and r["n"] == n]
+                cells = [_cell([r for r in at if r["k"] == k]) for k in K_VALUES]
+                lines.append(f"| {c} | {n} | " + " | ".join(cells) + " |")
         lines.append("")
     text = "\n".join(lines)
     REPORT.write_text(text, encoding="utf-8")
@@ -405,14 +516,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m gymlab.audit.data_requirements")
     sub = parser.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
-    r.add_argument("--stage", choices=("p0", "grid"), required=True)
+    r.add_argument("--stage", choices=("p0", "grid", "components"), required=True)
     r.add_argument("--workers", type=int, default=6)
     r.add_argument("--limit", type=int, default=None, help="run at most this many fits")
     sub.add_parser("choose")
     sub.add_parser("report")
     args = parser.parse_args(argv)
     if args.cmd == "run":
-        if args.stage == "grid" and chosen_p0() is None:
+        if args.stage != "p0" and chosen_p0() is None:
             print("run `choose` after the p0 stage first", file=sys.stderr)
             return 2
         run(args.stage, args.workers, args.limit)
@@ -420,7 +531,8 @@ def main(argv: list[str] | None = None) -> int:
         out = write_choice()
         print(f"p0 = {out['p0']:g} (tied: {out['tied']})")
     else:
-        print(report())
+        report()  # the console may not encode ρ (Windows): the file is the result
+        print(f"wrote {REPORT.relative_to(ROOT)}")
     return 0
 
 

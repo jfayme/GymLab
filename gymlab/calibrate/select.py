@@ -50,10 +50,11 @@ SE_MULTIPLE = 2.0
 PARETO_K_BAD = 0.7
 PARETO_SHARE_MAX = 0.10
 K_FOLDS = 10
-CV_FIT = {"draws": 500, "tune": 500, "retry_short_ess": False}
+# fold fits have their own refit (CV_REFIT), not the full fit's near-miss refit (D-080)
+CV_FIT = {"draws": 500, "tune": 500, "retry_short_ess": False, "refit_near_miss": False}
 # A fold fit that fails its check is refitted once at double length before it counts as failed
 # (D-044: in version 1, failed base folds left selection degenerate in 27 of 52 subsamples).
-CV_REFIT = {"draws": 1000, "tune": 1000, "retry_short_ess": False}
+CV_REFIT = {"draws": 1000, "tune": 1000, "retry_short_ess": False, "refit_near_miss": False}
 
 
 @dataclass(frozen=True)

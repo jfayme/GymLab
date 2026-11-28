@@ -29,6 +29,10 @@ from gymlab.worlds.design import Encoded
 RHAT_MAX = 1.01
 ESS_MIN = 400
 EBFMI_MIN = 0.3
+# A version 3 fit that fails narrowly is refitted once at double length (PI, D-080): in Arm B,
+# 70 of 109 rejected fits had R-hat at most 1.02 and at most two divergences.
+NEAR_RHAT_MAX = 1.05
+NEAR_DIVERGENCES_MAX = 2
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,12 @@ class Diagnostics:
     def only_ess_short(self) -> bool:
         return (self.ess_short and self.rhat_max <= RHAT_MAX and self.divergences == 0
                 and self.ebfmi_min > EBFMI_MIN)  # fmt: skip
+
+    @property
+    def near_miss(self) -> bool:
+        """Rejected, but narrowly: R-hat at most 1.05 and at most two divergences (D-080)."""
+        return (not self.accepted and self.rhat_max <= NEAR_RHAT_MAX
+                and self.divergences <= NEAR_DIVERGENCES_MAX)  # fmt: skip
 
     @property
     def accepted(self) -> bool:
@@ -87,6 +97,7 @@ def fit(
     target_accept: float = 0.99,
     progressbar: bool = False,
     retry_short_ess: bool = True,
+    refit_near_miss: bool = True,
     initvals: dict[str, Any] | None = None,
     pointwise: bool = False,
     train: np.ndarray | None = None,
@@ -108,7 +119,17 @@ def fit(
                           random_seed=seed, nuts_sampler="numpyro", progressbar=progressbar,
                           compute_convergence_checks=False)  # fmt: skip
     diag = diagnose(idata, free_variables(model), exact=spec.protocol_version >= 3)
-    if retry_short_ess and diag.only_ess_short:
+    if spec.protocol_version >= 3 and refit_near_miss and diag.near_miss:
+        # D-080: one refit with twice the tuning and kept draws, judged by the same rule
+        with model:
+            idata = pm.sample(draws=2 * draws, tune=2 * tune, chains=chains,
+                              target_accept=target_accept, initvals=initvals,
+                              random_seed=seed + 1, nuts_sampler="numpyro",
+                              progressbar=progressbar,
+                              compute_convergence_checks=False)  # fmt: skip
+        diag = diagnose(idata, free_variables(model), exact=True)
+        idata.attrs["gymlab_retry"] = "refitted at double length after a near miss (D-080)"
+    elif retry_short_ess and diag.only_ess_short:
         with model:
             idata = pm.sample(draws=2 * draws, tune=tune, chains=chains,
                               target_accept=target_accept, random_seed=seed + 1,

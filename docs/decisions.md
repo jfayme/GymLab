@@ -904,3 +904,24 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Then.** After `choose`, p0 goes into the priors file. The prior predictive check is rerun, and version 3 is pre-registered in the validation log (configuration hash, priors SHA-256, catalogue v1, commit, seeds) before SBC.
 
 *Claude Code (design, on D-075 and D-078).*
+
+## D-080 (28 Nov 2026). Arm B's p0 stage, first round; PI decisions: one refit for near misses, and component count in Arm B
+
+- **First round of the p0 stage** (240 fits at 12 ligands and 50 experiments; `reports/phase1_data_requirements_arm_b.md`; records kept in `data/processed/data_requirements/p0_first_round/`).
+  - **Choice.** D-078's rule chose p0 = 1. The three values tie within one standard error (worst cases 0.64, 0.60, 0.65), and sign recall broke the tie (0.06, 0.04, 0.03).
+  - **Prediction.** Accepted fits predicted well: mean M1 0.82; new-ligand ρ 0.71.
+  - **Recovery.** Accepted fits did not recover the descriptors. In 120 of 131 the horseshoe selected nothing; the other 11 selected one descriptor each, always a truly active one. Recall was 0.04 and precision 1.0. The recovered mechanistic share (0.66) was close to the true one (0.73), so the descriptors carry the effect collectively, but no slope is resolved at the 80% level.
+  - **Acceptance.** 109 of 240 fits (45%) failed version 3's rule: 50 had divergences, 59 had R-hat above 1.01. Acceptance fell with k (68% at k = 1, 40% at k = 8) and at low noise. Most failures were narrow: 66 had R-hat between 1.01 and 1.02, and only 3 exceeded 1.05. 29 had one or two divergences, and only 4 had more than ten.
+  - **Diagnosis.** A refit of one rejected world (`p0_L12_k1_n50_high_p1_05`) put its worst R-hat on `sigma_tot`: 1.0128, with a bulk ESS of 482. The intercepts and one base slope came next (about 1.007, ESS 420–570). The horseshoe mixed well (`hs_tau_ligand` 1.005, ESS 1,650). The unrounded R-hat of D-075 turns this shortage of effective draws into a rejection.
+- **PI decision 1: one refit for near misses.** A version 3 fit is a near miss when it is rejected with R-hat at most 1.05 and at most two divergences. It is refitted once with twice the tuning and kept draws (2,000 and 2,000 by default), and judged by the unchanged rule (`calibrate/fit.py`, `Diagnostics.near_miss`).
+  - Fold fits keep their own refit (D-044).
+  - This replaces version 3's ESS-only retry, which it contains.
+  - It applies to the SBC, the validation and Arm B. Version 2 is unchanged.
+  - Arm B's 87 near misses are rerun under it, and p0 is chosen again by the same rule. The 22 far misses keep their records, since the new code reproduces them exactly.
+- **PI decision 2: component count in Arm B.** So that the recommendation can say how many points a world needs for a given number of components:
+  - worlds with the ligand alone (12 ligands × 9 conditions = 108 designs);
+  - worlds with the ligand and the base (432 designs).
+
+  Every n of 25, 50, 100, 200 and 400 up to half the world's grid is used, the validation plan's cap (D-056). With k = 1, 2, 4, 8, both noise levels and ten seeds, that is 480 fits at the chosen p0. A dropped factor takes its references with it: matching pairs, residual levels and pairs, the base's off-cycle reservoir, literature signs. The three-component worlds are the p0 stage's and the grid's L = 12 row. The stage is `components` (`audit/data_requirements.py`).
+
+*PI decisions; Claude Code (first round, diagnosis, implementation).*

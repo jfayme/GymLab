@@ -111,3 +111,34 @@ def test_a_world_never_uses_a_shields_ligand_and_holds_six_out() -> None:
     w2 = dr.world_and_data(other, c)
     assert w2["entries"] == w["entries"] and w2["cal"] == w["cal"]
     assert np.array_equal(w2["y_l"], w["y_l"], equal_nan=True)
+
+
+def test_the_component_stage_drops_whole_factors_and_caps_n_at_half_the_grid() -> None:
+    """PI, D-080: the ligand alone (108 designs at 12 ligands) or with the base (432); every n
+    up to half the grid; the existing stages keep their keys and world seeds."""
+    assert dr.component_cells() == [(1, 25), (1, 50), (2, 25), (2, 50), (2, 100), (2, 200)]
+    comp = dr.tasks("components", 1.0)
+    assert len(comp) == 6 * 4 * 2 * 10 == 480 and len({dr.key_of(t) for t in comp}) == 480
+    others = {dr.key_of(t) for t in dr.tasks("p0")} | {dr.key_of(t) for t in dr.tasks("grid", 1)}
+    assert not {dr.key_of(t) for t in comp} & others
+    first = dr.tasks("p0")[0]
+    assert dr.key_of(first) == "p0_L12_k1_n50_low_p1_00"  # as the records already written
+    assert dr.world_seed(dict(first, components=3)) == dr.world_seed(first)
+    assert dr.world_seed(dict(first, components=2)) != dr.world_seed(first)
+    one, two = dr.reduced_config(1), dr.reduced_config(2)
+    assert [n for n, f in one.factors.items() if f.role == "component"] == ["ligand"]
+    assert [n for n, f in two.factors.items() if f.role == "component"] == ["ligand", "base"]
+    assert "pairwise_matching" not in one.operators and one.modules.off_cycle.mode == "off"
+    assert two.operators["pairwise_matching"].pairs == [("ligand", "base")]
+    assert two.modules.off_cycle.component == "base"
+    assert one.operators["structured_residual"].levels == ["ligand"]
+    assert not any(".base." in k or ":base." in k for k in one.literature_signs)
+
+
+@pytest.mark.skipif(not phosphine_path(CFG.catalogue).exists(), reason="kraken table not built")
+def test_a_one_component_world_has_only_the_ligand_and_the_conditions() -> None:
+    t = next(t for t in dr.tasks("components", 1.0) if t["components"] == 1)
+    w = dr.world_and_data(t, dr.context())
+    assert set(w["d_l"].columns) == {"ligand", "concentration", "temperature"}
+    assert len(w["d_l"]) == 12 * 9 and len(w["d_new"]) == dr.H_NEW * 9
+    assert len(w["cal"]) <= t["n"] <= len(w["d_l"]) / 2

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from typing import Any
 
 os.environ.setdefault("PYTENSOR_FLAGS", "cxx=")
 
@@ -215,3 +216,47 @@ def test_sbc_results_are_kept_per_model_version() -> None:
     )
     assert results_path("toy_two_substrate", 50).name == "toy_two_substrate_ncal50.jsonl"
     assert report_name() == "phase1_sbc_v3.md"
+
+
+def test_a_version_3_near_miss_is_refitted_once_at_double_length(monkeypatch: Any) -> None:
+    """D-080: R-hat up to 1.05 and at most two divergences: one refit with twice the tuning and
+    kept draws, judged by the unchanged rule. A far miss, version 2 and fold fits do not."""
+    import contextlib
+    import types
+
+    import gymlab.calibrate.fit as F
+    from gymlab.calibrate.fit import Diagnostics
+
+    calls: list[dict[str, Any]] = []
+
+    class FakeModel(contextlib.nullcontext):  # type: ignore[type-arg]
+        free_RVs: tuple[Any, ...] = ()
+
+    def sample(**kw: Any) -> Any:
+        calls.append(kw)
+        return types.SimpleNamespace(attrs={})
+
+    monkeypatch.setattr(F, "build_model", lambda *a, **k: FakeModel())
+    monkeypatch.setattr(F.pm, "sample", sample)
+    guard = types.SimpleNamespace(check_fit_rows=lambda rows: None)
+    enc = types.SimpleNamespace(z=np.zeros((5, 1)))
+
+    def run(first: Diagnostics, version: int = 3, **kw: Any) -> tuple[Any, Diagnostics]:
+        calls.clear()
+        seq = iter([first, Diagnostics(1.004, 2000.0, 2000.0, 0, 0.9)])
+        monkeypatch.setattr(F, "diagnose", lambda idata, names, exact=False: next(seq))
+        spec = types.SimpleNamespace(protocol_version=version)
+        return F.fit(spec, None, guard, list(range(5)), enc, np.zeros(5), seed=1, **kw)  # type: ignore[arg-type]
+
+    idata, d = run(Diagnostics(1.015, 900.0, 900.0, 1, 0.9))  # near miss
+    assert d.accepted and len(calls) == 2
+    assert calls[1]["draws"] == 2000 and calls[1]["tune"] == 2000 and calls[1]["random_seed"] == 2
+    assert "D-080" in idata.attrs["gymlab_retry"]
+    _, d = run(Diagnostics(1.08, 900.0, 900.0, 0, 0.9))  # far miss: no refit
+    assert not d.accepted and len(calls) == 1
+    _, d = run(Diagnostics(1.015, 900.0, 900.0, 0, 0.9), version=2)  # version 2: as before
+    assert not d.accepted and len(calls) == 1
+    _, d = run(Diagnostics(1.015, 900.0, 900.0, 0, 0.9), refit_near_miss=False)  # fold fits
+    assert not d.accepted and len(calls) == 1
+    assert not Diagnostics(1.004, 2000.0, 2000.0, 0, 0.9).near_miss  # accepted is no miss
+    assert not Diagnostics(1.02, 2000.0, 2000.0, 3, 0.9).near_miss  # three divergences
