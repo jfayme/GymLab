@@ -50,6 +50,7 @@ T_CLOSE, T_FAR, BAND, MIN_CHOICES = 0.60, 0.35, 0.05, 3  # Tanimoto targets of t
 DESCRIPTORS = ("electronic", "steric")
 PD_C_DISTANCE = 2.0  # Å, a typical Pd–C(aryl) bond: the virtual metal's place (D-088)
 STERIC_CACHE = ROOT / "data" / "processed" / "substrates"  # MLIP results, one file per chemistry
+SLOW_MLIP_SECONDS = 60  # a molecule taking longer is flagged in the build log (D-088)
 
 
 def spec(chemistry: str) -> dict[str, Any]:
@@ -256,6 +257,7 @@ def ring_substituents(mol: Any, site: int) -> list[tuple[str, str]]:
 
     ring = _reacting_ring(mol, site)
     dist = Chem.GetDistanceMatrix(mol)
+    element_symbols = [x.GetSymbol() for x in mol.GetAtoms()]
     out = []
     for a in ring:
         if a == site:
@@ -264,8 +266,8 @@ def ring_substituents(mol: Any, site: int) -> list[tuple[str, str]]:
             if nb.GetIdx() in ring:
                 continue
             branch = _branch(mol, a, nb.GetIdx())
-            symbols = [x.GetSymbol() for x in mol.GetAtoms()]
-            symbols[a] = "*"
+            symbols = element_symbols.copy()
+            symbols[a] = "*"  # the ring atom becomes the fragment's attachment point
             frag = Chem.MolFragmentToSmiles(mol, atomsToUse=sorted(branch | {a}),
                                             atomSymbols=symbols)  # fmt: skip
             out.append((POSITIONS[int(dist[site][a])], Chem.CanonSmiles(frag)))
@@ -394,6 +396,8 @@ def mlip_sterics(chemistry: str, smiles: list[str], sites: dict[str, tuple[int, 
     import json
     import time
 
+    from rdkit import Chem
+
     from gymlab.descriptors.conformer import ConformerGenerator
 
     path = _steric_cache(chemistry)
@@ -405,8 +409,6 @@ def mlip_sterics(chemistry: str, smiles: list[str], sites: dict[str, tuple[int, 
             continue
         start = time.perf_counter()
         ens = gen(smi)
-        from rdkit import Chem
-
         expected = [a.GetAtomicNum() for a in Chem.AddHs(Chem.MolFromSmiles(smi)).GetAtoms()]
         if [int(z) for z in ens.numbers] != expected:
             raise ValueError(f"{smi}: the ensemble's atom order differs from the molecule's")
@@ -415,7 +417,7 @@ def mlip_sterics(chemistry: str, smiles: list[str], sites: dict[str, tuple[int, 
         rec.update(seconds=round(time.perf_counter() - start, 2), model=str(gen.model_name))
         cache[smi] = rec
         path.write_text(json.dumps(cache, indent=1, sort_keys=True), encoding="utf-8")
-        flag = "  (over a minute)" if rec["seconds"] > 60 else ""
+        flag = "  (slow)" if rec["seconds"] > SLOW_MLIP_SECONDS else ""
         print(f"[{k}/{len(smiles)}] {smi}: %Vbur {rec['steric']:.1f}, "
               f"{int(rec['n_conformers'])} conformers, {rec['seconds']:.1f} s{flag}",
               flush=True)  # fmt: skip
