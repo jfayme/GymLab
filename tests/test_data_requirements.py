@@ -102,6 +102,13 @@ def test_the_ligand_measure_averages_out_everything_but_the_ligand() -> None:
     assert dr.H_NEW == 12
 
 
+def test_the_design_settling_subset_is_the_12_ligand_cells() -> None:
+    """PI, D-091: the 12-ligand grid (n = 100, 400, 800) settles version 3; the rest waits."""
+    sub = dr.only_L(dr.tasks("grid", 1.0), 12)
+    assert len(sub) == 3 * 4 * 2 * 10 == 240 and {t["n"] for t in sub} == {100, 400, 800}
+    assert dr.only_L(dr.tasks("grid", 1.0), None) == dr.tasks("grid", 1.0)
+
+
 def _rec(p0: float, k: int, rho: float, sign: float = 0.5) -> dict[str, Any]:
     return {"stage": "p0", "p0": p0, "k": k, "accepted": True, "new_ligand_rho": rho,
             "sign_recall": sign}  # fmt: skip

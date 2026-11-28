@@ -62,9 +62,9 @@ def records() -> list[dict[str, Any]]:
     return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(OUT.glob("*.json"))]
 
 
-def run(workers: int, limit: int | None = None) -> None:
+def run(workers: int, limit: int | None = None, L: int | None = None) -> None:
     OUT.mkdir(parents=True, exist_ok=True)
-    todo = [t for t in tasks() if not (OUT / f"{dr.key_of(t)}.json").exists()]
+    todo = [t for t in dr.only_L(tasks(), L) if not (OUT / f"{dr.key_of(t)}.json").exists()]
     if limit is not None:
         todo = todo[:limit]
     print(f"{len(todo)} fits to run ({STAGE})", flush=True)
@@ -144,10 +144,11 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run")
     r.add_argument("--workers", type=int, default=6)
     r.add_argument("--limit", type=int, default=None, help="run at most this many fits")
+    r.add_argument("--L", type=int, default=None, help="only the cells with this many ligands")
     sub.add_parser("report")
     args = parser.parse_args(argv)
     if args.cmd == "run":
-        run(args.workers, args.limit)
+        run(args.workers, args.limit, args.L)
     else:
         report()  # the console may not encode ρ (Windows): the file is the result
         print(f"wrote {REPORT.relative_to(dr.ROOT)}")

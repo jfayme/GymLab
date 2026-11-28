@@ -188,9 +188,10 @@ def records() -> list[dict[str, Any]]:
     return [json.loads(p.read_text(encoding="utf-8")) for p in sorted(OUT.glob("*.json"))]
 
 
-def run(workers: int, source: str | None = None, limit: int | None = None) -> None:
+def run(workers: int, source: str | None = None, limit: int | None = None,
+        L: int | None = None) -> None:  # fmt: skip
     OUT.mkdir(parents=True, exist_ok=True)
-    todo = [t for t in worlds() if (source is None or t["source"] == source)
+    todo = [t for t in dr.only_L(worlds(), L) if (source is None or t["source"] == source)
             and not (OUT / f"{world_key(t)}.json").exists()]  # fmt: skip
     if limit is not None:
         todo = todo[:limit]
@@ -277,10 +278,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--workers", type=int, default=6)
     r.add_argument("--source", choices=("p0", "grid", "components"), default=None)
     r.add_argument("--limit", type=int, default=None)
+    r.add_argument("--L", type=int, default=None, help="only the worlds with this many ligands")
     sub.add_parser("report")
     args = parser.parse_args(argv)
     if args.cmd == "run":
-        run(args.workers, args.source, args.limit)
+        run(args.workers, args.source, args.limit, args.L)
     else:
         report()
         print(f"wrote {REPORT.relative_to(dr.ROOT)}")

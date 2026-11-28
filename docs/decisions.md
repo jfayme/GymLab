@@ -1168,3 +1168,17 @@ Given through the decision page (Gemini 4 Neon's explanations of D-078 to D-088,
 - **Tests.** D-077's strict expected failure (`test_roughness_keeps_a_world_that_meets_the_floor_above_it`) is replaced by `test_a_calibrated_world_pushed_below_the_floor_is_rejected_not_capped`. Prior parameters with draw index 0 stand in for a posterior draw: seed 6 is rejected at roughness 1, seed 3 is kept (0.98 to 0.85), and the same seed-6 world as a prior world is not checked.
 
 *PI decision; Claude Code (rule as implemented, scope, tests).*
+
+## D-091 (28 Nov 2026). PI decision: Arm B runs the design-settling cells first, within 12 hours
+
+- **PI decision:** "prioritise the most important test for the design decision so we are finihed in the next 12 h max and can settle the final design". The full Arm B queue (grid at every L, the component stage, the p0 = 5 check at every L, ARD) was estimated at 30–45 hours. The measured fit times were 7.5 min at L = 6, n = 100 and 17.8 min at L = 6, n = 400, per worker, with 14 workers.
+- **What settles version 3's design** is the Shields setting, 12 ligands and three components, so that runs now:
+  - **the horseshoe grid at L = 12:** n = 100, 400 and 800, k = 1, 2, 4 and 8, both noise levels, ten seeds (240 fits). It feeds the calibration-size rule (D-084, D-089) and D-081's n = 100 and 400 cells;
+  - **ARD on the same worlds,** in parallel on 4 spare cores, for D-081's reading;
+  - **the p0 = 5 check at L = 12 only** (40 fits), for p0.
+  
+  Estimate: about 7–9 hours. New `--L` option on the three run commands (`data_requirements.only_L`).
+- **A scope change to a pre-registered design, made before any of its results were read.** D-085's p0 = 5 check was pre-registered over every L at n = 400 with k = 4 and 8 (160 fits). It now runs at L = 12 only (40 fits), and its reading (pooled sign recall higher by at least 0.1) is applied to those 40 pairs. The other L cells may be run later and reported, but the reading for version 3 uses L = 12.
+- **Deferred,** since nothing in version 3's design depends on it: the rest of the L = 6 cells (69 done, kept), L = 24 and 48, the component stage, and their ARD twins. They describe how much data other chemistries need, and can run later without changing version 3.
+
+*PI decision; Claude Code (choice of cells, estimate, implementation).*

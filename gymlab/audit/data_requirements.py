@@ -434,10 +434,16 @@ def chosen_p0() -> float | None:
     return float(json.loads(path.read_text(encoding="utf-8"))["p0"]) if path.exists() else None
 
 
-def run(stage: str, workers: int, limit: int | None = None) -> None:
+def only_L(ts: list[dict[str, Any]], L: int | None) -> list[dict[str, Any]]:
+    """The tasks with L ligands, or all of them (``L`` None): the design-settling subset first
+    (PI, D-091)."""
+    return ts if L is None else [t for t in ts if t["L"] == L]
+
+
+def run(stage: str, workers: int, limit: int | None = None, L: int | None = None) -> None:
     folder = OUT / stage
     folder.mkdir(parents=True, exist_ok=True)
-    todo = [t for t in tasks(stage, chosen_p0() if stage != "p0" else None)
+    todo = [t for t in only_L(tasks(stage, chosen_p0() if stage != "p0" else None), L)
             if not (folder / f"{key_of(t)}.json").exists()]  # fmt: skip
     if limit is not None:
         todo = todo[:limit]
@@ -628,6 +634,7 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--stage", choices=("p0", "grid", "components"), required=True)
     r.add_argument("--workers", type=int, default=6)
     r.add_argument("--limit", type=int, default=None, help="run at most this many fits")
+    r.add_argument("--L", type=int, default=None, help="only the cells with this many ligands")
     sub.add_parser("choose")
     sub.add_parser("report")
     args = parser.parse_args(argv)
@@ -635,7 +642,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.stage != "p0" and chosen_p0() is None:
             print("run `choose` after the p0 stage first", file=sys.stderr)
             return 2
-        run(args.stage, args.workers, args.limit)
+        run(args.stage, args.workers, args.limit, args.L)
     elif args.cmd == "choose":
         out = write_choice()
         print(f"p0 = {out['p0']:g} (tied: {out['tied']})")
