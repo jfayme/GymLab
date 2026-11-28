@@ -194,12 +194,7 @@
               <span><span class="sw world"></span>in this world</span>
               <span><span class="sw shields"></span>original 12</span>
               <span><span class="sw in"></span>80 safe new</span>
-              <span id="lig-leg-out" hidden><span class="sw out"></span>out-of-domain</span>
             </p>
-            <label class="check" style="margin:2px 0 6px;font-size:0.78rem;color:var(--muted)"
-              data-tip="Off by default so only the 92 valid ligands (12 original + 80 two-gate safe) are shown. Tick to also view the remaining 1,466 extrapolation ligands.">
-              <input type="checkbox" id="lig-show-out"> Also show out-of-domain ligands (extrapolation)
-            </label>
 
             <div class="mol-box" id="lig-struct-box">
               <div class="mol-svg" id="lig-svg"><span class="small">Click any dot on the map to inspect its 2D structure</span></div>
@@ -224,17 +219,12 @@
           </h3>
           <p class="small" id="solv-note">Loading eligible Lapkin solvents…</p>
           <div id="solv-ui" hidden>
-            <canvas class="comp-map" id="solv-map" width="552" height="340" aria-label="Eligible Lapkin solvents mapped by dielectric constant and HBA"></canvas>
+            <canvas class="comp-map" id="solv-map" width="552" height="340" aria-label="In-domain Lapkin solvents mapped by dielectric constant and HBA"></canvas>
             <p class="small lig-legend">
               <span><span class="sw world"></span>in this world</span>
               <span><span class="sw shields"></span>original 4 + hull</span>
               <span><span class="sw in"></span>6 pool new</span>
-              <span id="solv-leg-out" hidden><span class="sw out"></span>other 72 (ref only)</span>
             </p>
-            <label class="check" style="margin:2px 0 6px;font-size:0.78rem;color:var(--muted)"
-              data-tip="Off by default so only the 10 allowed solvents (4 Shields + 6 D-094 pool) are shown. Tick to inspect the other 72 eligible Lapkin solvents (e.g. DMF & NMP just outside DMAc's corner) — reference only, refused by worlds.">
-              <input type="checkbox" id="solv-show-out"> Also show other 72 eligible solvents (ref only)
-            </label>
 
             <div class="mol-box" id="solv-struct-box">
               <div class="mol-svg" id="solv-svg"><span class="small">Click any dot on the map to inspect its 2D structure</span></div>
@@ -259,17 +249,12 @@
           </h3>
           <p class="small" id="base-note">Loading alkali-metal alkanoate bases…</p>
           <div id="base-ui" hidden>
-            <canvas class="comp-map" id="base-map" width="552" height="340" aria-label="Alkali-metal alkanoate bases mapped by anion volume and cation radius"></canvas>
+            <canvas class="comp-map" id="base-map" width="552" height="340" aria-label="In-domain alkali-metal alkanoate bases mapped by anion volume and cation radius"></canvas>
             <p class="small lig-legend">
               <span><span class="sw world"></span>in this world</span>
               <span><span class="sw shields"></span>original 4 + hull</span>
               <span><span class="sw in"></span>6 pool new</span>
-              <span id="base-leg-out" hidden><span class="sw out"></span>10 excluded (ref only)</span>
             </p>
-            <label class="check" style="margin:2px 0 6px;font-size:0.78rem;color:var(--muted)"
-              data-tip="Off by default so only the 10 allowed bases (4 Shields + 6 single-substitution D-094 pool) are shown. Tick to inspect the excluded double swaps (RbO2CEt, RbO2CiPr) and 8 Li/Na salts for reference.">
-              <input type="checkbox" id="base-show-out"> Also show excluded double-swaps &amp; Li/Na (ref only)
-            </label>
 
             <div class="mol-box" id="base-struct-box">
               <div class="mol-svg" id="base-svg"><span class="small">Click any dot on the map to inspect its 2D structure</span></div>
@@ -348,21 +333,30 @@
 
   <div class="stage dual" id="stage">
     <!-- Left Central Pane: 3D Reference (Shields in Tab 1 / Raw Core in Tab 2 / optional in Tab 3) -->
-    <div class="pane" id="ref-pane">
-      <div class="pane-bar">
-        <div class="pane-badge ref" id="ref-badge">
-          <b id="ref-badge-title">Real Shields lab data (unmodified)</b>
-          <span id="ref-sub">1,728 measured experiments · discrete grid (no interpolation)</span>
+    <div class="pane pane-3d" id="ref-pane">
+      <div class="pane-stage">
+        <div class="pane-bar">
+          <div class="pane-badge ref" id="ref-badge">
+            <b id="ref-badge-title">Real Shields lab data (unmodified)</b>
+            <span id="ref-sub">1,728 measured experiments · discrete grid (no interpolation)</span>
+          </div>
+        </div>
+        <div class="viewport" id="ref-viewport" aria-label="Reference 3D comparison view"></div>
+        <div class="tooltip" id="ref-tooltip" hidden></div>
+        <div class="ref-empty" id="ref-empty" hidden>
+          <div class="ref-empty-card">
+            <h3>Real Shields grid not installed on this server yet</h3>
+            <p>To respect project data rules (D-002), the 1,728 raw experimental yields stay out of Git and are uploaded once to Railway's <code>/app/data</code> volume:</p>
+            <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code>
+          </div>
         </div>
       </div>
-      <div class="viewport" id="ref-viewport" aria-label="Reference 3D comparison view"></div>
-      <div class="tooltip" id="ref-tooltip" hidden></div>
-      <div class="ref-empty" id="ref-empty" hidden>
-        <div class="ref-empty-card">
-          <h3>Real Shields grid not installed on this server yet</h3>
-          <p>To respect project data rules (D-002), the 1,728 raw experimental yields stay out of Git and are uploaded once to Railway's <code>/app/data</code> volume:</p>
-          <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code>
+      <div class="hud-dock" aria-hidden="true">
+        <div class="hud-dock-info">
+          <h2 id="ref-slice-title">Reference 2D slice</h2>
+          <p id="ref-slice-note">Hover either 3D plot to compare slices.</p>
         </div>
+        <canvas id="ref-slice" width="380" height="82"></canvas>
       </div>
     </div>
 
@@ -372,7 +366,7 @@
         <div class="mol-studio-head">
           <div>
             <b>2D Molecule comparison</b>
-            <span>Original Shields reactants, ligands, solvents &amp; bases vs. your world</span>
+            <span><span class="legend-chip orig">Original Shields</span> vs. <span class="legend-chip world">In your world</span></span>
           </div>
         </div>
         <div class="mol-studio-body" id="mol-studio-body">
@@ -385,11 +379,12 @@
               <b>2D ligand drawings not uploaded to this server yet.</b> Run <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code> once to install all 92 in-domain ligand structures on Railway's volume (keeping kraken data out of Git per D-021).
             </div>
             <div class="lig-compare-cols">
-              <div>
+              <div class="cmp-col orig">
                 <div class="lig-col-h">Original Shields <span id="studio-orig-count">12</span></div>
                 <div class="lig-mini-grid" id="studio-lig-orig"></div>
               </div>
-              <div>
+              <div class="cmp-sep" aria-hidden="true"><span>vs</span></div>
+              <div class="cmp-col world">
                 <div class="lig-col-h">In your world <span id="studio-work-count">12</span></div>
                 <div class="lig-mini-grid" id="studio-lig-work"></div>
               </div>
@@ -402,14 +397,15 @@
               <span class="drawer-meta" id="studio-solv-status">4 original</span>
             </div>
             <div class="studio-notice" id="studio-solv-notice" hidden>
-              <b>Lapkin solvent bundle not uploaded to this server yet.</b> Run <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code> once to install the 82 eligible solvents &amp; 2D drawings on Railway's volume (D-093).
+              <b>Lapkin solvent bundle not uploaded to this server yet.</b> Run <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code> once to install the Lapkin solvents &amp; 2D drawings on Railway's volume (D-093, D-094).
             </div>
             <div class="lig-compare-cols" id="studio-solv-cols">
-              <div>
+              <div class="cmp-col orig">
                 <div class="lig-col-h">Original Shields <span id="studio-solv-orig-count">4</span></div>
                 <div class="lig-mini-grid" id="studio-solv-orig"></div>
               </div>
-              <div>
+              <div class="cmp-sep" aria-hidden="true"><span>vs</span></div>
+              <div class="cmp-col world">
                 <div class="lig-col-h">In your world <span id="studio-solv-work-count">4</span></div>
                 <div class="lig-mini-grid" id="studio-solv-work"></div>
               </div>
@@ -422,11 +418,12 @@
               <span class="drawer-meta" id="studio-base-status">4 original</span>
             </div>
             <div class="lig-compare-cols">
-              <div>
+              <div class="cmp-col orig">
                 <div class="lig-col-h">Original Shields <span id="studio-base-orig-count">4</span></div>
                 <div class="lig-mini-grid" id="studio-base-orig"></div>
               </div>
-              <div>
+              <div class="cmp-sep" aria-hidden="true"><span>vs</span></div>
+              <div class="cmp-col world">
                 <div class="lig-col-h">In your world <span id="studio-base-work-count">4</span></div>
                 <div class="lig-mini-grid" id="studio-base-work"></div>
               </div>
@@ -435,36 +432,50 @@
 
           <div id="studio-sec-substrates">
             <div class="studio-sec-h">
-              <span>Starting substrates · Original Shields → Your world</span>
-              <span class="drawer-meta" id="studio-sub-status">Shields originals</span>
+              <span>Starting substrates · Original 2 vs. Active in world</span>
+              <span class="drawer-meta" id="studio-sub-status">2 original</span>
             </div>
-            <div class="sub-compare-list" id="studio-substrates"></div>
+            <div class="lig-compare-cols" id="studio-substrates">
+              <div class="cmp-col orig">
+                <div class="lig-col-h">Original Shields <span id="studio-sub-orig-count">2</span></div>
+                <div class="lig-mini-grid" id="studio-sub-orig"></div>
+              </div>
+              <div class="cmp-sep" aria-hidden="true"><span>vs</span></div>
+              <div class="cmp-col world">
+                <div class="lig-col-h">In your world <span id="studio-sub-work-count">2</span></div>
+                <div class="lig-mini-grid" id="studio-sub-work"></div>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </div>
 
     <!-- Right Central Pane (always visible): Your Active 3D World + Right-Aligned Comparison Switch -->
-    <div class="pane" id="world-pane">
-      <div class="pane-bar">
-        <div class="pane-badge sim">
-          <b id="world-badge-title">Core world · Seed #{{ initial }}</b>
-          <span id="world-badge-sub">Simulated palladium reaction (before difficulty dials)</span>
+    <div class="pane pane-3d" id="world-pane">
+      <div class="pane-stage">
+        <div class="pane-bar">
+          <div class="pane-badge sim">
+            <b id="world-badge-title">Core world · Seed #{{ initial }}</b>
+            <span id="world-badge-sub">Simulated palladium reaction (before difficulty dials)</span>
+          </div>
+          <div class="pane-switch" id="right-switch" role="tablist" aria-label="Left comparison pane" hidden>
+            <button type="button" role="tab" data-mol-left="chem" id="sw-chem" aria-selected="true">2D Structures</button>
+            <button type="button" role="tab" data-mol-left="core" id="sw-core" aria-selected="false">3D Core</button>
+            <button type="button" role="tab" data-mol-left="shields" id="sw-shields" aria-selected="false">3D Shields</button>
+          </div>
         </div>
-        <div class="pane-switch" id="right-switch" role="tablist" aria-label="Left comparison pane" hidden>
-          <button type="button" role="tab" data-mol-left="chem" id="sw-chem" aria-selected="true">2D Structures</button>
-          <button type="button" role="tab" data-mol-left="core" id="sw-core" aria-selected="false">3D Core</button>
-          <button type="button" role="tab" data-mol-left="shields" id="sw-shields" aria-selected="false">3D Shields</button>
+        <div class="viewport" id="viewport" aria-label="3D view of the simulated world's yield landscape">
+          <div class="loading" id="loading"><span>Building the world…</span></div>
+          <div class="tooltip" id="tooltip" hidden></div>
         </div>
       </div>
-      <div class="viewport" id="viewport" aria-label="3D view of the simulated world's yield landscape">
-        <div class="loading" id="loading"><span>Building the world…</span></div>
-        <div class="tooltip" id="tooltip" hidden></div>
-      </div>
-      <div class="hud" aria-hidden="true">
-        <h2 id="slice-title">2D Slice</h2>
-        <canvas id="slice" width="276" height="112"></canvas>
-        <p id="slice-note">Hover either 3D plot to inspect a slice.</p>
+      <div class="hud-dock" aria-hidden="true">
+        <div class="hud-dock-info">
+          <h2 id="slice-title">2D Slice</h2>
+          <p id="slice-note">Hover either 3D plot to slice it.</p>
+        </div>
+        <canvas id="slice" width="380" height="82"></canvas>
       </div>
     </div>
   </div>

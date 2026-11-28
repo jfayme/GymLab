@@ -413,11 +413,7 @@
   function updateLigNote() {
     if (!L.cat) return;
     const nIn = L.cat.n_inside, nOrig = L.cat.original.length, nNew = Math.max(0, nIn - nOrig);
-    const nTot = L.cat.entry.length.toLocaleString();
-    $("lig-note").innerHTML = L.showOut
-      ? `Showing all <b>${nTot}</b> kraken phosphines: <b>${nOrig} original + ${nNew} safe new</b> (grey) and out-of-domain extrapolation (sand). Click a dot to view its 2D structure.`
-      : `Showing only the <b>${nIn}</b> ligands that passed the two-gate domain test (<b>${nOrig} original Shields + ${nNew} safe new</b>). Click any dot to view its 2D chemical structure and swap it in.`;
-    if ($("lig-leg-out")) $("lig-leg-out").hidden = !L.showOut;
+    $("lig-note").innerHTML = `Showing the <b>${nIn}</b> in-domain phosphines (<b>${nOrig} original Shields + ${nNew} two-gate safe</b>). Click any dot to inspect its 2D chemical structure and swap it in.`;
   }
   async function initLigandStructures() {
     if (!root.dataset.ligStructApi) return;
@@ -440,10 +436,6 @@
       L.anchor = orig; // the Shields ligands, always on the map
       L.hull = body.map.region === "hull" ? hullOf(orig) : [];
       L.work = S.ligands ? S.ligands.filter((e) => L.idx.has(e)) : originals();
-      if (L.work.some((e) => !body.inside[L.idx.get(e)])) {
-        L.showOut = true;
-        if ($("lig-show-out")) $("lig-show-out").checked = true;
-      }
       updateLigNote();
       $("lig-ui").hidden = false;
       drawLigands();
@@ -579,63 +571,71 @@
     renderStudioSubstrates();
   }
   function renderStudioSubstrates() {
-    const box = $("studio-substrates");
-    if (!box || !SUB.d) return;
+    const origBox = $("studio-sub-orig"), workBox = $("studio-sub-work");
+    if (!origBox || !workBox || !SUB.d) return;
     const subInput = $("substrate");
     const uiVal = subInput ? +(+subInput.value).toFixed(2) : 0;
     const activeVal = +(S.dials.substrate || 0);
     const activeLayer = S.d && (S.d.layers || []).find((l) => l.operator === "substrate_analogues");
     const roles = [
-      ["aryl_bromide", "Aryl bromide (electrophile)"],
-      ["heteroarene", "Heteroarene (imidazole coupling partner)"],
+      ["aryl_bromide", "Aryl bromide"],
+      ["heteroarene", "Heteroarene"],
     ];
     const stEl = $("studio-sub-status");
+    const isActiveAnalogue = !!(activeLayer && Math.abs(uiVal - activeVal) < 1e-6);
+    const isSwapped = isActiveAnalogue || uiVal > 0;
     if (stEl) {
-      if (activeLayer && Math.abs(uiVal - activeVal) < 1e-6) {
+      if (isActiveAnalogue) {
         stEl.textContent = `analogues active (dial ${activeVal.toFixed(2)})`;
         stEl.classList.add("active");
       } else if (uiVal > 0) {
         stEl.textContent = "preview · click Generate analogues";
         stEl.classList.remove("active");
       } else {
-        stEl.textContent = "Shields originals";
+        stEl.textContent = "2 original Shields";
         stEl.classList.remove("active");
       }
     }
-    const cardHtml = (title, badge, smi, stats, cls) => `
-      <div class="mol-card ${cls || ""}">
-        <div class="mol-card-top"><b>${esc(title)}</b>${badge}</div>
-        <div class="mol-card-svg">${SUB.d.svgs[smi] || `<span class="small">${esc(smi)}</span>`}</div>
-        <div class="mol-card-foot">${stats}<code>${esc(smi)}</code></div>
-      </div>`;
-    box.innerHTML = roles.map(([roleKey, roleLabel]) => {
+    if ($("studio-sub-orig-count")) $("studio-sub-orig-count").textContent = isSwapped ? "2 (0 kept)" : "2 (2 kept)";
+    if ($("studio-sub-work-count")) $("studio-sub-work-count").textContent = "2";
+
+    const makeSubCard = (title, badgeHtml, smi, stats, cls) => {
+      const div = document.createElement("div");
+      div.className = `mol-card ${cls}`;
+      div.innerHTML = `<div class="mol-card-top"><b>${esc(title)}</b>${badgeHtml}</div>` +
+        `<div class="mol-card-svg">${SUB.d.svgs[smi] || `<div class="mol-fallback-smi">${esc(smi)}</div>`}</div>` +
+        `<div class="mol-card-foot">${stats}<code>${esc(smi)}</code></div>`;
+      return div;
+    };
+
+    const origCards = [], workCards = [];
+    roles.forEach(([roleKey, roleLabel]) => {
       const list = SUB.d.roles[roleKey] || [];
       const orig = list.find((r) => r.similarity >= 0.999) || list[0];
       const findMeta = (smi) => list.find((r) => r.smiles === smi);
-      let newSmi = orig.smiles, newSim = 1.0, newTitle = "Original Shields", newBadge = `<span class="tag in">unchanged</span>`, hi = "";
-      if (activeLayer && Math.abs(uiVal - activeVal) < 1e-6 && activeLayer.substrates[roleKey]) {
+      let newSmi = orig.smiles, newSim = 1.0, newBadge = `<span class="tag shields-tag">Shields</span>`, workCls = "is-shields";
+      if (isActiveAnalogue && activeLayer.substrates[roleKey]) {
         const x = activeLayer.substrates[roleKey];
-        newSmi = x.smiles; newSim = +x.similarity; newTitle = "Active analogue";
-        newBadge = `<span class="tag in" style="color:var(--green)">in world</span>`; hi = "hi";
+        newSmi = x.smiles; newSim = +x.similarity;
+        newBadge = `<span class="tag new-tag">analogue · sim ${newSim.toFixed(2)}</span>`;
+        workCls = "is-new";
       } else if (uiVal > 0) {
         const target = 0.60 - 0.25 * uiVal;
         const cands = list.filter((r) => r.similarity < 0.999);
         const pick = cands.reduce((best, r) => (Math.abs(r.similarity - target) < Math.abs(best.similarity - target) ? r : best), cands[0]);
-        newSmi = pick.smiles; newSim = pick.similarity; newTitle = "Sample analogue";
-        newBadge = `<span class="tag out">preview</span>`;
+        newSmi = pick.smiles; newSim = pick.similarity;
+        newBadge = `<span class="tag out">preview · sim ${newSim.toFixed(2)}</span>`;
+        workCls = "is-new";
       }
       const om = findMeta(orig.smiles) || orig, nm = findMeta(newSmi) || orig;
       const oStats = `Hammett σ ${om.electronic >= 0 ? "+" : ""}${om.electronic.toFixed(2)} · %Vbur ${om.steric.toFixed(1)}%`;
       const nStats = `Hammett σ ${nm.electronic >= 0 ? "+" : ""}${nm.electronic.toFixed(2)} · %Vbur ${nm.steric.toFixed(1)}%`;
-      return `<div class="sub-compare-row">
-        <div class="sub-compare-head"><span>${roleLabel}</span></div>
-        <div class="sub-compare-grid">
-          ${cardHtml("Original Shields", `<span class="tag in">ref</span>`, orig.smiles, oStats, "")}
-          <div class="sub-arrow">→<span>sim ${newSim.toFixed(2)}</span></div>
-          ${cardHtml(newTitle, newBadge, newSmi, nStats, hi)}
-        </div>
-      </div>`;
-    }).join("");
+      const origBadge = isSwapped ? `<span class="tag out">swapped</span>` : `<span class="tag shields-tag">kept</span>`;
+      origCards.push(makeSubCard(roleLabel, origBadge, orig.smiles, oStats, isSwapped ? "is-shields dim" : "is-shields"));
+      workCards.push(makeSubCard(roleLabel, newBadge, newSmi, nStats, workCls));
+    });
+    origBox.replaceChildren(...origCards);
+    workBox.replaceChildren(...workCards);
   }
   function renderStudioLigands() {
     const origBox = $("studio-lig-orig"), workBox = $("studio-lig-work");
@@ -661,18 +661,18 @@
         : `<div class="mol-fallback-smi">${esc(L.cat.smiles[i])}</div>`;
       div.innerHTML = `<div class="mol-card-top"><b>${esc(nameOf(entry))}</b>${badgeHtml}</div>` +
         `<div class="mol-card-svg">${svg}</div>`;
-      div.onclick = () => pickLigand(i);
+      div.onclick = () => { setMolSec("ligands", false); pickLigand(i); };
       return div;
     };
     origBox.replaceChildren(...origList.map((e) => {
       const kept = workSet.has(e);
-      return makeLigCard(e, kept ? `<span class="tag in">kept</span>` : `<span class="tag out">swapped</span>`, kept ? "" : "dim");
+      return makeLigCard(e, kept ? `<span class="tag shields-tag">kept</span>` : `<span class="tag out">swapped</span>`, kept ? "is-shields" : "is-shields dim");
     }));
     workBox.replaceChildren(...L.work.map((e) => {
-      const i = L.idx.get(e), isOrig = origSet.has(e), ins = L.cat.inside[i];
-      const b = isOrig ? `<span class="tag in">Shields</span>`
-        : (ins ? `<span class="tag in" style="color:var(--green)">new safe</span>` : `<span class="tag out">outside</span>`);
-      return makeLigCard(e, b, isOrig ? "" : "hi");
+      const isOrig = origSet.has(e);
+      const b = isOrig ? `<span class="tag shields-tag">Shields</span>`
+        : `<span class="tag new-tag">new safe</span>`;
+      return makeLigCard(e, b, isOrig ? "is-shields" : "is-new");
     }));
   }
   async function initSubstrates() {
@@ -706,7 +706,7 @@
       cat: null, work: null, sel: -1, byName: new Map(), hull: [], anchor: [], view: null, showOut: false,
       origNames() { return P.cat ? P.cat.original.map((o) => o.name) : []; },
       fromUI() { return P.cat && P.work && !sameList(P.work, P.origNames()) ? P.work.slice() : null; },
-      visible(i) { return P.showOut || P.cat.items[i].in_pool || P.work.includes(P.cat.items[i].name); },
+      visible(i) { return P.cat.items[i].in_pool || P.work.includes(P.cat.items[i].name); },
       reset(silent) {
         if (!P.cat) return;
         P.work = P.origNames();
@@ -718,11 +718,8 @@
       updateNote() {
         const el = $(`${cfg.prefix}-note`);
         if (!el || !P.cat) return;
-        const nOrig = P.cat.original.length, nPoolNew = P.cat.n_new_pool, nOther = P.cat.n_eligible - P.cat.n_pool;
-        el.innerHTML = P.showOut
-          ? `Showing all <b>${P.cat.n_eligible}</b> ${cfg.plural}: <b>${nOrig} original + ${nPoolNew} selectable neighbours</b> (grey) and <b>${nOther} reference-only</b> (sand). Click any dot to view its 2D structure.`
-          : `Showing the <b>${P.cat.n_pool}</b> selectable ${cfg.plural} (<b>${nOrig} original + ${nPoolNew} close-neighbour pool</b>). Click any dot to inspect its 2D structure and swap it in.`;
-        if ($(`${cfg.prefix}-leg-out`)) $(`${cfg.prefix}-leg-out`).hidden = !P.showOut;
+        const nOrig = P.cat.original.length, nPoolNew = P.cat.n_new_pool;
+        el.innerHTML = `Showing the <b>${P.cat.n_pool}</b> in-domain ${cfg.plural} (<b>${nOrig} original Shields + ${nPoolNew} D-094 pool</b>). Click any dot to inspect its 2D structure and swap it in.`;
       },
       calcView() {
         const c = $(`${cfg.prefix}-map`), pad = 34;
@@ -873,13 +870,13 @@
         };
         origBox.replaceChildren(...origList.map((n) => {
           const kept = workSet.has(n);
-          return makeCard(n, kept ? `<span class="tag in">kept</span>` : `<span class="tag out">swapped</span>`, kept ? "" : "dim");
+          return makeCard(n, kept ? `<span class="tag shields-tag">kept</span>` : `<span class="tag out">swapped</span>`, kept ? "is-shields" : "is-shields dim");
         }));
         workBox.replaceChildren(...P.work.map((n) => {
           const i = P.byName.get(n), it = P.cat.items[i], isOrig = origSet.has(n);
-          const b = isOrig ? `<span class="tag in">Shields</span>`
-            : (it.in_pool ? `<span class="tag in" style="color:var(--green)">pool</span>` : `<span class="tag out">ref only</span>`);
-          return makeCard(n, b, isOrig ? "" : "hi");
+          const b = isOrig ? `<span class="tag shields-tag">Shields</span>`
+            : `<span class="tag new-tag">new pool</span>`;
+          return makeCard(n, b, isOrig ? "is-shields" : "is-new");
         }));
       },
       onChange() {
@@ -1659,7 +1656,51 @@
         ? `1,728 measured runs (discrete) · ${held}`
         : `Unmodified dial-0 baseline · ${held}`;
     }
+    drawRefSlice(null);
     refDirty = true;
+  }
+  function drawRefSlice(h) {
+    const c = $("ref-slice"), data = activeRefData();
+    if (!c || !data || leftMode() === "chem") return;
+    const g = c.getContext("2d"), W = c.width, Hh = c.height;
+    g.clearRect(0, 0, W, Hh);
+    const isShields = leftMode() === "shields";
+    const fx = S.ax[0], fy = S.ax[1];
+    const X = refLayout(data, fx, isShields);
+    const baseIdx = refFixedIdx(data);
+    const iy = h ? Math.min(h.iy, data.factors[fy].levels.length - 1) : baseIdx[fy];
+    const tag = isShields ? "Shields" : "Raw core";
+    if ($("ref-slice-title")) {
+      $("ref-slice-title").textContent = `${tag} across ${data.factors[fx].name}, at ${data.factors[fy].name} = ${refFmt(data, fy, iy)}`;
+    }
+    if ($("ref-slice-note")) {
+      $("ref-slice-note").textContent = h ? `Highlighted: ${refFmt(data, fx, h.ix)}` : "Hover either 3D plot to compare slices.";
+    }
+    const pad = 7, pw = W - 2 * pad, ph = Hh - 2 * pad;
+    g.strokeStyle = "rgba(148,163,184,0.22)"; g.lineWidth = 1;
+    [0, 0.5, 1].forEach((t) => { g.beginPath(); g.moveTo(pad, pad + ph * (1 - t)); g.lineTo(pad + pw, pad + ph * (1 - t)); g.stroke(); });
+    const xpos = (p) => pad + (p + SIZE / 2) / SIZE * pw, ypos = (y) => pad + ph * (1 - y / 100);
+    const idxAt = (ix) => { const idx = baseIdx.slice(); idx[fx] = ix; idx[fy] = iy; return idx; };
+    if (X.kind === "c") {
+      g.beginPath();
+      X.segs[0].forEach((s, k) => {
+        const y = Math.max(0, refYieldAt(data, idxAt(s.i)));
+        k ? g.lineTo(xpos(s.p), ypos(y)) : g.moveTo(xpos(s.p), ypos(y));
+      });
+      g.strokeStyle = "#d4a373"; g.lineWidth = 2.4; g.stroke();
+      g.lineTo(pad + pw, pad + ph); g.lineTo(pad, pad + ph); g.closePath();
+      g.fillStyle = "rgba(212,163,115,0.16)"; g.fill();
+    } else {
+      X.order.forEach((i) => {
+        const y = Math.max(0, refYieldAt(data, idxAt(i))), cx = xpos(X.centre(i)), bw = X.slot / SIZE * pw * 0.7;
+        g.fillStyle = h && h.ix === i ? "#d4a373" : cssColour(y / 100);
+        g.fillRect(cx - bw / 2, ypos(y), bw, pad + ph - ypos(y));
+      });
+    }
+    if (h && X.kind === "c") {
+      const y = Math.max(0, refYieldAt(data, idxAt(h.ix)));
+      g.fillStyle = "#d4a373"; g.beginPath(); g.arc(xpos(X.centre(h.ix)), ypos(y), 4, 0, 7); g.fill();
+    }
   }
   const refRay = new THREE.Raycaster(), refMouse = new THREE.Vector2(), refTip = $("ref-tooltip");
   function hoverRef(e) {
@@ -1686,6 +1727,7 @@
     const vr = refView.getBoundingClientRect();
     refTip.style.left = Math.min(e.clientX - vr.left + 16, vr.width - 265) + "px";
     refTip.style.top = Math.min(e.clientY - vr.top + 16, vr.height - 165) + "px";
+    drawRefSlice({ ix, iy });
     refDirty = true;
   }
   function hideRefHover() {
