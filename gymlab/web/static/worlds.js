@@ -589,7 +589,7 @@
         stEl.textContent = `analogues active (dial ${activeVal.toFixed(2)})`;
         stEl.classList.add("active");
       } else if (uiVal > 0) {
-        stEl.textContent = "preview · click Generate analogues";
+        stEl.textContent = "preview · click Keep analogues";
         stEl.classList.remove("active");
       } else {
         stEl.textContent = "2 original Shields";
