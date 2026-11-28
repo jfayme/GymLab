@@ -89,15 +89,23 @@ def test_roughness_adds_local_optima_without_enlarging_the_top() -> None:
     assert np.mean(optima1) > 2 * np.mean(optima0)
 
 
-@pytest.mark.xfail(strict=True, reason="D-077: open. Under version 3's priors the roughness dial "
-                   "at 1 can push a world that meets the 0.5 floor below it (seed 6: 0.98 to "
-                   "0.495); whether the dial caps its amplitude or such worlds are rejected "
-                   "(plan, Section 9.1) is for the PI, with the dial study")  # fmt: skip
-def test_roughness_keeps_a_world_that_meets_the_floor_above_it() -> None:
-    for s in range(1, 9):
-        w0, w1 = world(s), world(s, roughness=1.0)
-        if mechanistic_share(w0.params, POOL) >= 0.5:
-            assert mechanistic_share(w1.params, POOL) >= 0.5, s
+def test_a_calibrated_world_pushed_below_the_floor_is_rejected_not_capped() -> None:
+    """PI, D-090: a dial means the same in every world, so a calibrated world (a posterior draw)
+    whose mechanistic share the roughness dial pushes below the 0.5 floor is rejected, not
+    capped; prior worlds are not checked. Prior parameters with draw index 0 stand in for a
+    posterior draw here. Seed 6: share 0.98 at dial 0, 0.47 at roughness 1; seed 3 stays above."""
+    from gymlab.worlds.dials import descriptor_share
+    from gymlab.worlds.sampler import MECHANISTIC_FLOOR, WorldRejected
+
+    p6, p3 = sample_prior_params(CFG, ENC, 6), sample_prior_params(CFG, ENC, 3)
+    core = make_world(CFG, p6, ENC, draw_index=0, seed=6)
+    assert descriptor_share(core.params, POOL) >= MECHANISTIC_FLOOR
+    with pytest.raises(WorldRejected, match="below the floor"):
+        make_world(CFG, p6, ENC, draw_index=0, seed=6, dials={"roughness": 1.0})
+    prior = make_world(CFG, p6, ENC, draw_index=-1, seed=6, dials={"roughness": 1.0})
+    assert descriptor_share(prior.params, POOL) < MECHANISTIC_FLOOR  # a prior world: no check
+    kept = make_world(CFG, p3, ENC, draw_index=0, seed=3, dials={"roughness": 1.0})
+    assert descriptor_share(kept.params, POOL) >= MECHANISTIC_FLOOR
 
 
 def test_alignment_flips_trends_and_hides_names_above_half() -> None:

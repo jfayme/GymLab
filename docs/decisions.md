@@ -1150,3 +1150,21 @@ Given through the decision page (Gemini 4 Neon's explanations of D-078 to D-088,
 5. **The calibration size (D-084): confirmed, before any grid cell is read.** n_cal is the smallest grid n at L = 12 (three components) at which every k meets mean M1 ≥ 0.6 and mean sign recall ≥ 0.8. If no n does, the PI chooses between n = 800 and a change of model or data set.
 
 *PI decisions; Claude Code (implementation of 1 and 2, record).*
+
+## D-090 (28 Nov 2026). PI decision: the roughness floor. A dial means the same in every world; a calibrated world a dial pushes below the floor is rejected, never capped
+
+- **PI decision.** PI: "it is dangerous do allow the dial to go all the way to 1 and cap it internally half way if the world is rejected as then for two worlds dial at 1 will have different meaning". This settles D-077's finding 3.
+  - Claude Code had recommended capping the amplitude per world, by analogy with `keep_top`. It withdrew that: a per-world cap makes one dial setting mean different perturbations in different worlds, which confounds the dial study.
+- **The rule** (`worlds/sampler.make_world`, `MECHANISTIC_FLOOR`, `WorldRejected`):
+  1. **A dial adds the same perturbation in every world.** There is no per-world cap; for roughness, the amplitude at dial 1 is a_max in every world.
+  2. **A calibrated world that a dial pushes below the floor is rejected.** That is a world built from a posterior draw (draw index ≥ 0), whose mechanistic share (`dials.descriptor_share`, the canonical definition of D-075 and D-076) is at least 0.5 before its dials and below 0.5 after. `make_world` raises `WorldRejected`, and the caller draws another world and logs the rejection (plan task P3.4).
+  3. **Prior worlds are not checked.** Arm B, the explorer and the tests build them, so all of those are unchanged.
+  4. **A calibrated world already below the floor at dial 0 is not this rule's matter.** It belongs to the core floor (D-075), enforced with version 3's calibrated worlds (P3.4).
+- **To set in the dial study** (P3.5, the last step of version 3's test chain):
+  - **The maximum amplitude.** a_max (1.5 now, D-067) is tuned on version 3's calibrated worlds so that rejections at dial 1 are rare. The proposed target is at most 5% of calibrated worlds, for the PI to confirm then.
+  - **The rejection rate** at each dial setting is reported.
+  - **Paired comparisons.** Strategies are compared on the worlds valid at every setting compared, so the hardest setting is not run on a self-selected subset.
+- **Why the numbers wait.** The example that raised the issue was a prior world with synthetic descriptors: seed 6, whose share falls from 0.98 to 0.47 at roughness 1 on the canonical share. D-075's floor is for calibrated worlds, and version 3 has none until its validation and reference fit.
+- **Tests.** D-077's strict expected failure (`test_roughness_keeps_a_world_that_meets_the_floor_above_it`) is replaced by `test_a_calibrated_world_pushed_below_the_floor_is_rejected_not_capped`. Prior parameters with draw index 0 stand in for a posterior draw: seed 6 is rejected at roughness 1, seed 3 is kept (0.98 to 0.85), and the same seed-6 world as a prior world is not checked.
+
+*PI decision; Claude Code (rule as implemented, scope, tests).*

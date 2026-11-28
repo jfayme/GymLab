@@ -220,6 +220,16 @@ def gp_kernel(a: np.ndarray, b: np.ndarray, eta: float, ell: float) -> np.ndarra
     return out
 
 
+# The plan's mechanistic-share floor (Section 9.1), for calibrated worlds (D-075). A dial means
+# the same in every world, so a calibrated world it pushes below the floor is rejected, never
+# capped (PI, D-090). Prior worlds (draw index -1) are not checked.
+MECHANISTIC_FLOOR = 0.5
+
+
+class WorldRejected(ValueError):
+    """A calibrated world whose dials push its mechanistic share below the floor (D-090)."""
+
+
 def make_world(
     config: ChemistryConfig,
     params: WorldParams,
@@ -229,16 +239,28 @@ def make_world(
     dials: dict[str, float] | None = None,
     layers: tuple[dict[str, Any], ...] = (),
 ) -> World:
-    """A world; ``dials`` (Section 9.1) transform the parameters and are part of its identity."""
+    """A world; ``dials`` (Section 9.1) transform the parameters and are part of its identity.
+
+    A calibrated world (a posterior draw, ``draw_index`` >= 0) that meets MECHANISTIC_FLOOR and
+    whose dials push its mechanistic share (``dials.descriptor_share``) below it raises
+    WorldRejected (D-090). A world already below the floor at dial 0 is the core floor's matter
+    (D-075; plan task P3.4), not this check's."""
     dials = {k: float(v) for k, v in (dials or {}).items() if float(v) != 0.0}
     if dials:
         from gymlab.worlds.design import candidate_pool
-        from gymlab.worlds.dials import apply_dials
+        from gymlab.worlds.dials import apply_dials, descriptor_share
 
-        params, extra = apply_dials(params, encoder.encode(candidate_pool(config)), dials,
-                                    config.measurement.fraction(0.10), seed=seed,
-                                    config=config)  # fmt: skip
+        pool = encoder.encode(candidate_pool(config))
+        before = descriptor_share(params, pool) if draw_index >= 0 else 0.0
+        params, extra = apply_dials(params, pool, dials, config.measurement.fraction(0.10),
+                                    seed=seed, config=config)  # fmt: skip
         layers = (*layers, *extra)  # a hidden phenomenon joins the world's identity
+        after = descriptor_share(params, pool) if draw_index >= 0 else 0.0
+        if before >= MECHANISTIC_FLOOR > after:
+            raise WorldRejected(
+                f"draw {draw_index}, seed {seed}, dials {dials}: mechanistic share {before:.3f} "
+                f"pushed to {after:.3f}, below the floor {MECHANISTIC_FLOOR}"
+            )
     return World(config=config, params=params, encoder=encoder, draw_index=draw_index,
                  seed=seed, dials=dials, layers=layers)  # fmt: skip
 
