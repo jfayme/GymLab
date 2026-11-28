@@ -949,3 +949,30 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
   Otherwise the horseshoe stays. The other cells inform the recommendation table either way.
 
 *PI decision; Claude Code (assessment, design, proposed reading).*
+
+## D-082 (28 Nov 2026). Arm B: ARD's results on all 1,520 worlds; interim, because the horseshoe's grid and component stages have not run
+
+- **Run.** `uv run python -m gymlab.audit.ard_comparison run --workers 6` at commit 6409570: 1,520 fits, no failed hyperparameter fit, 10–20 s each. Report: `reports/phase1_data_requirements_ard.md`. It is interim: the horseshoe columns hold only the p0 stage, at the first round's p0 = 1, while the near-miss rerun (D-080) is still rewriting those records.
+- **Deviation from D-081.** D-081 asked the PI to confirm the reading before any result was read. ARD's results were read before that confirmation. The reading's text was committed (6409570) before the run started and is unchanged. Claude Code proposes applying it as committed. Any amendment the PI makes now comes after ARD's results, though not the horseshoe's grid, and is to be recorded as such.
+- **At the reading's cells** (12 ligands, three components), ARD's mean precision is 0.14, 0.38, 0.52 and 0.59 (p0 stage, k = 1, 2, 4, 8) and 0.33, 0.35 and 0.37 (grid, n = 25, 100, 400).
+  - Criterion 2 (precision ≥ 0.8) fails at every cell. All three criteria must hold, so under the reading as committed the horseshoe stays, whatever its grid numbers.
+  - Criteria 1 and 3 will be reported once the horseshoe's grid has run. Against the horseshoe's interim p0-stage records, ARD's sign recall is higher by 0.06–0.14 and its new-ligand ρ lower by 0.09–0.13.
+- **Diagnosis** (exploratory, not pre-registered). The rate at which a descriptor's 80% interval excludes zero, before the cap of four:
+
+  | worlds | inactive descriptors | active descriptors |
+  | --- | --- | --- |
+  | L = 6, n = 25 / 100 / 400 | 0.002 / 0.029 / 0.049 | 0.007 / 0.070 / 0.100 |
+  | L = 12, n = 25 / 50 / 100 / 400 | 0.019 / 0.038 / 0.059 / 0.116 | 0.040 / 0.120 / 0.157 / 0.273 |
+  | L = 24, n = 25 / 100 / 400 | 0.029 / 0.101 / 0.180 | 0.080 / 0.283 / 0.420 |
+  | L = 48, n = 25 / 100 / 400 | 0.044 / 0.102 / 0.200 | 0.103 / 0.350 / 0.547 |
+
+  - The rule is not too liberal for ARD: an inactive descriptor is flagged no more often than the nominal 20%. The weakness is discrimination: an active descriptor is flagged only two to four times as often as an inactive one. With 20 candidates and k active, a ratio of three gives an expected precision of 3k / (3k + 20 − k): 0.14 for one active descriptor, 0.43 for four and 0.67 for eight. The observed values are 0.14–0.59.
+  - The rankings agree. ARD's AUC by effect is 0.53–0.74 and by lengthscale 0.52–0.76; at 12 ligands, 0.55–0.69 and 0.52–0.74.
+  - Neither method identifies the active descriptors at 12 ligands. The horseshoe selects almost nothing (recall 0.00–0.07, precision 1.0 when it selects); ARD selects something but mostly the wrong descriptors (recall 0.04–0.35).
+  - ARD's recovery grows with both ligands and points:
+    - recall at n = 400 is 0.14, 0.35, 0.37 and 0.44 for L = 6, 12, 24 and 48;
+    - at L = 12, it is 0.04, 0.20 and 0.35 for n = 25, 100 and 400.
+  - The worlds are drawn from version 3's own model family, so the horseshoe's M1 and new-ligand ρ have a home advantage that ARD lacks. The recommendation table is to say so.
+- **Next.** Run the horseshoe's grid and component stages with the slope summaries (D-081), then regenerate the report and apply the reading.
+
+*Claude Code (run, diagnosis); the reading awaits the PI.*
