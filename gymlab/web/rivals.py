@@ -603,10 +603,44 @@ def sync_rivals(data_dir: Path, ep: runner.Episode) -> dict[str, Any]:
 
 
 def public_rivals_view(ep: runner.Episode, state: dict[str, Any]) -> dict[str, Any]:
-    """What the player may see of the rivals (no designs or true scores until ``ep.finished``)."""
-    out: dict[str, Any] = {}
+    """What the player may see of the race (no rival designs or true scores until finished)."""
+    from gymlab.evaluator.finding import top5_coverage
+
+    _, pool = runner.config_and_pool(ep.config_name)
+    world = runner.world_of(ep)
+
+    # Human player's aggregate top-5% coverage (no threshold or per-vial truth revealed)
+    human_designs = [d for r in ep.rounds for d in r["designs"]]
+    human_df = (
+        pd.DataFrame(human_designs, columns=list(pool.columns))
+        if human_designs
+        else pd.DataFrame(columns=list(pool.columns))
+    )
+    human_cov = top5_coverage(world, human_df)
+    human_curve: list[float] = []
+    h_best: float | None = None
+    for r in ep.rounds:
+        for o in r["observations"]:
+            if o["status"] == "ok" and o["value"] is not None:
+                v = float(o["value"])
+                h_best = v if h_best is None else max(h_best, v)
+            human_curve.append(round(h_best, 2) if h_best is not None else 0.0)
+    human_auc = round(float(np.mean(human_curve)), 1) if human_curve else None
+
+    out: dict[str, Any] = {
+        "you": {
+            "name": "You",
+            "n_runs": len(human_designs),
+            "best_measured": round(h_best, 1) if h_best is not None else None,
+            "auc": human_auc,
+            "top5_hits": human_cov["hits"],
+            "top5_total": human_cov["pool_top5"],
+            "top5_pct": human_cov["coverage_pct"],
+            "top5_curve": human_cov["curve"],
+        }
+    }
     labels = {
-        "bo": "Bayesian Opt (lengthscale_bo)",
+        "bo": "Bayesian Optimisation",
         "random": "Random Search",
     }
     for key in ("bo", "random"):
@@ -615,10 +649,12 @@ def public_rivals_view(ep: runner.Episode, state: dict[str, Any]) -> dict[str, A
         best: float | None = None
         ok_n = lod_n = fail_n = 0
         runs_review: list[dict[str, Any]] = []
+        all_idxs: list[int] = []
         run_no = 0
         for r in r_list:
             for idx, o in zip(r["indices"], r["observations"], strict=True):
                 run_no += 1
+                all_idxs.append(int(idx))
                 st = str(o["status"])
                 val = float(o["value"]) if st == "ok" and o["value"] is not None else None
                 if st == "ok" and val is not None:
@@ -638,19 +674,26 @@ def public_rivals_view(ep: runner.Episode, state: dict[str, Any]) -> dict[str, A
                         "value": val,
                     })
 
+        r_df = (
+            pool.iloc[all_idxs].reset_index(drop=True)
+            if all_idxs
+            else pd.DataFrame(columns=list(pool.columns))
+        )
+        r_cov = top5_coverage(world, r_df)
         entry: dict[str, Any] = {
             "name": labels[key],
             "n_runs": run_no,
             "best_measured": round(best, 1) if best is not None else None,
+            "auc": round(float(np.mean(curve)), 1) if curve else None,
             "curve": curve,
+            "top5_hits": r_cov["hits"],
+            "top5_total": r_cov["pool_top5"],
+            "top5_pct": r_cov["coverage_pct"],
+            "top5_curve": r_cov["curve"],
             "ok": ok_n,
             "lod": lod_n,
             "failed": fail_n,
         }
-        if key == "bo":
-            entry["ell_0"] = state["bo"].get("ell_0")
-            if r_list and r_list[-1].get("diag"):
-                entry["ell_mean"] = r_list[-1]["diag"].get("ell_mean")
         if ep.finished:
             entry["score"] = state[key].get("score")
             entry["runs"] = runs_review

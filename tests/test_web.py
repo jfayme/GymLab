@@ -554,13 +554,20 @@ def test_play_variable_plates_rivals_and_2d_space_map(client: Any) -> None:
     assert mb["n"] == 1728 and len(mb["points"]) == 1728
     assert mb["rivals"]["bo"]["n_runs"] == 12 and mb["rivals"]["random"]["n_runs"] == 12
     assert len(mb["rivals"]["bo"]["curve"]) == 12
+    assert len(mb["rivals"]["bo"]["top5_curve"]) == 12
+    assert len(mb["rivals"]["you"]["top5_curve"]) == 12
+    # Repeated identical DESIGN in the test must never double-count distinct top-5% coverage
+    assert mb["rivals"]["you"]["top5_hits"] in (0, 1) and mb["rivals"]["you"]["top5_total"] > 0
     assert "runs" not in mb["rivals"]["bo"] and "score" not in mb["rivals"]["bo"]
     assert "runs" not in mb["rivals"]["random"] and "score" not in mb["rivals"]["random"]
 
-    # Page shows beginner intro, Prepare your plate, 2D map, and rival race
+    # Page shows beginner intro, Prepare your plate, 2D map, dual-metric race, no internal jargon
+    lobby_html = client.get("/play").get_data(as_text=True)
+    assert "Bayesian Optimisation" in lobby_html and "lengthscale_bo" not in lobby_html
     html = client.get(page).get_data(as_text=True)
     assert "Step 1" in html and "Prepare your plate" in html and "space-map-canvas" in html
-    assert "Bayesian Opt" in html and "Random Search" in html
+    assert "Bayesian Optimisation" in html and "Random Search" in html
+    assert "Top-5% coverage" in html and "lengthscale_bo" not in html
 
     # Finish unlocks true-yield podium and post-game rival map footprints
     assert client.post(f"{page}/finish").status_code == 302

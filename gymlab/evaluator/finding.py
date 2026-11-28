@@ -85,3 +85,40 @@ def finding(world: World, designs_run: pd.DataFrame, batches: list[int] | None =
         "n": len(designs_run),
         "budget": budget,
     }
+
+
+def top5_coverage(world: World, designs_run: pd.DataFrame) -> dict[str, Any]:
+    """Distinct share of the pool's true top-5% recipes discovered so far (BO coverage metric).
+
+    Repeating the same winning recipe never double-counts coverage; returns aggregate hits,
+    total pool top-5% count, coverage percentage, and per-experiment running coverage curve
+    (never exposing the hidden yield threshold or individual noiseless yields).
+    """
+    pool = candidate_pool(world.config)
+    y_pool = truth(world, pool)
+    cut = float(np.quantile(y_pool, 0.95))
+    pool_top5 = max(int(np.sum(y_pool >= cut)), 1)
+    if len(designs_run) == 0:
+        return {"hits": 0, "pool_top5": pool_top5, "coverage_pct": 0.0, "curve": []}
+
+    cols = list(pool.columns)
+    y_run = truth(world, designs_run[cols])
+    seen: set[tuple[str, ...]] = set()
+    hits = 0
+    curve: list[float] = []
+    for i in range(len(designs_run)):
+        row = designs_run.iloc[i]
+        key = tuple(
+            f"{float(row[c]):.6g}" if pool[c].dtype.kind in "fi" else str(row[c]) for c in cols
+        )
+        if key not in seen:
+            seen.add(key)
+            if float(y_run[i]) >= cut:
+                hits += 1
+        curve.append(round(100.0 * hits / pool_top5, 2))
+    return {
+        "hits": hits,
+        "pool_top5": pool_top5,
+        "coverage_pct": round(100.0 * hits / pool_top5, 1),
+        "curve": curve,
+    }

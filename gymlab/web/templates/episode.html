@@ -18,6 +18,7 @@
 {% set pct = (100 * card.budget_used / card.budget) if card.budget else 0 %}
 {% set factor_names = card.factors | map(attribute='name') | list %}
 {% set rank_label = 'Reaction Master' if ns.best >= 90 else ('High-Yield Pro' if ns.best >= 80 else ('Promising Lead' if ns.best >= 65 else ('Catalyst Scout' if ns.best >= 40 else ('First Signal' if ns.best >= 10 else 'Ready to Screen')))) %}
+{% set you = rivals.you %}
 {% set bo = rivals.bo %}
 {% set rnd = rivals.random %}
 
@@ -45,7 +46,7 @@
     <p><b>Welcome to the virtual chemistry lab!</b> Somewhere among <b>1,728 possible recipes</b> hides the best way to join two molecules together. You have a budget of <b>{{ card.budget }} test vials</b> to hunt for the highest <b>yield</b> (0% = nothing formed, 100% = perfect reaction). Each vial combines five choices — a catalyst helper (<b>Ligand</b>), an acid mop-up salt (<b>Base</b>), a liquid (<b>Solvent</b>), how crowded the mix is (<b>Concentration</b>), and how hot you cook it (<b>Temperature</b>). <b>How to play:</b> first choose how many vials to place on your plate (<b>1 to {{ max_plate }}</b>), then fill them by <b>clicking dots on the 2D reaction map</b> or picking from the vial menus, and run your plate — while racing head-to-head against <b>Random Search</b> and <b>Bayesian Optimisation</b>!</p>
   </div>
   {% else %}
-  <p class="lead" style="margin-top:0">Your campaign is complete — see how your strategy stacked up against <b>Bayesian Optimisation</b> (<code>lengthscale_bo</code>) and <b>Random Search</b> on the hidden noiseless yields.</p>
+  <p class="lead" style="margin-top:0">Your campaign is complete — see how your strategy stacked up against <b>Bayesian Optimisation</b> and <b>Random Search</b> on best yield, top-5% coverage, and speed.</p>
   {% endif %}
 
   {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
@@ -100,22 +101,38 @@
       {% set you_val = ns.best if ns.best >= 0 else 0 %}
       {% set bo_val = bo.best_measured if bo.best_measured is not none else 0 %}
       {% set rnd_val = rnd.best_measured if rnd.best_measured is not none else 0 %}
-      <div class="race-rows">
-        <div class="race-row">
-          <div class="race-lbl"><b>🧑‍🔬 You</b><span>{% if ns.best >= 0 %}{{ '%.1f' % ns.best }}%{% else %}—{% endif %}</span></div>
-          <div class="race-bar"><i class="you" style="width:{{ '%.0f' % (you_val if you_val <= 100 else 100) }}%"></i></div>
-        </div>
-        <div class="race-row">
-          <div class="race-lbl"><b>🧠 Bayesian Opt</b><span class="small" style="color:var(--purple-2)">{% if bo.best_measured is not none %}{{ '%.1f' % bo.best_measured }}%{% else %}—{% endif %}</span></div>
-          <div class="race-bar"><i class="bo" style="width:{{ '%.0f' % (bo_val if bo_val <= 100 else 100) }}%"></i></div>
-        </div>
-        <div class="race-row">
-          <div class="race-lbl"><b>🎲 Random Search</b><span class="small" style="color:#c1b3e0">{% if rnd.best_measured is not none %}{{ '%.1f' % rnd.best_measured }}%{% else %}—{% endif %}</span></div>
-          <div class="race-bar"><i class="rnd" style="width:{{ '%.0f' % (rnd_val if rnd_val <= 100 else 100) }}%"></i></div>
-        </div>
+      {% set cov_cap = [card.budget, you.top5_total] | min %}
+      {% set racers = [
+        ("🧑‍🔬 You", "you", you_val, ns.best >= 0, you.top5_hits, you.top5_total, you.top5_pct, you.auc),
+        ("🧠 Bayesian Optimisation", "bo", bo_val, bo.best_measured is not none, bo.top5_hits, bo.top5_total, bo.top5_pct, bo.auc),
+        ("🎲 Random Search", "rnd", rnd_val, rnd.best_measured is not none, rnd.top5_hits, rnd.top5_total, rnd.top5_pct, rnd.auc)
+      ] %}
+      <div class="race-cols-head">
+        <span>Competitor</span>
+        <span>Best yield</span>
+        <span>Top-5% coverage (of {{ you.top5_total }})</span>
       </div>
-      <div class="small" style="font-size:0.78rem;margin-top:6px">
-        BO uses <code>lengthscale_bo</code> (geometric Matérn-5/2 ARD prior{% if bo.ell_0 %} ℓ₀={{ '%.2f' % bo.ell_0 }}{% endif %} + LogEI). Rival recipes stay hidden until you finish.
+      <div class="race-rows">
+        {% for rname, rcls, rval, has_val, thits, ttot, tpct, rauc in racers %}
+        {% set cov_w = (100.0 * thits / cov_cap) if cov_cap > 0 else 0 %}
+        <div class="race-row-dual">
+          <div class="race-who">
+            <b>{{ rname }}</b>
+            {% if rauc is not none %}<span class="race-auc" title="Average running-best yield across runs (higher = climbed faster)">AUC {{ '%.0f' % rauc }}%</span>{% endif %}
+          </div>
+          <div class="race-metric">
+            <div class="race-val"><span>{% if has_val %}{{ '%.1f' % rval }}%{% else %}—{% endif %}</span></div>
+            <div class="race-bar"><i class="{{ rcls }}" style="width:{{ '%.0f' % (rval if rval <= 100 else 100) }}%"></i></div>
+          </div>
+          <div class="race-metric">
+            <div class="race-val"><span>{{ thits }}/{{ ttot }} · <b>{{ '%.1f' % tpct }}%</b></span></div>
+            <div class="race-bar"><i class="{{ rcls }} cov" style="width:{{ '%.0f' % (cov_w if cov_w <= 100 else 100) }}%"></i></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="small" style="font-size:0.78rem;margin-top:7px">
+        <b>Top-5% coverage</b> counts distinct reactions found inside the hidden world's top 5% (repeats never double-count); <b>AUC</b> tracks how fast your best yield climbed. Rival recipes stay hidden until you finish.
       </div>
     </div>
   </div>
@@ -167,9 +184,9 @@
     {% set sc_bo = bo.score or {} %}
     {% set sc_rnd = rnd.score or {} %}
     {% set entries = [
-      ("🧑‍🔬 You", sc_you, "you"),
-      ("🧠 Bayesian Opt (lengthscale_bo)", sc_bo, "bo"),
-      ("🎲 Random Search", sc_rnd, "rnd")
+      ("🧑‍🔬 You", sc_you, you),
+      ("🧠 Bayesian Optimisation", sc_bo, bo),
+      ("🎲 Random Search", sc_rnd, rnd)
     ] %}
     <div class="table-scroll" style="margin:12px 0">
       <table class="podium-table">
@@ -177,6 +194,7 @@
           <tr>
             <th>Competitor</th>
             <th class="num">Best true yield (of {{ sc_you.y_star }}%)</th>
+            <th class="num">Top-5% coverage</th>
             <th class="num">Final regret (0 = optimum)</th>
             <th class="num">Speed (regret area ↓)</th>
             <th class="num">Top-1% hits</th>
@@ -184,12 +202,15 @@
         </thead>
         <tbody>
           {% set best_true_all = [sc_you.best_true_found or -1, sc_bo.get('best_true_found') or -1, sc_rnd.get('best_true_found') or -1] | max %}
-          {% for label, sc, cls in entries %}
+          {% set best_cov_all = [you.top5_hits, bo.top5_hits, rnd.top5_hits] | max %}
+          {% for label, sc, rv in entries %}
             {% set bt = sc.get('best_true_found') %}
             {% set is_win = bt is not none and bt == best_true_all and best_true_all >= 0 %}
+            {% set is_cov_win = rv.top5_hits == best_cov_all and best_cov_all > 0 %}
             <tr class="{{ 'podium-win' if is_win else '' }}">
-              <td><b>{{ label }}</b>{% if is_win %} <span class="badge sand">👑 Top yield</span>{% endif %}</td>
+              <td><b>{{ label }}</b>{% if is_win %} <span class="badge sand">👑 Top yield</span>{% endif %}{% if is_cov_win %} <span class="badge sage">🎯 Top coverage</span>{% endif %}</td>
               <td class="num"><b>{{ ('%.1f%%' % bt) if bt is not none else '—' }}</b></td>
+              <td class="num"><b>{{ '%.1f' % rv.top5_pct }}%</b> <span class="small">({{ rv.top5_hits }}/{{ rv.top5_total }})</span></td>
               <td class="num">{{ sc.get('regret')[-1] if sc.get('regret') else '1.0' }}</td>
               <td class="num">{{ sc.get('regret_area', '—') }}</td>
               <td class="num">{{ sc.get('hits', 0) }}</td>
@@ -455,8 +476,14 @@
   {% if rounds %}
   <div class="cards two" style="margin-top:20px">
     <article class="card">
-      <h3>Head-to-head discovery curve</h3>
-      <p class="small" style="margin:0 0 8px">Running best measured yield: <span style="color:#84bda4;font-weight:700">━ You</span> · <span style="color:#7cbcc6;font-weight:700">╌ Bayesian Opt</span> · <span style="color:#b8a5dc;font-weight:700">┄ Random Search</span>.</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+        <h3 style="margin:0">Head-to-head race curves</h3>
+        <div class="sort-pills" role="tablist" aria-label="Race chart metric">
+          <button type="button" role="tab" data-curve-mode="yield" aria-selected="true">📈 Best yield</button>
+          <button type="button" role="tab" data-curve-mode="top5" aria-selected="false">🎯 Top-5% coverage</button>
+        </div>
+      </div>
+      <p class="small" style="margin:0 0 8px"><span style="color:#84bda4;font-weight:700">━ You</span> · <span style="color:#7cbcc6;font-weight:700">╌ Bayesian Optimisation</span> · <span style="color:#b8a5dc;font-weight:700">┄ Random Search</span></p>
       <div class="svg-box" id="play-progress-svg" style="padding:8px;margin:0"></div>
     </article>
     <article class="card">

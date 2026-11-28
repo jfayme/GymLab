@@ -884,31 +884,60 @@
     window.addEventListener("resize", () => { resizeMapCanvas(); drawSpaceMap(); });
   }
 
-  // ---- Head-to-Head Discovery Curve SVG (You vs. BO vs. Random) ----------------------------------
+  // ---- Head-to-Head Discovery & Top-5% Coverage Curves SVG (You vs. BO vs. Random) ---------------
   const chartEl = document.getElementById("play-progress-svg");
-  if (chartEl && obsList.length) {
-    const W = 520, H = 175, padL = 38, padR = 14, padT = 14, padB = 26;
+  let curveMode = "yield";
+  function renderRaceChart() {
+    if (!chartEl || !obsList.length) return;
+    const W = 520, H = 175, padL = 40, padR = 14, padT = 14, padB = 26;
     const maxRun = Math.max(6, obsList.length);
     const xOf = (r) => padL + ((r - 1) / Math.max(maxRun - 1, 1)) * (W - padL - padR);
+
+    if (curveMode === "top5") {
+      const yYou = (rivalsData.you && rivalsData.you.top5_curve) || [];
+      const yBo = (rivalsData.bo && rivalsData.bo.top5_curve) || [];
+      const yRnd = (rivalsData.random && rivalsData.random.top5_curve) || [];
+      const ymax = Math.max(10, Math.ceil(Math.max(0, ...yYou, ...yBo, ...yRnd) / 5) * 5);
+      const yOf = (y) => padT + (1 - Math.max(0, Math.min(ymax, y)) / ymax) * (H - padT - padB);
+      const parts = [`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Head-to-head top-5% coverage: You vs Bayesian Optimisation vs Random Search">`];
+      [0, ymax / 2, ymax].forEach((v) => {
+        parts.push(`<line x1="${padL}" x2="${W - padR}" y1="${yOf(v).toFixed(1)}" y2="${yOf(v).toFixed(1)}" class="grid"/>`);
+        parts.push(`<text x="${padL - 6}" y="${(yOf(v) + 4).toFixed(1)}" class="tick" text-anchor="end">${v.toFixed(0)}%</text>`);
+      });
+      const drawLine = (arr, col, dash, w) => {
+        if (!arr.length) return;
+        const pts = arr.map((v, i) => `${xOf(i + 1).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
+        if (arr.length > 1) {
+          parts.push(`<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${w}" ${dash ? `stroke-dasharray="${dash}"` : ""}/>`);
+        }
+        const last = arr[arr.length - 1];
+        parts.push(`<circle cx="${xOf(arr.length).toFixed(1)}" cy="${yOf(last).toFixed(1)}" r="4" fill="${col}"/>`);
+      };
+      drawLine(yRnd, "#b8a5dc", "3 3", 1.9);
+      drawLine(yBo, "#7cbcc6", "6 3", 2.2);
+      drawLine(yYou, "#84bda4", "", 2.7);
+      parts.push(`<text x="${W / 2}" y="${H - 5}" class="tick" text-anchor="middle">Experiment # (1 to ${obsList.length}) · % of hidden top-5% reactions found</text>`);
+      parts.push("</svg>");
+      chartEl.innerHTML = parts.join("");
+      return;
+    }
+
     const yOf = (y) => padT + (1 - Math.max(0, Math.min(100, y)) / 100) * (H - padT - padB);
-    const parts = [`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Head-to-head yield progress: You vs Bayesian Opt vs Random Search">`];
+    const parts = [`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Head-to-head yield progress: You vs Bayesian Optimisation vs Random Search">`];
     [0, 50, 100].forEach((v) => {
       parts.push(`<line x1="${padL}" x2="${W - padR}" y1="${yOf(v).toFixed(1)}" y2="${yOf(v).toFixed(1)}" class="grid"/>`);
       parts.push(`<text x="${padL - 6}" y="${(yOf(v) + 4).toFixed(1)}" class="tick" text-anchor="end">${v}%</text>`);
     });
-    // Random Search curve
     const rndCurve = (rivalsData.random && rivalsData.random.curve) || [];
     if (rndCurve.length > 1) {
       const pts = rndCurve.map((v, i) => `${xOf(i + 1).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
       parts.push(`<polyline points="${pts}" fill="none" stroke="#b8a5dc" stroke-width="1.9" stroke-dasharray="3 3" opacity="0.9"/>`);
     }
-    // Bayesian Opt curve
     const boCurve = (rivalsData.bo && rivalsData.bo.curve) || [];
     if (boCurve.length > 1) {
       const pts = boCurve.map((v, i) => `${xOf(i + 1).toFixed(1)},${yOf(v).toFixed(1)}`).join(" ");
       parts.push(`<polyline points="${pts}" fill="none" stroke="#7cbcc6" stroke-width="2.1" stroke-dasharray="6 3"/>`);
     }
-    // Player running-best curve
     let bestSoFar = 0;
     const youPts = [];
     obsList.forEach((o) => {
@@ -929,10 +958,18 @@
         parts.push(`<circle cx="${cx}" cy="${yOf(0).toFixed(1)}" r="3.2" fill="#e56b65"><title>Run #${o.run} (Round ${o.round}): ${o.status}</title></circle>`);
       }
     });
-    parts.push(`<text x="${W / 2}" y="${H - 5}" class="tick" text-anchor="middle">Experiment # (1 to ${obsList.length})</text>`);
+    parts.push(`<text x="${W / 2}" y="${H - 5}" class="tick" text-anchor="middle">Experiment # (1 to ${obsList.length}) · running best measured yield</text>`);
     parts.push("</svg>");
     chartEl.innerHTML = parts.join("");
   }
+  renderRaceChart();
+  document.querySelectorAll("[data-curve-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      curveMode = btn.dataset.curveMode || "yield";
+      document.querySelectorAll("[data-curve-mode]").forEach((b) => b.setAttribute("aria-selected", String(b === btn)));
+      renderRaceChart();
+    });
+  });
 
   // ---- Best Signals by Factor --------------------------------------------------------------------
   const insEl = document.getElementById("play-insights");
