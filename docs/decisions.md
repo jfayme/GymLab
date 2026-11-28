@@ -1182,3 +1182,26 @@ Given through the decision page (Gemini 4 Neon's explanations of D-078 to D-088,
 - **Deferred,** since nothing in version 3's design depends on it: the rest of the L = 6 cells (69 done, kept), L = 24 and 48, the component stage, and their ARD twins. They describe how much data other chemistries need, and can run later without changing version 3.
 
 *PI decision; Claude Code (choice of cells, estimate, implementation).*
+
+## D-092 (28 Nov 2026). D-081's verdict: the horseshoe stays in version 3
+
+- **The reading** (D-081, confirmed in D-089 at n = 50, 100 and 400): ARD replaces the horseshoe's selection only if all three of its criteria hold.
+- **Criterion 2 (ARD's mean precision ≥ 0.8) fails at every cell**, on ARD's results alone:
+  - n = 50 (p0 stage): 0.14, 0.38, 0.52 and 0.59 for k = 1, 2, 4 and 8 (D-082);
+  - n = 100 and 400, on the domain worlds of D-089 (12 held-out ligands, D-087): 0.29 and 0.33. n = 800, reported outside the reading: 0.29.
+  
+  **So the horseshoe stays,** whatever criteria 1 and 3 show. Those two will be reported when the horseshoe's 12-ligand grid finishes, together with the full comparison report.
+- **ARD at L = 12 on domain worlds** (240 fits, run in parallel with the horseshoe grid; D-091), at n = 100 / 400 / 800:
+
+  | measure | n = 100 | n = 400 | n = 800 |
+  | --- | --- | --- | --- |
+  | recall | 0.15 | 0.25 | 0.26 |
+  | sign recall | 0.14 | 0.20 | 0.22 |
+  | AUC by effect (chance 0.5) | 0.58 | 0.59 | 0.61 |
+  | ligand ρ, held-out ligands by mean yield | 0.34 | 0.24 | 0.30 |
+  | best held-out ligand found (chance 1/12) | 0.23 | 0.17 | 0.25 |
+  | M1 | 0.80 | 0.91 | 0.89 |
+
+  More points barely improve ARD's recovery at 12 ligands. That is what the rank-11 limit of 12 ligands predicts (D-081).
+
+*Pre-registered reading applied; Claude Code (record).*
