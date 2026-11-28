@@ -1205,3 +1205,32 @@ Given through the decision page (Gemini 4 Neon's explanations of D-078 to D-088,
   More points barely improve ARD's recovery at 12 ligands. That is what the rank-11 limit of 12 ligands predicts (D-081).
 
 *Pre-registered reading applied; Claude Code (record).*
+
+## D-093 (28 Nov 2026). New solvents and bases in a world, through the ligand swap's mechanism
+
+- **PI request:** "for the new components we have added the ligands and the substrates but not the solvent (whihc should be easy via lapkin descriptors) and th base (maybe use something like pka), reuse when possible mechanisms already in place".
+- **Assessment (Claude Code):**
+  - **Solvents through Lapkin: yes.** Version 3 already describes solvents by Lapkin's dielectric constant and HBA (D-075), so a new solvent gets the fitted slopes and its own drawn correction, exactly as a kraken ligand does (D-070).
+  - **Bases through pKa: not as a model descriptor.** The model describes bases by anion volume and cation radius. The Shields bases span pKa 4.76 to 5.03 only (acetate and pivalate), so no pKa effect can be fitted, and adding one would be another invented effect, like the substrates' (D-089).
+  - **pKa is used instead as an eligibility test.** New bases come from the same family, alkali-metal alkanoates, whose basicity stays in the Shields range and whose volume tracks it, so the fitted descriptors still describe them.
+- **Built** (`gymlab/worlds/components.py`; nothing in `ligands.py` changed). `component_world(config, encoder, params, factor, names, seed)` replaces a world's solvent or base levels. It reuses `ligands.swap_residuals`: kept levels keep their own and pair corrections, and new levels draw theirs at the world's scale, seeded by world and name. The off-cycle term acts through the base's descriptors, so new bases carry it.
+- **Solvents:** Lapkin's 458, with eligibility judged against the four Shields solvents and by structure.
+  - **The rules:**
+    - aprotic: HBD at most butyronitrile's (0.287), and no O-H or N-H;
+    - boiling point at least butyronitrile's (118 °C); melting point at most 25 °C;
+    - elements C, H, N, O and F only: no second carbon-halogen bond (D-088's rule for the aryl bromide), no S or P;
+    - nitrogen only in nitriles and amides (ureas and lactams included);
+    - no non-aromatic C=C or C#C, aldehyde, anhydride, epoxide, or 1,3-dicarbonyl with an acidic C-H (acetylacetone binds Pd and takes the base).
+  - **Structures:** SMILES from PubChem by CAS number, for the 126 solvents that pass the data filters. Only CAS numbers were sent. A SMILES is accepted only if its formula matches Lapkin's. Two CAS numbers that lost their leading zeros in the workbook gave no structure (an aniline and an alkene, excluded anyway). The table is git-ignored, with its SHA-256 in `docs/data_cards/lapkin.md`.
+  - **Result:** 78 eligible new solvents, 36 inside the hull of the four Shields solvents in the model's standardised descriptors. They are ketones, esters, ethers, alkylbenzenes, alkanes, nitriles and amides (DMF, NMP, DMPU, tetramethylurea).
+  - **A small inconsistency:** butyl acetate's dielectric constant is 5.07 in the catalogue the model was fitted with and 5.01 in Lapkin. Kept levels keep the model's values; new ones take Lapkin's.
+- **Bases:** acetate, propanoate, isobutyrate and pivalate with Li, Na, K, Rb and Cs (20, the Shields four included), in the model's descriptors (computed anion volume, Shannon cation radius) with the catalogue's scaling. The Shields bases' values are identical to the model's.
+  - **Inside the Shields hull (8):** the Rb salts of all four anions, and K and Cs with propanoate or isobutyrate.
+  - **Outside (8):** every Li and Na salt, which the model extrapolates to.
+  - **Excluded:** formate (a hydride donor), benzoate (aromatic, pKa 4.20), trifluoroacetate (pKa 0.23), carbonate, the phosphates and fluoride (other stoichiometry and speciation), and Mg, Ca and Ag. Each anion's pKa in water is recorded.
+- **Not done here:**
+  - **The website.** The explorer and episodes do not offer these swaps yet. Gemini is working on the site; the hand-off is `component_world` with names from `solvent_catalogue` or `base_catalogue`, as the ligand picker uses `ligand_world`.
+  - **The site's data.** The solvent catalogue needs the Lapkin workbook and the SMILES table, neither committed, so on the site it needs the same one-off upload route as the kraken table (D-070).
+- **Tests:** `tests/test_components.py` (4).
+
+*PI request; Claude Code (assessment, design, implementation).*
