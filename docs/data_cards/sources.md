@@ -47,6 +47,7 @@ Citation convention for every data card: "PDF p. N" is the page number within th
 | `Burgner Supplementat.pdf` | `8b4ea7b43de828bba136a4f71e87937554debe0602a3d646cbb72d8e8ef93a89` | Supplementary Information to the above (31 pages) |
 | `Hypbo.pdf` | `e5bcb048cb3e4e96aab16067d30b185cd50652ce089389ec206721dd70dd176b` | Cissé, A., Evangelopoulos, X., Carruthers, S., Gusev, V. V. & Cooper, A. I. HypBO: Accelerating Black-Box Scientific Experiments Using Experts' Hypotheses. *Proc. IJCAI-24* (2024) |
 | `Chemistry Methods - 2021 - Felton - Summit ….pdf` | `d4c4016d2141395bc617e9b5183d201fe4a97ea211ebae564d8d20160530488b` | Felton, K. C., Rittig, J. G. & Lapkin, A. A. Summit: Benchmarking Machine Learning Methods for Reaction Optimisation. *Chemistry–Methods* **1**, 116–122 (2021). https://doi.org/10.1002/cmtd.202000051 |
+| `../hammet/hammet.pdf` (in `external/hammet/`) | `275d166f24a37597c3098e80c56d529c1eb42f4e5ca3ee762bd931cce0984777` | Hansch, C., Leo, A. & Taft, R. W. A Survey of Hammett Substituent Constants and Resonance and Field Parameters. *Chem. Rev.* **91**, 165–195 (1991). Source of the substrate dial's Hammett constants (Table I; D-088) |
 | `olympus.pdf` | `b50c00133dff146c578245b22ebda3d44e2a8ef9be909e8ae5fb5ca27e01bc31` | Häse, F., Aldeghi, M., Hickman, R. J. et al. Olympus: a benchmarking framework for noisy optimization and experiment planning. arXiv:2010.04153v2 (30 March 2021) |
 
 ## Licences and terms: summary

@@ -25,22 +25,23 @@ substituents: [F, Cl, C, CC, "C(C)C", "C(C)(C)C", OC, "C(F)(F)F", "OC(F)(F)F", "
 max_extra_heavy_atoms: 6
 library_size: 60  # analogues kept per role (PI: 40 to 80; D-088)
 # Hammett constants [sigma_m, sigma_p] of the substituents, keyed by the fragment with * at the
-# ring atom. Source: Hansch, Leo and Taft, Chem. Rev. 1991, 91, 165-195, Table I; transcribed,
-# to be checked against the paper's page once it is in external/papers (D-088).
+# ring atom. Source: Hansch, Leo and Taft, Chem. Rev. 1991, 91, 165-195, Table I (external/hammet/
+# hammet.pdf, docs/data_cards/sources.md); each value checked against the table on 28 Nov 2026,
+# with its entry number and journal page (PDF page = journal page - 164).
 hammett:
-  "*F": [0.34, 0.06]
-  "*Cl": [0.37, 0.23]
-  "*C": [-0.07, -0.17]
-  "*CC": [-0.07, -0.15]
-  "*C(C)C": [-0.04, -0.15]
-  "*C(C)(C)C": [-0.10, -0.20]
-  "*OC": [0.12, -0.27]
-  "*C(F)(F)F": [0.43, 0.54]
-  "*OC(F)(F)F": [0.38, 0.35]
-  "*C#N": [0.56, 0.66]
-  "*C(=O)OC": [0.37, 0.45]
-  "*C(C)=O": [0.38, 0.50]
-  "*C1CC1": [-0.07, -0.21]
+  "*F": [0.34, 0.06]  # entry 15, p. 168
+  "*Cl": [0.37, 0.23]  # entry 5, p. 168
+  "*C": [-0.07, -0.17]  # entry 133 (Me), p. 169
+  "*CC": [-0.07, -0.15]  # entry 219 (Et), p. 170
+  "*C(C)C": [-0.04, -0.15]  # entry 288 (isopropyl), p. 171
+  "*C(C)(C)C": [-0.10, -0.20]  # entry 349 (C(Me)3), p. 172
+  "*OC": [0.12, -0.27]  # entry 142 (OMe), p. 169
+  "*C(F)(F)F": [0.43, 0.54]  # entry 70, p. 168
+  "*OC(F)(F)F": [0.38, 0.35]  # entry 75, p. 168
+  "*C#N": [0.56, 0.66]  # entry 84, p. 169
+  "*C(=O)OC": [0.37, 0.45]  # entry 203 (COOMe), p. 170
+  "*C(C)=O": [0.38, 0.50]  # entry 200 (COMe), p. 170
+  "*C1CC1": [-0.07, -0.21]  # entry 270 (cyclopropyl), p. 171
 # Priors of the invented slopes on turnover (ln k per library IQR of the descriptor): signs from
 # chemistry, spreads that leave some worlds against intuition (D-088; Claude Code's chemical
 # reasons, not yet cited from external/papers; for the PI to review).
