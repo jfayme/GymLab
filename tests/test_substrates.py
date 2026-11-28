@@ -222,3 +222,47 @@ def test_the_coupling_makes_the_substrate_effect_depend_on_the_ligand() -> None:
     assert np.ptp(shift[:, cat]) > 0  # differs between ligands
     # ligand bulk, named in the substrate spec (D-077): kraken's vbur_vbur_min under catalogue v1
     assert sub is not None and sub.coupling_ref == "ligand.vbur_vbur_min"
+
+
+def test_per_role_substrate_selection_supports_independent_families_and_exact_smiles() -> None:
+    """Independent substrate families: swap either alone, mix distances, or pick exact SMILES."""
+    from gymlab.worlds.substrates import apply_substrate_roles, parse_substrate_selection
+
+    lib = library(CHEM)
+    p0 = sample_prior_params(CFG, ENC, 4)
+
+    # Swap only aryl_bromide: heteroarene stays original, card overrides only limiting_reagent
+    p_ar, layer_ar = apply_substrate_roles(p0, POOL, {"aryl_bromide": 0.4}, 4, CFG)
+    assert layer_ar["operator"] == "substrate_analogues"
+    assert layer_ar["substrates"]["aryl_bromide"]["similarity"] < 1.0
+    assert layer_ar["substrates"]["heteroarene"]["similarity"] == 1.0
+    assert set(layer_ar["card"]) == {"limiting_reagent"}
+    assert layer_ar["role_dials"] == {"aryl_bromide": 0.4, "heteroarene": 0.0}
+    assert near_best(p_ar, POOL) <= near_best(p0, POOL)
+
+    # Swap only heteroarene: aryl_bromide stays original Shields, steric coupling is zero
+    p_het, layer_het = apply_substrate_roles(p0, POOL, {"heteroarene": 0.8}, 4, CFG)
+    assert layer_het["substrates"]["aryl_bromide"]["similarity"] == 1.0
+    assert layer_het["substrates"]["heteroarene"]["similarity"] < 1.0
+    assert set(layer_het["card"]) == {"coupling_partner"}
+    assert p_het.substrate is not None and float(np.max(np.abs(p_het.substrate.coupling))) == 0.0
+
+    # Exact SMILES pair mixing a close aryl bromide with a distant heteroarene
+    ar_rows = lib[(lib["role"] == "aryl_bromide") & (lib["similarity"] < 1.0)]
+    het_rows = lib[(lib["role"] == "heteroarene") & (lib["similarity"] < 1.0)]
+    ar_smi, het_smi = str(ar_rows.iloc[0]["smiles"]), str(het_rows.iloc[-1]["smiles"])
+    sel = parse_substrate_selection(CHEM, {"aryl_bromide": ar_smi, "heteroarene": het_smi})
+    assert sel == {"aryl_bromide": ar_smi, "heteroarene": het_smi}
+    p_both, layer_both = apply_substrate_roles(p0, POOL, sel, 4, CFG)
+    assert layer_both["substrates"]["aryl_bromide"]["smiles"] == ar_smi
+    assert layer_both["substrates"]["heteroarene"]["smiles"] == het_smi
+    assert not np.allclose(true_yield(p_both, POOL), true_yield(p_ar, POOL))
+
+    # Original SMILES and 0.0 resolve to empty (no-op); unknown SMILES or out-of-range floats fail
+    orig_rows = lib[(lib["role"] == "aryl_bromide") & (lib["similarity"] >= 1.0)]
+    orig_ar = str(orig_rows.iloc[0]["smiles"])
+    assert parse_substrate_selection(CHEM, {"aryl_bromide": orig_ar, "heteroarene": "0"}) == {}
+    with pytest.raises(ValueError, match="unknown aryl_bromide"):
+        parse_substrate_selection(CHEM, {"aryl_bromide": "NOT_IN_LIBRARY"})
+    with pytest.raises(ValueError, match="must be in"):
+        parse_substrate_selection(CHEM, {"heteroarene": "1.5"})

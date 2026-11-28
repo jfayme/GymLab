@@ -306,8 +306,10 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         entries: list[str] | None,
         bases: list[str] | None = None,
         solvents: list[str] | None = None,
+        substrates: dict[str, str | float] | None = None,
     ) -> str:
         import hashlib
+        import json
 
         tag = ""
         if entries:
@@ -316,6 +318,9 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             tag += "_B" + hashlib.sha256("|".join(bases).encode()).hexdigest()[:16]
         if solvents:
             tag += "_S" + hashlib.sha256("|".join(solvents).encode()).hexdigest()[:16]
+        if substrates:
+            raw = json.dumps(substrates, sort_keys=True, separators=(",", ":")).encode()
+            tag += "_U" + hashlib.sha256(raw).hexdigest()[:16]
         return tag
 
     def ligand_info(cfg: Any, entries: list[str] | None) -> list[dict[str, Any]] | None:
@@ -535,29 +540,42 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         import json
 
         from gymlab.viz.landscape import EDIT_TEXT, EDITS, apply_edits, check_edits, landscape
+        from gymlab.worlds import substrates as sub_mod
         from gymlab.worlds.dials import KNOWN
         from gymlab.worlds.sampler import make_world, shields_encoder
 
         if not explorer_seed(seed):
             abort(404)
+        cfg, _ = runner.config_and_pool("shields_direct_arylation")
+        sub_roles = (
+            tuple(sub_mod.spec(cfg.chemistry)["roles"])
+            if sub_mod.available(cfg.chemistry)
+            else ()
+        )
+        sub_keys = {f"sub_{r}" for r in sub_roles}
         args = dict(request.args)
-        swap_keys = {"ligands", "bases", "solvents"}
+        swap_keys = {"ligands", "bases", "solvents", *sub_keys}
         dial_args = {k: v for k, v in args.items() if k in KNOWN}
         edit_args = {k: v for k, v in args.items() if k not in KNOWN and k not in swap_keys}
-        cfg, _ = runner.config_and_pool("shields_direct_arylation")
+        raw_subs = {r: args[f"sub_{r}"] for r in sub_roles if f"sub_{r}" in args}
         enc = runner.site_encoder(cfg) or shields_encoder(cfg)
         try:
             entries = ligand_entries(cfg)
             bases = base_names(cfg)
             solvents, solv_cat = solvent_names(cfg)
             dials = runner.check_dials(dial_args or None)
+            sub_sel = sub_mod.parse_substrate_selection(cfg.chemistry, raw_subs) if raw_subs else {}
+            if sub_sel and "substrate" in dials:
+                raise ValueError(
+                    "pass either substrate or per-family sub_* parameters, not both"
+                )
             edits = check_edits(edit_args, tuple(enc.descriptor_names))
         except (runner.EpisodeError, ValueError) as e:
             return jsonify(error=str(e), editable=sorted([*EDITS, *EDIT_TEXT])), 400
         dials = {k: round(round(v / 0.05) * 0.05, 2) for k, v in dials.items()}
         dials = {k: v for k, v in dials.items() if v}
         mode = "_synthetic" if runner.synthetic_descriptors() else ""  # never mix the two (D-062)
-        tag = swap_tag(entries, bases, solvents) + "".join(
+        tag = swap_tag(entries, bases, solvents, sub_sel) + "".join(
             f"_{k}{v:.2f}" for k, v in sorted(dials.items())
         )
         if edits:
@@ -566,9 +584,21 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
         path = viewer_cache / f"landscape_{seed}{mode}{tag}.json"
 
         def build() -> dict[str, Any]:
+            from gymlab.worlds.design import candidate_pool
+
             wcfg, wenc, params = explorer_parts(seed, entries, bases, solvents, solv_cat)
-            world = make_world(wcfg, apply_edits(params, edits), wenc, draw_index=-1, seed=seed,
-                               dials=dials)  # fmt: skip
+            edited = apply_edits(params, edits)
+            extra_layers: tuple[dict[str, Any], ...] = ()
+            if sub_sel:
+                pool_enc = wenc.encode(candidate_pool(wcfg))
+                edited, sub_layer = sub_mod.apply_substrate_roles(
+                    edited, pool_enc, sub_sel, seed, wcfg
+                )
+                if sub_layer:
+                    extra_layers = (sub_layer,)
+            world = make_world(
+                wcfg, edited, wenc, draw_index=-1, seed=seed, dials=dials, layers=extra_layers
+            )
             out: dict[str, Any] = landscape(world)
             out.update(
                 seed=seed,

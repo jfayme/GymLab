@@ -94,19 +94,22 @@ def choose(lib: pd.DataFrame, role: str, dial: float, rng: np.random.Generator) 
     return near.iloc[int(rng.integers(len(near)))]
 
 
-def apply_substrate(params: Any, pool: Any, dial: float, seed: int,
-                    config: Any) -> tuple[Any, dict[str, Any]]:  # fmt: skip
-    """The world with analogue substrates: shifted rate constants and the layer record."""
+def _apply_picked(
+    params: Any,
+    pool: Any,
+    sp: dict[str, Any],
+    roles: list[str],
+    originals: dict[str, pd.Series],
+    picked: dict[str, pd.Series],
+    rng: np.random.Generator,
+    config: Any,
+    meta: dict[str, Any],
+) -> tuple[Any, dict[str, Any]]:
+    """Apply substrate rate shifts and steric coupling for already-picked role rows."""
     from dataclasses import replace
 
     from gymlab.worlds.params import SubstrateShift
 
-    chem = config.chemistry
-    sp, lib = spec(chem), library(chem)
-    rng = np.random.default_rng(np.random.SeedSequence([seed, 0x5B5]))
-    roles = list(sp["roles"])
-    picked = {r: choose(lib, r, dial, rng) for r in roles}
-    originals = {r: lib[(lib["role"] == r) & (lib["similarity"] >= 1.0)].iloc[0] for r in roles}
     n_proc = len(params.processes)
     cat, side = params.process_index("cat"), params.process_index("side")
     delta = np.zeros(n_proc)
@@ -130,12 +133,12 @@ def apply_substrate(params: Any, pool: Any, dial: float, seed: int,
     steric_change = float(picked[first]["z_steric"] - originals[first]["z_steric"])
     if ref is not None:
         coupling[cat] = c * steric_change
-    layer = {
+    swapped = {r for r in roles if float(picked[r]["similarity"]) < 1.0}
+    layer: dict[str, Any] = {
         "operator": "substrate_analogues",
         "invented": True,
         "basis": BASIS,
-        "dial": float(dial),
-        "target_similarity": round(target_similarity(dial), 3),
+        **meta,
         "substrates": {
             r: {
                 "smiles": str(picked[r]["smiles"]),
@@ -143,13 +146,132 @@ def apply_substrate(params: Any, pool: Any, dial: float, seed: int,
             }
             for r in roles
         },
-        "card": {sp["roles"][r]["card_key"]: str(picked[r]["smiles"]) for r in roles},
+        "card": {
+            sp["roles"][r]["card_key"]: str(picked[r]["smiles"]) for r in roles if r in swapped
+        },
         "slopes": effects,
         "delta_ln_k": {p: round(float(delta[i]), 4) for i, p in enumerate(params.processes)},
         "coupling": {"descriptor": ref, "with": f"{first}.steric", "per_unit": round(c, 4)},
     }
     shift = SubstrateShift(delta=delta, coupling_ref=ref, coupling=coupling)
     return replace(params, substrate=shift), layer
+
+
+def apply_substrate(params: Any, pool: Any, dial: float, seed: int,
+                    config: Any) -> tuple[Any, dict[str, Any]]:  # fmt: skip
+    """The world with analogue substrates: shifted rate constants and the layer record."""
+    chem = config.chemistry
+    sp, lib = spec(chem), library(chem)
+    rng = np.random.default_rng(np.random.SeedSequence([seed, 0x5B5]))
+    roles = list(sp["roles"])
+    picked = {r: choose(lib, r, dial, rng) for r in roles}
+    originals = {r: lib[(lib["role"] == r) & (lib["similarity"] >= 1.0)].iloc[0] for r in roles}
+    meta = {
+        "dial": float(dial),
+        "target_similarity": round(target_similarity(dial), 3),
+    }
+    return _apply_picked(params, pool, sp, roles, originals, picked, rng, config, meta)
+
+
+def parse_substrate_selection(chemistry: str, raw: dict[str, str]) -> dict[str, str | float]:
+    """Validate per-role substrate selections: each value is either an exact library SMILES for
+    that role or a distance dial in [0, 1] (rounded to 0.05). Original Shields SMILES and 0.0
+    are omitted (no swap for that role)."""
+    sp, lib = spec(chemistry), library(chemistry)
+    roles = list(sp["roles"])
+    unknown = set(raw) - set(roles)
+    if unknown:
+        raise ValueError(f"unknown substrate role(s) {sorted(unknown)}; expected {roles}")
+    out: dict[str, str | float] = {}
+    for role, text in raw.items():
+        val = text.strip()
+        if not val:
+            continue
+        rows = lib[lib["role"] == role]
+        hit = rows[rows["smiles"] == val]
+        if len(hit) == 1:
+            if float(hit.iloc[0]["similarity"]) < 1.0:
+                out[role] = val
+            continue
+        try:
+            dist = float(val)
+        except ValueError as e:
+            raise ValueError(
+                f"unknown {role} substrate {val!r}; pass a library SMILES or a distance in [0, 1]"
+            ) from e
+        if not np.isfinite(dist) or not 0.0 <= dist <= 1.0:
+            raise ValueError(f"{role} distance must be in [0, 1], got {val!r}")
+        rounded = round(round(dist / 0.05) * 0.05, 2)
+        if rounded > 0.0:
+            out[role] = rounded
+    return out
+
+
+def apply_substrate_roles(
+    params: Any,
+    pool: Any,
+    selection: dict[str, str | float],
+    seed: int,
+    config: Any,
+    *,
+    guard_top: bool = True,
+) -> tuple[Any, dict[str, Any]]:
+    """Apply independent per-family substrate swaps (exact library SMILES or per-role distance
+    dials in (0, 1]). Unspecified roles keep their original Shields substrate."""
+    if not selection:
+        return params, {}
+    chem = config.chemistry
+    sp, lib = spec(chem), library(chem)
+    roles = list(sp["roles"])
+    unknown = set(selection) - set(roles)
+    if unknown:
+        raise ValueError(f"unknown substrate role(s) {sorted(unknown)}; expected {roles}")
+    originals = {r: lib[(lib["role"] == r) & (lib["similarity"] >= 1.0)].iloc[0] for r in roles}
+    picked: dict[str, pd.Series] = {}
+    role_dials: dict[str, float] = {}
+    for idx, r in enumerate(roles):
+        if r not in selection:
+            picked[r] = originals[r]
+            role_dials[r] = 0.0
+            continue
+        choice = selection[r]
+        if isinstance(choice, str):
+            rows = lib[(lib["role"] == r) & (lib["smiles"] == choice)]
+            if len(rows) != 1:
+                raise ValueError(f"unknown {r} substrate {choice!r}")
+            picked[r] = rows.iloc[0]
+            sim = float(picked[r]["similarity"])
+            role_dials[r] = (
+                0.0
+                if sim >= 1.0
+                else round(float(np.clip((T_CLOSE - sim) / (T_CLOSE - T_FAR), 0.05, 1.0)), 2)
+            )
+        else:
+            d = float(choice)
+            if not 0.0 <= d <= 1.0:
+                raise ValueError(f"{r} distance must be in [0, 1], got {d}")
+            role_dials[r] = round(d, 2)
+            if d == 0.0:
+                picked[r] = originals[r]
+            else:
+                role_rng = np.random.default_rng(np.random.SeedSequence([seed, 0x5B5, idx + 1]))
+                picked[r] = choose(lib, r, d, role_rng)
+    if all(float(picked[r]["similarity"]) >= 1.0 for r in roles):
+        return params, {}
+    # Consistent per-seed slope/coupling stream so swapping one substrate probes the same chemistry
+    eff_rng = np.random.default_rng(np.random.SeedSequence([seed, 0x5B5, 0]))
+    mean_sim = float(np.mean([float(picked[r]["similarity"]) for r in roles]))
+    meta = {
+        "dial": round(float(np.mean(list(role_dials.values()))), 3),
+        "role_dials": role_dials,
+        "target_similarity": round(mean_sim, 3),
+    }
+    out, layer = _apply_picked(params, pool, sp, roles, originals, picked, eff_rng, config, meta)
+    if guard_top:
+        from gymlab.worlds.dials import keep_top
+
+        out, layer["shift_ln_k_cat"] = keep_top(params, out, pool)
+    return out, layer
 
 
 def _prior(entry: dict[str, Any] | None, sd: float) -> tuple[float, float]:

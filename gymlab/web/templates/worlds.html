@@ -274,24 +274,45 @@
         <div class="sub-card" data-mol-panel="substrates" hidden>
           <h3>
             <span class="ctl-label">Swap starting substrates
-              <span class="tip-i" tabindex="0" data-tip="Replaces the published aryl bromide and imidazole starting materials with real look-alike analogues (60 per role, graded by Hammett electronics and 3D steric crowding around palladium). Fresh hidden kinetics prevent AI agents from reciting the published paper.">?</span>
+              <span class="tip-i" tabindex="0" data-tip="Independently swap either or both starting materials using real look-alike analogues (60 aryl bromides × 60 heteroarenes = 3,721 pairs, graded by Hammett electronics and 3D steric crowding around palladium). Slide each family's distance or click ↻ to browse analogues in that band, then click Keep analogues.">?</span>
             </span>
           </h3>
-          <div class="ctl" id="dial-substrate" style="margin:6px 0 0">
+
+          <div class="ctl" id="dial-sub-aryl_bromide" style="margin:8px 0 0">
             <div class="ctl-head">
-              <span class="ctl-label">Analogue distance
-                <span class="tip-i" tabindex="0" data-tip="0.00 keeps the original Shields reactants. Slide above 0 (e.g. 0.30–1.00) to preview matching analogues side-by-side in the centre panel, then click 'Keep analogues' to apply them to your world.">?</span>
+              <span class="ctl-label">Aryl bromide distance
+                <span class="tip-i" tabindex="0" data-tip="Electrophile family (60 analogues). 0.00 keeps original Shields 1-bromo-2-fluorobenzene; 0.05–1.00 moves from close to distant analogues. Click ↻ to try other analogues at the same distance.">?</span>
               </span>
-              <span class="ctl-val" id="v-substrate">0.00</span>
+              <span class="sub-ctl-right">
+                <span class="ctl-val" id="v-sub-aryl_bromide">0.00</span>
+                <button type="button" class="sub-cycle" id="next-aryl_bromide" disabled aria-label="Try another aryl bromide analogue at this distance" data-tip="Try another aryl bromide analogue in this similarity band.">↻</button>
+              </span>
             </div>
-            <input type="range" class="dial" id="substrate" data-dial="substrate" min="0" max="1" step="0.05" value="0" aria-describedby="d-substrate">
-            <p id="d-substrate">Slide distance (0.05–1.00) to preview analogues side-by-side, then click <b>Keep analogues</b> to apply them.</p>
+            <input type="range" class="sub-dial" id="sub-aryl_bromide" data-sub-role="aryl_bromide" min="0" max="1" step="0.05" value="0" aria-describedby="hint-aryl_bromide">
+            <p id="hint-aryl_bromide">Original Shields (1-bromo-2-fluorobenzene)</p>
           </div>
+
+          <div class="ctl" id="dial-sub-heteroarene" style="margin:10px 0 0">
+            <div class="ctl-head">
+              <span class="ctl-label">Heteroarene distance
+                <span class="tip-i" tabindex="0" data-tip="Imidazole coupling-partner family (60 analogues). 0.00 keeps original Shields 1-methylimidazole-4-carbonitrile; 0.05–1.00 moves from close to distant analogues. Click ↻ to try other analogues at the same distance.">?</span>
+              </span>
+              <span class="sub-ctl-right">
+                <span class="ctl-val" id="v-sub-heteroarene">0.00</span>
+                <button type="button" class="sub-cycle" id="next-heteroarene" disabled aria-label="Try another heteroarene analogue at this distance" data-tip="Try another heteroarene analogue in this similarity band.">↻</button>
+              </span>
+            </div>
+            <input type="range" class="sub-dial" id="sub-heteroarene" data-sub-role="heteroarene" min="0" max="1" step="0.05" value="0" aria-describedby="hint-heteroarene">
+            <p id="hint-heteroarene">Original Shields (1-methylimidazole-4-carbonitrile)</p>
+          </div>
+
           <div class="sub-actions">
             <button type="button" class="button green" id="gen-sub"
-              data-tip="Keeps the previewed substrate analogues in your world (or selects 0.50 if still at 0) and updates the 3D landscape immediately.">Keep analogues</button>
+              data-tip="Keeps the previewed substrate analogues in your world (or selects 0.50 for both if still at 0) and updates the 3D landscape immediately.">Keep analogues</button>
+            <button type="button" class="button ghost" id="rand-sub"
+              data-tip="Preview a fresh random combination across both substrate families (3,600 analogue pairs).">Random pair</button>
             <button type="button" class="button ghost" id="reset-sub"
-              data-tip="Restore the original Shields aryl bromide and heteroarene reactants.">Use Shields</button>
+              data-tip="Restore both original Shields aryl bromide and heteroarene reactants.">Use Shields</button>
           </div>
         </div>
         {% endif %}

@@ -307,8 +307,12 @@ main.explorer-main { padding: 0; }
 .mol-meta b { color: var(--ink); }
 .mol-meta code { display: block; font-size: 0.7rem; color: var(--faint); word-break: break-all; margin-top: 2px; background: none; padding: 0; }
 .ctl-label { display: inline-flex; align-items: center; gap: 4px; }
-.sub-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.sub-actions .button { margin: 0; padding: 6px 12px; font-size: 0.82rem; }
+.sub-ctl-right { display: inline-flex; align-items: center; gap: 6px; }
+.sub-cycle { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg-2); color: var(--ink); font: inherit; font-size: 0.85rem; font-weight: 700; line-height: 1; padding: 0; cursor: pointer; transition: border-color 0.15s, background 0.15s, color 0.15s; }
+.sub-cycle:hover:not([disabled]) { border-color: var(--green); color: var(--green); background: var(--green-soft); }
+.sub-cycle[disabled] { opacity: 0.35; cursor: not-allowed; }
+.sub-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+.sub-actions .button { margin: 0; padding: 6px 11px; font-size: 0.8rem; }
 
 .explorer { display: grid; grid-template-columns: 348px minmax(0, 1fr); height: calc(100vh - 116px); min-height: 580px; background: var(--bg); overflow: hidden; position: relative; }
 .panel { position: static; width: auto; max-height: none; height: 100%; overflow-y: auto; background: rgba(18, 29, 35, 0.97); border-right: 1px solid var(--line-2); padding: 14px 16px 0; z-index: 5; display: flex; flex-direction: column; }

@@ -404,13 +404,45 @@ def test_installing_the_table_switches_new_worlds_but_not_running_episodes(
 
 
 def test_substrate_dial_on_the_site(client: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    """D-072: the explorer shows the invented layer; an episode's card names the analogues."""
+    """D-072: the explorer shows the invented layer (including independent per-family dials);
+    an episode's card names the analogues."""
+    from urllib.parse import quote
+
     from gymlab.episode import runner
+    from gymlab.worlds.substrates import library
 
     monkeypatch.setenv(runner.SYNTHETIC_ENV, "1")
+    page = client.get("/worlds").get_data(as_text=True)
+    assert 'id="sub-aryl_bromide"' in page and 'id="sub-heteroarene"' in page
+    assert "Keep analogues" in page and "Random pair" in page
+
     body = client.get("/api/v1/worlds/3/landscape?substrate=0.5").get_json()
     layer = next(x for x in body["layers"] if x["operator"] == "substrate_analogues")
     assert layer["invented"] is True and set(layer["substrates"]) == {"aryl_bromide", "heteroarene"}
+
+    # Per-family substrate swaps: single-family distance + exact previewed SMILES pair
+    only_ar = client.get("/api/v1/worlds/3/landscape?sub_aryl_bromide=0.40").get_json()
+    ar_layer = next(x for x in only_ar["layers"] if x["operator"] == "substrate_analogues")
+    assert ar_layer["substrates"]["aryl_bromide"]["similarity"] < 1.0
+    assert ar_layer["substrates"]["heteroarene"]["similarity"] == 1.0
+
+    lib = library("shields_direct_arylation")
+    ar_rows = lib[(lib["role"] == "aryl_bromide") & (lib["similarity"] < 1.0)]
+    het_rows = lib[(lib["role"] == "heteroarene") & (lib["similarity"] < 1.0)]
+    ar_smi, het_smi = str(ar_rows.iloc[1]["smiles"]), str(het_rows.iloc[-2]["smiles"])
+    q = f"sub_aryl_bromide={quote(ar_smi, safe='')}&sub_heteroarene={quote(het_smi, safe='')}"
+    pair = client.get(f"/api/v1/worlds/3/landscape?{q}").get_json()
+    p_layer = next(x for x in pair["layers"] if x["operator"] == "substrate_analogues")
+    assert p_layer["substrates"]["aryl_bromide"]["smiles"] == ar_smi
+    assert p_layer["substrates"]["heteroarene"]["smiles"] == het_smi
+
+    # Bad SMILES or mixing legacy substrate dial with per-family sub_* is rejected with 400
+    assert client.get("/api/v1/worlds/3/landscape?sub_aryl_bromide=NOT_VALID").status_code == 400
+    assert (
+        client.get("/api/v1/worlds/3/landscape?substrate=0.5&sub_aryl_bromide=0.4").status_code
+        == 400
+    )
+
     r = client.post("/api/v1/episodes", json={"dials": {"substrate": 1}})
     assert r.status_code == 201
     card = r.get_json()["card"]

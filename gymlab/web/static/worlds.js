@@ -15,7 +15,7 @@
   const $ = (id) => document.getElementById(id);
   const S = { seed: +root.dataset.initial || 1, dials: {}, edits: {}, base: null, touched: new Set(),
     d: null, coreData: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth",
-    ligands: null, bases: null, solvents: null, tab: "core", molLeft: "chem", dialLeft: "core", molSec: "ligands" };
+    ligands: null, bases: null, solvents: null, substrates: null, tab: "core", molLeft: "chem", dialLeft: "core", molSec: "ligands" };
   const DIALS = [...document.querySelectorAll("input.dial")].map((el) => el.dataset.dial);
   const cache = new Map();
   let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
@@ -25,6 +25,15 @@
     if (k === "ligands") { S.ligands = v.split(",").filter(Boolean); return; }
     if (k === "bases") { S.bases = v.split(v.includes("|") ? "|" : ",").filter(Boolean); return; }
     if (k === "solvents") { S.solvents = v.split("|").filter(Boolean); return; }
+    if (k === "sub_aryl_bromide" || k === "sub_heteroarene") {
+      if (v) { (S.substrates = S.substrates || {})[k.slice(4)] = v; }
+      return;
+    }
+    if (k === "substrate") {
+      const sv = +v;
+      if (sv > 0 && sv <= 1) S.dials.substrate = +sv.toFixed(2);
+      return;
+    }
     if (k !== "world") (startEdits = startEdits || {})[k] = v;
   });
   document.querySelectorAll("[data-view]").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.view === S.view)));
@@ -73,18 +82,23 @@
   };
   const isPool = (f, i) => F()[f].kind === "component" || F()[f].pool_levels.some((p) => Math.abs(p - F()[f].levels[i]) < 1e-6);
 
-  function query(dials, edits, ligands, bases, solvents) {
+  function query(dials, edits, ligands, bases, solvents, substrates) {
     const q = new URLSearchParams();
     if (ligands && ligands.length) q.set("ligands", ligands.join(","));
     if (bases && bases.length) q.set("bases", bases.join("|"));
     if (solvents && solvents.length) q.set("solvents", solvents.join("|"));
+    if (substrates) {
+      Object.keys(substrates).sort().forEach((r) => {
+        if (substrates[r]) q.set(`sub_${r}`, String(substrates[r]));
+      });
+    }
     Object.keys(dials).sort().forEach((k) => { if (dials[k]) q.set(k, dials[k]); });
     Object.keys(edits).sort().forEach((k) => q.set(k, edits[k]));
     const s = q.toString();
     return s ? `?${s}` : "";
   }
   function syncURL() {
-    const q = query(S.dials, S.edits, S.ligands, S.bases, S.solvents);
+    const q = query(S.dials, S.edits, S.ligands, S.bases, S.solvents, S.substrates);
     const t = S.tab !== "core" ? `&tab=${S.tab}` : "";
     history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}${S.view === "measured" ? "&view=measured" : ""}${t}`);
   }
@@ -92,7 +106,8 @@
     if ($("hdr-seed")) $("hdr-seed").textContent = String(S.seed);
     document.querySelectorAll(".ctx-seed").forEach((el) => { el.textContent = String(S.seed); });
     const hasMod = Object.keys(S.dials).length || Object.keys(S.edits).length
-      || (S.ligands && S.ligands.length) || (S.bases && S.bases.length) || (S.solvents && S.solvents.length);
+      || (S.ligands && S.ligands.length) || (S.bases && S.bases.length)
+      || (S.solvents && S.solvents.length) || (S.substrates && Object.keys(S.substrates).length);
     if ($("world-badge-title")) {
       $("world-badge-title").textContent = hasMod ? `Your world · Seed #${S.seed} (modified)` : `Core world · Seed #${S.seed}`;
     }
@@ -167,41 +182,55 @@
   if ($("go-molecules")) $("go-molecules").addEventListener("click", () => setTab("molecules"));
   if ($("gen-sub")) {
     $("gen-sub").addEventListener("click", () => {
-      const inp = $("substrate");
-      if (!inp) return;
-      if (+inp.value === 0) { inp.value = "0.5"; $("v-substrate").textContent = "0.50"; }
+      if (SUB_ROLES.every(({ key }) => SUB.dist[key] === 0)) {
+        SUB_ROLES.forEach(({ key }) => setSubDist(key, 0.5, 0));
+      }
+      SUB.legacy = false;
       S.dials = dialsFromUI();
       S.edits = editsFromUI();
       S.ligands = ligandsFromUI();
       S.bases = basesFromUI();
       S.solvents = solventsFromUI();
+      S.substrates = substratesFromUI();
       load();
+    });
+  }
+  if ($("rand-sub")) {
+    $("rand-sub").addEventListener("click", () => {
+      SUB.legacy = false;
+      SUB_ROLES.forEach(({ key }) => {
+        const d = +((1 + Math.floor(Math.random() * 20)) * 0.05).toFixed(2);
+        const band = subBand(key, d);
+        const idx = band.length ? Math.floor(Math.random() * band.length) : 0;
+        setSubDist(key, d, idx);
+      });
+      renderStudioSubstrates();
+      pending();
     });
   }
   if ($("reset-sub")) {
     $("reset-sub").addEventListener("click", () => {
-      const inp = $("substrate");
-      if (!inp) return;
-      inp.value = "0";
-      $("v-substrate").textContent = "0.00";
+      resetSubUI();
       S.dials = dialsFromUI();
       S.edits = editsFromUI();
       S.ligands = ligandsFromUI();
       S.bases = basesFromUI();
       S.solvents = solventsFromUI();
+      S.substrates = null;
       load();
     });
   }
   function dialsFromUI() {
     const out = {};
     DIALS.forEach((k) => { const v = +(+$(k).value).toFixed(2); if (v) out[k] = v; });
+    if (SUB.legacy && S.dials.substrate) out.substrate = S.dials.substrate;
     return out;
   }
   function setDialsUI(values) {
     DIALS.forEach((k) => { $(k).value = values[k] || 0; $(`v-${k}`).textContent = (+$(k).value).toFixed(2); });
   }
   async function load() {
-    const q = query(S.dials, S.edits, S.ligands, S.bases, S.solvents), key = `${S.seed}${q}`;
+    const q = query(S.dials, S.edits, S.ligands, S.bases, S.solvents, S.substrates), key = `${S.seed}${q}`;
     showLoading(true);
     try {
       if (!cache.has(key)) {
@@ -228,6 +257,7 @@
           if (Object.keys(S.dials).length || Object.keys(S.edits).length) { load(); return; }
         }
       }
+      syncSubFromActive();
       syncURL(); // shareable: the address holds the world, dials, edits and view
       syncSeedLabels();
       loadCore();
@@ -340,7 +370,9 @@
   function pending() {
     const dials = dialsFromUI(), edits = editsFromUI();
     const ligs = ligandsFromUI(), bases = basesFromUI(), solvs = solventsFromUI();
-    const ui = query(dials, edits, ligs, bases, solvs), now = query(S.dials, S.edits, S.ligands, S.bases, S.solvents);
+    const subs = SUB.legacy ? S.substrates : substratesFromUI();
+    const ui = query(dials, edits, ligs, bases, solvs, subs);
+    const now = query(S.dials, S.edits, S.ligands, S.bases, S.solvents, S.substrates);
     const waiting = ui !== now;
     $("pending").hidden = !waiting;
     $("compute").classList.toggle("ready", waiting);
@@ -358,7 +390,8 @@
       pb.classList.toggle("active", editCount > 0);
     }
     const hasLig = !!(ligs && ligs.length), hasSolv = !!(solvs && solvs.length);
-    const hasBase = !!(bases && bases.length), hasSub = !!dials.substrate;
+    const hasBase = !!(bases && bases.length);
+    const hasSub = !!(subs && Object.keys(subs).length) || !!dials.substrate;
     if ($("mdot-lig")) $("mdot-lig").hidden = !hasLig;
     if ($("mdot-solv")) $("mdot-solv").hidden = !hasSolv;
     if ($("mdot-base")) $("mdot-base").hidden = !hasBase;
@@ -376,17 +409,23 @@
     S.ligands = ligandsFromUI();
     S.bases = basesFromUI();
     S.solvents = solventsFromUI();
+    if (!SUB.legacy) {
+      delete S.dials.substrate;
+      S.substrates = substratesFromUI();
+    }
     load();
   });
   $("reset").addEventListener("click", () => {
     S.touched.clear();
     setDialsUI({});
+    resetSubUI();
     if (S.base) initParams();
     S.dials = {};
     S.edits = {};
     S.ligands = null;
     S.bases = null;
     S.solvents = null;
+    S.substrates = null;
     if (L.cat) { L.work = originals(); drawLigands(); listLigands(); }
     if (SolvP) SolvP.reset(true);
     if (BaseP) BaseP.reset(true);
@@ -563,7 +602,137 @@
   });
 
   // ---- ChemDraw-style 2D Molecule Comparison Studio (Ligands + Solvents + Bases + Substrates) ----
-  const SUB = { d: null };
+  const SUB_ROLES = [
+    { key: "aryl_bromide", label: "Aryl bromide", origName: "1-bromo-2-fluorobenzene" },
+    { key: "heteroarene", label: "Heteroarene", origName: "1-methylimidazole-4-carbonitrile" },
+  ];
+  const SUB = {
+    d: null,
+    legacy: !!S.dials.substrate,
+    dist: { aryl_bromide: 0, heteroarene: 0 },
+    idx: { aryl_bromide: 0, heteroarene: 0 },
+    picked: { aryl_bromide: null, heteroarene: null },
+  };
+  function subBand(role, dist) {
+    if (!SUB.d || dist <= 0) return [];
+    const rows = (SUB.d.roles[role] || []).filter((r) => r.similarity < 0.999);
+    const target = 0.60 - 0.25 * dist;
+    let near = rows.filter((r) => Math.abs(r.similarity - target) <= 0.05);
+    if (near.length < 3) {
+      near = rows.slice().sort((a, b) => Math.abs(a.similarity - target) - Math.abs(b.similarity - target)).slice(0, 3);
+    }
+    return near.slice().sort((a, b) => Math.abs(a.similarity - target) - Math.abs(b.similarity - target));
+  }
+  function setSubDist(role, dist, idx) {
+    const d = Math.max(0, Math.min(1, +(+dist).toFixed(2)));
+    SUB.dist[role] = d;
+    if (d <= 0) {
+      SUB.idx[role] = 0;
+      SUB.picked[role] = null;
+    } else {
+      const band = subBand(role, d);
+      const k = band.length ? ((idx || 0) % band.length + band.length) % band.length : 0;
+      SUB.idx[role] = k;
+      SUB.picked[role] = band.length ? band[k].smiles : null;
+    }
+    syncSubControls();
+  }
+  function cycleSubRole(role) {
+    SUB.legacy = false;
+    if (SUB.dist[role] <= 0) {
+      setSubDist(role, 0.5, 0);
+    } else {
+      setSubDist(role, SUB.dist[role], SUB.idx[role] + 1);
+    }
+    renderStudioSubstrates();
+    pending();
+  }
+  function resetSubUI() {
+    SUB.legacy = false;
+    SUB_ROLES.forEach(({ key }) => {
+      SUB.dist[key] = 0;
+      SUB.idx[key] = 0;
+      SUB.picked[key] = null;
+    });
+    syncSubControls();
+  }
+  function substratesFromUI() {
+    const out = {};
+    SUB_ROLES.forEach(({ key }) => {
+      if (SUB.picked[key]) out[key] = SUB.picked[key];
+      else if (SUB.dist[key] > 0) out[key] = SUB.dist[key].toFixed(2);
+    });
+    return Object.keys(out).length ? out : null;
+  }
+  function syncSubControls() {
+    SUB_ROLES.forEach(({ key, origName }) => {
+      const d = SUB.dist[key];
+      const inp = $(`sub-${key}`);
+      if (inp) inp.value = String(d);
+      const val = $(`v-sub-${key}`);
+      if (val) val.textContent = d.toFixed(2);
+      const nextBtn = $(`next-${key}`);
+      const band = subBand(key, d);
+      if (nextBtn) nextBtn.disabled = d <= 0 || band.length <= 1;
+      const hint = $(`hint-${key}`);
+      if (hint) {
+        if (d <= 0) {
+          hint.textContent = `Original Shields (${origName})`;
+        } else if (band.length) {
+          const cur = band[SUB.idx[key]] || band[0];
+          hint.textContent = `Analogue ${SUB.idx[key] + 1}/${band.length} at sim ${cur.similarity.toFixed(2)} (click ↻ for another)`;
+        } else {
+          hint.textContent = `Target similarity ${(0.60 - 0.25 * d).toFixed(2)}`;
+        }
+      }
+    });
+  }
+  function syncSubFromActive() {
+    const activeLayer = S.d && (S.d.layers || []).find((l) => l.operator === "substrate_analogues");
+    if (!activeLayer) {
+      if (!S.substrates && !S.dials.substrate && SUB_ROLES.every(({ key }) => SUB.dist[key] === 0)) {
+        resetSubUI();
+      }
+      return;
+    }
+    SUB.legacy = !!S.dials.substrate && !S.substrates;
+    const rd = activeLayer.role_dials || {};
+    const synced = {};
+    SUB_ROLES.forEach(({ key }) => {
+      const info = activeLayer.substrates && activeLayer.substrates[key];
+      if (!info || +info.similarity >= 0.999) {
+        SUB.dist[key] = 0;
+        SUB.idx[key] = 0;
+        SUB.picked[key] = null;
+        return;
+      }
+      const d = rd[key] != null
+        ? +(+rd[key]).toFixed(2)
+        : (activeLayer.dial ? +(+activeLayer.dial).toFixed(2)
+          : Math.max(0.05, Math.min(1, Math.round(((0.60 - +info.similarity) / 0.25) / 0.05) * 0.05)));
+      SUB.dist[key] = +d.toFixed(2);
+      SUB.picked[key] = info.smiles;
+      const band = subBand(key, SUB.dist[key]);
+      const pos = band.findIndex((r) => r.smiles === info.smiles);
+      SUB.idx[key] = pos >= 0 ? pos : 0;
+      synced[key] = info.smiles;
+    });
+    if (!SUB.legacy && Object.keys(synced).length) S.substrates = synced;
+    syncSubControls();
+  }
+  SUB_ROLES.forEach(({ key }) => {
+    const inp = $(`sub-${key}`);
+    if (inp) {
+      inp.addEventListener("input", () => {
+        SUB.legacy = false;
+        setSubDist(key, +inp.value, 0);
+        renderStudioSubstrates();
+        pending();
+      });
+    }
+    const nextBtn = $(`next-${key}`);
+    if (nextBtn) nextBtn.addEventListener("click", () => cycleSubRole(key));
+  });
   function renderStudio() {
     renderStudioLigands();
     if (SolvP) SolvP.renderStudio();
@@ -573,35 +742,14 @@
   function renderStudioSubstrates() {
     const origBox = $("studio-sub-orig"), workBox = $("studio-sub-work");
     if (!origBox || !workBox || !SUB.d) return;
-    const subInput = $("substrate");
-    const uiVal = subInput ? +(+subInput.value).toFixed(2) : 0;
-    const activeVal = +(S.dials.substrate || 0);
     const activeLayer = S.d && (S.d.layers || []).find((l) => l.operator === "substrate_analogues");
-    const roles = [
-      ["aryl_bromide", "Aryl bromide"],
-      ["heteroarene", "Heteroarene"],
-    ];
-    const stEl = $("studio-sub-status");
-    const isActiveAnalogue = !!(activeLayer && Math.abs(uiVal - activeVal) < 1e-6);
-    const isSwapped = isActiveAnalogue || uiVal > 0;
-    if (stEl) {
-      if (isActiveAnalogue) {
-        stEl.textContent = `analogues active (dial ${activeVal.toFixed(2)})`;
-        stEl.classList.add("active");
-      } else if (uiVal > 0) {
-        stEl.textContent = "preview · click Keep analogues";
-        stEl.classList.remove("active");
-      } else {
-        stEl.textContent = "2 original Shields";
-        stEl.classList.remove("active");
-      }
-    }
-    if ($("studio-sub-orig-count")) $("studio-sub-orig-count").textContent = isSwapped ? "2 (0 kept)" : "2 (2 kept)";
-    if ($("studio-sub-work-count")) $("studio-sub-work-count").textContent = "2";
-
-    const makeSubCard = (title, badgeHtml, smi, stats, cls) => {
+    const makeSubCard = (title, badgeHtml, smi, stats, cls, onClick) => {
       const div = document.createElement("div");
-      div.className = `mol-card ${cls}`;
+      div.className = `mol-card ${onClick ? "clickable " : ""}${cls}`;
+      if (onClick) {
+        div.title = "Click to try another analogue at this distance";
+        div.onclick = onClick;
+      }
       div.innerHTML = `<div class="mol-card-top"><b>${esc(title)}</b>${badgeHtml}</div>` +
         `<div class="mol-card-svg">${SUB.d.svgs[smi] || `<div class="mol-fallback-smi">${esc(smi)}</div>`}</div>` +
         `<div class="mol-card-foot">${stats}<code>${esc(smi)}</code></div>`;
@@ -609,31 +757,57 @@
     };
 
     const origCards = [], workCards = [];
-    roles.forEach(([roleKey, roleLabel]) => {
+    let nSwapped = 0, nActive = 0, nPreview = 0;
+    SUB_ROLES.forEach(({ key: roleKey, label: roleLabel }) => {
       const list = SUB.d.roles[roleKey] || [];
       const orig = list.find((r) => r.similarity >= 0.999) || list[0];
       const findMeta = (smi) => list.find((r) => r.smiles === smi);
-      let newSmi = orig.smiles, newSim = 1.0, newBadge = `<span class="tag shields-tag">Shields</span>`, workCls = "is-shields";
-      if (isActiveAnalogue && activeLayer.substrates[roleKey]) {
-        const x = activeLayer.substrates[roleKey];
-        newSmi = x.smiles; newSim = +x.similarity;
-        newBadge = `<span class="tag new-tag">analogue · sim ${newSim.toFixed(2)}</span>`;
+      const act = activeLayer && activeLayer.substrates && activeLayer.substrates[roleKey];
+      const activeSmi = act && +act.similarity < 0.999 ? act.smiles : orig.smiles;
+      const desiredSmi = SUB.picked[roleKey] || orig.smiles;
+      const roleSwapped = desiredSmi !== orig.smiles;
+      const roleMatchesServer = desiredSmi === activeSmi;
+      let newSmi = desiredSmi, newBadge = `<span class="tag shields-tag">Shields</span>`, workCls = "is-shields";
+      if (roleSwapped) {
+        nSwapped += 1;
+        const meta = findMeta(desiredSmi) || orig;
+        if (roleMatchesServer) {
+          nActive += 1;
+          newBadge = `<span class="tag new-tag">analogue · sim ${meta.similarity.toFixed(2)}</span>`;
+        } else {
+          nPreview += 1;
+          newBadge = `<span class="tag out">preview · sim ${meta.similarity.toFixed(2)}</span>`;
+        }
         workCls = "is-new";
-      } else if (uiVal > 0) {
-        const target = 0.60 - 0.25 * uiVal;
-        const cands = list.filter((r) => r.similarity < 0.999);
-        const pick = cands.reduce((best, r) => (Math.abs(r.similarity - target) < Math.abs(best.similarity - target) ? r : best), cands[0]);
-        newSmi = pick.smiles; newSim = pick.similarity;
-        newBadge = `<span class="tag out">preview · sim ${newSim.toFixed(2)}</span>`;
-        workCls = "is-new";
+      } else if (!roleMatchesServer) {
+        nPreview += 1;
+        newBadge = `<span class="tag out">preview · Shields</span>`;
       }
       const om = findMeta(orig.smiles) || orig, nm = findMeta(newSmi) || orig;
       const oStats = `Hammett σ ${om.electronic >= 0 ? "+" : ""}${om.electronic.toFixed(2)} · %Vbur ${om.steric.toFixed(1)}%`;
       const nStats = `Hammett σ ${nm.electronic >= 0 ? "+" : ""}${nm.electronic.toFixed(2)} · %Vbur ${nm.steric.toFixed(1)}%`;
-      const origBadge = isSwapped ? `<span class="tag out">swapped</span>` : `<span class="tag shields-tag">kept</span>`;
-      origCards.push(makeSubCard(roleLabel, origBadge, orig.smiles, oStats, isSwapped ? "is-shields dim" : "is-shields"));
-      workCards.push(makeSubCard(roleLabel, newBadge, newSmi, nStats, workCls));
+      const origBadge = roleSwapped ? `<span class="tag out">swapped</span>` : `<span class="tag shields-tag">kept</span>`;
+      origCards.push(makeSubCard(roleLabel, origBadge, orig.smiles, oStats, roleSwapped ? "is-shields dim" : "is-shields", null));
+      workCards.push(makeSubCard(roleLabel, newBadge, newSmi, nStats, workCls, roleSwapped ? () => { setMolSec("substrates", false); cycleSubRole(roleKey); } : null));
     });
+    const stEl = $("studio-sub-status");
+    if (stEl) {
+      if (nPreview > 0) {
+        stEl.textContent = "preview · click Keep analogues";
+        stEl.classList.remove("active");
+      } else if (nActive === 2) {
+        stEl.textContent = "2 analogues active";
+        stEl.classList.add("active");
+      } else if (nActive === 1) {
+        stEl.textContent = "1 kept · 1 analogue active";
+        stEl.classList.add("active");
+      } else {
+        stEl.textContent = "2 original Shields";
+        stEl.classList.remove("active");
+      }
+    }
+    if ($("studio-sub-orig-count")) $("studio-sub-orig-count").textContent = `2 (${2 - nSwapped} kept)`;
+    if ($("studio-sub-work-count")) $("studio-sub-work-count").textContent = "2";
     origBox.replaceChildren(...origCards);
     workBox.replaceChildren(...workCards);
   }
@@ -681,6 +855,7 @@
       const r = await fetch(root.dataset.subStructUrl);
       if (!r.ok) return;
       SUB.d = await r.json();
+      syncSubFromActive();
       renderStudioSubstrates();
     } catch (_) { /* ignore */ }
   }
@@ -1092,8 +1267,10 @@
     S.base = null; // each world has its own parameters: sliders restart from the new world's values
     S.edits = {};
     S.dials = {};
+    S.substrates = null;
     S.touched.clear();
     setDialsUI({});
+    resetSubUI();
     load();
   }
   $("seed-form").addEventListener("submit", (e) => { e.preventDefault(); openSeed($("seed").value); });
@@ -1167,7 +1344,10 @@
   const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   function layerText(l) {
     if (l.operator === "substrate_analogues") {
-      const subs = Object.entries(l.substrates).map(([role, x]) => `${esc(role.replace("_", " "))} <code>${esc(x.smiles)}</code> (Tanimoto ${(+x.similarity).toFixed(2)})`).join("; ");
+      const subs = Object.entries(l.substrates).map(([role, x]) => {
+        const tag = +x.similarity >= 0.999 ? "original Shields" : `Tanimoto ${(+x.similarity).toFixed(2)}`;
+        return `${esc(role.replace("_", " "))} <code>${esc(x.smiles)}</code> (${tag})`;
+      }).join("; ");
       const d = l.delta_ln_k || {};
       return `<div class="small" style="color:var(--orange)">Substrates (invented layer): ${subs}. Their effects are drawn from priors: ln k turnover ${(+(d.cat || 0)).toFixed(2)}, side reaction ${(+(d.side || 0)).toFixed(2)}${l.coupling && l.coupling.descriptor ? `, coupled to ${esc(l.coupling.descriptor)} (${(+l.coupling.per_unit).toFixed(2)} per unit of steric change)` : ""}. The agent sees the substrates on its card, not their effects.</div>`;
     }
