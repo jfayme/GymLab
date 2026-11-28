@@ -14,7 +14,8 @@
   const SIZE = 8, H = 3.4;
   const $ = (id) => document.getElementById(id);
   const S = { seed: +root.dataset.initial || 1, dials: {}, edits: {}, base: null, touched: new Set(),
-    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth", ligands: null, tab: "core" };
+    d: null, coreData: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth",
+    ligands: null, tab: "core", molLeft: "chem" };
   const DIALS = [...document.querySelectorAll("input.dial")].map((el) => el.dataset.dial);
   const cache = new Map();
   let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
@@ -96,24 +97,80 @@
         : "Simulated palladium reaction (before difficulty dials)";
     }
   }
+  function leftMode() {
+    if (S.tab === "core") return "shields";
+    if (S.tab === "dials") return "core";
+    return S.molLeft; // "chem" | "core" | "shields"
+  }
+  async function ensureCoreData() {
+    const seed = S.seed, key = `${seed}`;
+    if (S.coreData && S.coreData._seed === seed) return;
+    if (cache.has(key)) { S.coreData = cache.get(key); S.coreData._seed = seed; return; }
+    try {
+      const r = await fetch(`${API}/${seed}/landscape`);
+      const body = await r.json();
+      if (!r.ok) return;
+      const d = prepare(body);
+      d._seed = seed;
+      cache.set(key, d);
+      if (S.seed === seed) { S.coreData = d; rebuildRef(); }
+    } catch (_) { /* ignore */ }
+  }
+  function setMolLeft(mode) {
+    S.molLeft = mode;
+    document.querySelectorAll("[data-mol-left]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.molLeft === mode)));
+    syncStagePanes();
+  }
+  function syncStagePanes() {
+    const mode = leftMode();
+    const isChem = mode === "chem";
+    if ($("ref-pane")) $("ref-pane").hidden = isChem;
+    if ($("mol-pane")) $("mol-pane").hidden = !isChem;
+    if ($("ref-switch")) $("ref-switch").hidden = S.tab !== "molecules";
+    if ($("stage")) $("stage").classList.add("dual");
+    if (mode === "core") ensureCoreData();
+    if (S.d) { rebuild(); summary(); }
+    if (!isChem) rebuildRef();
+    else renderStudio();
+    requestAnimationFrame(resize);
+  }
   function setTab(tab) {
     S.tab = tab;
     document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     document.querySelectorAll("[data-tab-panel]").forEach((p) => { p.hidden = p.dataset.tabPanel !== tab; });
-    const dual = tab === "core";
-    if ($("ref-pane")) $("ref-pane").hidden = !dual;
-    if ($("stage")) $("stage").classList.toggle("dual", dual);
-    if ($("drawer-view")) $("drawer-view").open = dual;
+    if ($("drawer-view")) $("drawer-view").open = tab === "core";
     syncURL();
     syncSeedLabels();
-    if (S.d) { rebuild(); summary(); }
-    if (dual) rebuildRef();
-    requestAnimationFrame(resize);
+    syncStagePanes();
   }
   document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
   document.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.jump)));
+  document.querySelectorAll("[data-mol-left]").forEach((b) => b.addEventListener("click", () => setMolLeft(b.dataset.molLeft)));
   if ($("go-dials")) $("go-dials").addEventListener("click", () => setTab("dials"));
   if ($("go-molecules")) $("go-molecules").addEventListener("click", () => setTab("molecules"));
+  if ($("gen-sub")) {
+    $("gen-sub").addEventListener("click", () => {
+      const inp = $("substrate");
+      if (!inp) return;
+      if (+inp.value === 0) { inp.value = "0.5"; $("v-substrate").textContent = "0.50"; }
+      S.dials = dialsFromUI();
+      S.edits = editsFromUI();
+      S.ligands = ligandsFromUI();
+      load();
+    });
+  }
+  if ($("reset-sub")) {
+    $("reset-sub").addEventListener("click", () => {
+      const inp = $("substrate");
+      if (!inp) return;
+      inp.value = "0";
+      $("v-substrate").textContent = "0.00";
+      S.dials = dialsFromUI();
+      S.edits = editsFromUI();
+      S.ligands = ligandsFromUI();
+      load();
+    });
+  }
   function dialsFromUI() {
     const out = {};
     DIALS.forEach((k) => { const v = +(+$(k).value).toFixed(2); if (v) out[k] = v; });
@@ -134,6 +191,8 @@
       }
       const first = !S.d, sig = S.d && levelsSig(S.d);
       S.d = cache.get(key);
+      if (!q) { S.coreData = S.d; S.coreData._seed = S.seed; }
+      else ensureCoreData();
       if (first) initControls();
       else refreshFixedFromBest(sig !== levelsSig(S.d)); // a new ligand set: hold the new best
       if (!S.base && !Object.keys(S.edits).length) {
@@ -154,7 +213,7 @@
       rebuild();
       rebuildRef();
       summary();
-      renderSubstrates();
+      renderStudio();
       pending();
     } catch (e) {
       const msg = document.createElement("span"); // as text: messages can echo the request
@@ -331,7 +390,7 @@
       const r = await fetch(root.dataset.ligStructApi);
       if (!r.ok) return;
       const body = await r.json();
-      if (body && body.svgs) { L.svgs = body.svgs; if (L.sel >= 0) pickLigand(L.sel); }
+      if (body && body.svgs) { L.svgs = body.svgs; if (L.sel >= 0) pickLigand(L.sel); renderStudio(); }
     } catch (_) { /* optional on servers without the uploaded bundle */ }
   }
   async function initLigands() {
@@ -354,6 +413,7 @@
       $("lig-ui").hidden = false;
       drawLigands();
       listLigands();
+      renderStudioLigands();
       if (L.work.length) pickLigand(L.idx.get(L.work[0]));
       initLigandStructures();
     } catch (e) {
@@ -455,7 +515,7 @@
       ul.appendChild(li);
     });
   }
-  function changed() { drawLigands(); listLigands(); if (L.sel >= 0) pickLigand(L.sel); pending(); }
+  function changed() { drawLigands(); listLigands(); if (L.sel >= 0) pickLigand(L.sel); renderStudio(); pending(); }
   if ($("lig-show-out")) {
     $("lig-show-out").addEventListener("change", (ev) => {
       L.showOut = ev.target.checked;
@@ -475,43 +535,112 @@
     if (best >= 0) pickLigand(best);
   });
 
-  // ---- substrate 2D structure preview (committed static SVG bundle) ------------------------------
+  // ---- ChemDraw-style 2D Molecule Comparison Studio (Substrates + Ligands, Tab 3 left pane) ------
   const SUB = { d: null };
-  function renderSubstrates() {
-    if (!SUB.d || !$("sub-svg-aryl")) return;
+  function renderStudio() {
+    renderStudioSubstrates();
+    renderStudioLigands();
+  }
+  function renderStudioSubstrates() {
+    const box = $("studio-substrates");
+    if (!box || !SUB.d) return;
     const subInput = $("substrate");
     const uiVal = subInput ? +(+subInput.value).toFixed(2) : 0;
     const activeVal = +(S.dials.substrate || 0);
     const activeLayer = S.d && (S.d.layers || []).find((l) => l.operator === "substrate_analogues");
-    const showOne = (roleKey, svgId, metaId) => {
-      const svgEl = $(svgId), metaEl = $(metaId);
-      if (!svgEl || !metaEl) return;
-      let smi, sim, note;
+    const roles = [
+      ["aryl_bromide", "Aryl bromide (electrophile)"],
+      ["heteroarene", "Heteroarene (imidazole coupling partner)"],
+    ];
+    const stEl = $("studio-sub-status");
+    if (stEl) {
+      if (activeLayer && Math.abs(uiVal - activeVal) < 1e-6) {
+        stEl.textContent = `analogues active (dial ${activeVal.toFixed(2)})`;
+        stEl.classList.add("active");
+      } else if (uiVal > 0) {
+        stEl.textContent = "preview · click Generate analogues";
+        stEl.classList.remove("active");
+      } else {
+        stEl.textContent = "Shields originals";
+        stEl.classList.remove("active");
+      }
+    }
+    const cardHtml = (title, badge, smi, stats, cls) => `
+      <div class="mol-card ${cls || ""}">
+        <div class="mol-card-top"><b>${esc(title)}</b>${badge}</div>
+        <div class="mol-card-svg">${SUB.d.svgs[smi] || `<span class="small">${esc(smi)}</span>`}</div>
+        <div class="mol-card-foot">${stats}<code>${esc(smi)}</code></div>
+      </div>`;
+    box.innerHTML = roles.map(([roleKey, roleLabel]) => {
+      const list = SUB.d.roles[roleKey] || [];
+      const orig = list.find((r) => r.similarity >= 0.999) || list[0];
+      const findMeta = (smi) => list.find((r) => r.smiles === smi);
+      let newSmi = orig.smiles, newSim = 1.0, newTitle = "Original Shields", newBadge = `<span class="tag in">unchanged</span>`, hi = "";
       if (activeLayer && Math.abs(uiVal - activeVal) < 1e-6 && activeLayer.substrates[roleKey]) {
         const x = activeLayer.substrates[roleKey];
-        smi = x.smiles; sim = +x.similarity; note = "Active analogue";
-      } else if (uiVal === 0) {
-        const orig = SUB.d.roles[roleKey].find((r) => r.similarity >= 0.999) || SUB.d.roles[roleKey][0];
-        smi = orig.smiles; sim = 1.0; note = "Original Shields";
-      } else {
+        newSmi = x.smiles; newSim = +x.similarity; newTitle = "Active analogue";
+        newBadge = `<span class="tag in" style="color:var(--green)">in world</span>`; hi = "hi";
+      } else if (uiVal > 0) {
         const target = 0.60 - 0.25 * uiVal;
-        const cands = SUB.d.roles[roleKey].filter((r) => r.similarity < 0.999);
+        const cands = list.filter((r) => r.similarity < 0.999);
         const pick = cands.reduce((best, r) => (Math.abs(r.similarity - target) < Math.abs(best.similarity - target) ? r : best), cands[0]);
-        smi = pick.smiles; sim = pick.similarity; note = "Sample preview (Apply)";
+        newSmi = pick.smiles; newSim = pick.similarity; newTitle = "Sample analogue";
+        newBadge = `<span class="tag out">preview</span>`;
       }
-      svgEl.innerHTML = SUB.d.svgs[smi] || `<span class="small">${esc(smi)}</span>`;
-      metaEl.innerHTML = `<b>${note}</b> · sim ${sim.toFixed(2)}<code>${esc(smi)}</code>`;
+      const om = findMeta(orig.smiles) || orig, nm = findMeta(newSmi) || orig;
+      const oStats = `Hammett σ ${om.electronic >= 0 ? "+" : ""}${om.electronic.toFixed(2)} · %Vbur ${om.steric.toFixed(1)}%`;
+      const nStats = `Hammett σ ${nm.electronic >= 0 ? "+" : ""}${nm.electronic.toFixed(2)} · %Vbur ${nm.steric.toFixed(1)}%`;
+      return `<div class="sub-compare-row">
+        <div class="sub-compare-head"><span>${roleLabel}</span></div>
+        <div class="sub-compare-grid">
+          ${cardHtml("Original Shields", `<span class="tag in">ref</span>`, orig.smiles, oStats, "")}
+          <div class="sub-arrow">→<span>sim ${newSim.toFixed(2)}</span></div>
+          ${cardHtml(newTitle, newBadge, newSmi, nStats, hi)}
+        </div>
+      </div>`;
+    }).join("");
+  }
+  function renderStudioLigands() {
+    const origBox = $("studio-lig-orig"), workBox = $("studio-lig-work");
+    if (!origBox || !workBox || !L.cat) return;
+    const origList = originals(), origSet = new Set(origList), workSet = new Set(L.work);
+    const nKept = origList.filter((e) => workSet.has(e)).length;
+    const nNew = L.work.filter((e) => !origSet.has(e)).length;
+    if ($("studio-orig-count")) $("studio-orig-count").textContent = `${origList.length} (${nKept} kept)`;
+    if ($("studio-work-count")) $("studio-work-count").textContent = `${L.work.length}`;
+    const st = $("studio-lig-status");
+    if (st) {
+      st.textContent = nNew ? `${nKept} kept · ${nNew} new safe` : "12 original Shields";
+      st.classList.toggle("active", nNew > 0 || nKept < origList.length);
+    }
+    const makeLigCard = (entry, badgeHtml, cls) => {
+      const i = L.idx.get(entry);
+      const div = document.createElement("div");
+      div.className = `mol-card clickable ${cls}`;
+      const svg = (L.svgs && L.svgs[entry]) ? L.svgs[entry] : `<span class="small" style="font-size:0.7rem">${esc(L.cat.smiles[i].slice(0, 26))}</span>`;
+      div.innerHTML = `<div class="mol-card-top"><b>${esc(nameOf(entry))}</b>${badgeHtml}</div>` +
+        `<div class="mol-card-svg">${svg}</div>`;
+      div.onclick = () => pickLigand(i);
+      return div;
     };
-    showOne("aryl_bromide", "sub-svg-aryl", "sub-meta-aryl");
-    showOne("heteroarene", "sub-svg-het", "sub-meta-het");
+    origBox.replaceChildren(...origList.map((e) => {
+      const kept = workSet.has(e);
+      return makeLigCard(e, kept ? `<span class="tag in">kept</span>` : `<span class="tag out">swapped</span>`, kept ? "" : "dim");
+    }));
+    workBox.replaceChildren(...L.work.map((e) => {
+      const i = L.idx.get(e), isOrig = origSet.has(e), ins = L.cat.inside[i];
+      const b = isOrig ? `<span class="tag in">Shields</span>`
+        : (ins ? `<span class="tag in" style="color:var(--green)">new safe</span>` : `<span class="tag out">outside</span>`);
+      return makeLigCard(e, b, isOrig ? "" : "hi");
+    }));
   }
   async function initSubstrates() {
-    if (!root.dataset.subStructUrl || !$("sub-svg-aryl")) return;
+    if (!root.dataset.subStructUrl || !$("studio-substrates")) return;
     try {
       const r = await fetch(root.dataset.subStructUrl);
       if (!r.ok) return;
       SUB.d = await r.json();
-      renderSubstrates();
+      renderStudioSubstrates();
     } catch (_) { /* ignore */ }
   }
   initSubstrates();
@@ -534,6 +663,7 @@
     S.view = b.dataset.view;
     syncURL();
     rebuild();
+    rebuildRef();
   }));
   function showLoading(on) { $("loading").hidden = !on; if (on) $("loading").innerHTML = "<span>Building the world…</span>"; }
 
@@ -561,8 +691,8 @@
   const UNITS = { degC: "°C", degc: "°C", C: "°C" };
   const unit = (u) => (u ? UNITS[u] || u : "");
   const label = (f) => f.name.charAt(0).toUpperCase() + f.name.slice(1) + (f.unit ? ` (${unit(f.unit)})` : "");
-  // colour spans 0–100% in Tab 1 dual comparison so both plots match 1-to-1; adaptive otherwise
-  const cmax = () => (S.tab === "core" ? 100 : Math.max(10, Math.ceil(S.d.grid_max / 5) * 5));
+  // colour spans 0–100% whenever two 3D plots are side-by-side so colours match 1-to-1; adaptive otherwise
+  const cmax = () => (leftMode() !== "chem" ? 100 : Math.max(10, Math.ceil(S.d.grid_max / 5) * 5));
   function setAxis(k, i) {
     if (S.ax[1 - k] === i) S.ax[1 - k] = S.ax[k]; // swap rather than duplicate
     S.ax[k] = i;
@@ -638,6 +768,7 @@
     $("seed").value = seed;
     if (seed === S.seed && S.d) return;
     S.seed = seed;
+    S.coreData = null;
     S.base = null; // each world has its own parameters: sliders restart from the new world's values
     S.edits = {};
     S.dials = {};
@@ -705,7 +836,7 @@
 
   DIALS.forEach((k) => $(k).addEventListener("input", () => {
     $(`v-${k}`).textContent = (+$(k).value).toFixed(2);
-    if (k === "substrate") renderSubstrates();
+    if (k === "substrate") renderStudioSubstrates();
     pending();
   }));
   $("show-pool").addEventListener("change", (e) => { S.showPool = e.target.checked; rebuild(); });
@@ -1060,19 +1191,23 @@
     }
   }
 
-  // ---- unmodified real Shields experimental 3D plot (discrete bars, zero interpolation) ----------
+  // ---- left 3D comparison pane (Real Shields in Tab 1, Raw Core World in Tab 2, selectable in Tab 3)
   const R = { d: null };
-  function refYieldAt(idx) {
+  function activeRefData() { return leftMode() === "core" ? S.coreData : R.d; }
+  function refYieldAt(data, idx) {
     let k = 0;
-    for (let i = 0; i < idx.length; i++) k += idx[i] * R.d.strides[i];
-    return R.d.values[k] * R.d.scale;
+    for (let i = 0; i < idx.length; i++) k += idx[i] * data.strides[i];
+    const useMeas = leftMode() === "core" && S.view === "measured" && data.measured;
+    const raw = (useMeas ? data.measured : data.values)[k];
+    if (data.failed_code !== undefined && raw === data.failed_code) return -1;
+    return raw * data.scale;
   }
-  function refFmt(fi, i) {
-    const f = R.d.factors[fi], v = f.levels[i];
+  function refFmt(data, fi, i) {
+    const f = data.factors[fi], v = f.levels[i];
     return f.kind === "component" ? v : `${+(+v).toPrecision(3)}${f.unit ? " " + unit(f.unit) : ""}`;
   }
-  function refFixedIdx() {
-    return R.d.factors.map((rf, i) => {
+  function refFixedIdx(data) {
+    return data.factors.map((rf, i) => {
       if (!S.d || !F()[i]) return 0;
       const sf = F()[i], sv = sf.levels[S.fixed[i] || 0];
       if (rf.kind === "component") {
@@ -1082,17 +1217,22 @@
       return rf.levels.reduce((bi, v, j) => (Math.abs(v - sv) < Math.abs(rf.levels[bi] - sv) ? j : bi), 0);
     });
   }
-  function refLayout(fi) {
-    // Always discrete blocks for unmodified experimental measurements (never interpolate between temps/concs)
-    const rf = R.d.factors[fi];
+  function refLayout(data, fi, forceDiscrete) {
+    const rf = data.factors[fi];
+    if (!forceDiscrete && rf.kind === "continuous") {
+      const lo = rf.levels[0], hi = rf.levels[rf.levels.length - 1];
+      const pos = (v) => -SIZE / 2 + (v - lo) / (hi - lo || 1) * SIZE;
+      return { kind: "c", segs: [rf.levels.map((v, i) => ({ p: pos(v), i }))], pos, centre: (i) => pos(rf.levels[i]) };
+    }
     let order = rf.levels.map((_, i) => i);
     const sf = S.d && F()[fi];
     const by = S.orderBy[fi];
-    if (rf.kind === "component" && sf && by >= 0 && sf.z && Object.keys(sf.z).length) {
-      const zval = (i) => (sf.z[rf.levels[i]] ? sf.z[rf.levels[i]][by] : 1e9);
+    const zmap = (rf.z && Object.keys(rf.z).length) ? rf.z : (sf && sf.z);
+    if (rf.kind === "component" && by >= 0 && zmap && Object.keys(zmap).length) {
+      const zval = (i) => (zmap[rf.levels[i]] ? zmap[rf.levels[i]][by] : 1e9);
       order.sort((a, b) => zval(a) - zval(b));
     }
-    const n = order.length, slot = SIZE / n, gap = slot * 0.22;
+    const n = order.length, slot = SIZE / n, gap = slot * (forceDiscrete ? 0.22 : 0.2);
     const at = {};
     const segs = order.map((i, k) => {
       const x0 = -SIZE / 2 + k * slot + gap / 2, x1 = x0 + slot - gap;
@@ -1102,39 +1242,57 @@
     return { kind: "k", segs, order, slot, centre: (i) => at[i] };
   }
   function rebuildRef() {
-    if (!REF_S || !R.d || !S.d || S.tab !== "core") return;
+    const mode = leftMode();
+    if (!REF_S || !S.d || mode === "chem") return;
+    const isShields = mode === "shields";
+    const data = activeRefData();
+    if ($("ref-badge-title")) {
+      $("ref-badge-title").textContent = isShields
+        ? "Real Shields lab data (unmodified)"
+        : `Raw core world · Seed #${S.seed} (before dials)`;
+    }
+    if ($("ref-badge")) {
+      $("ref-badge").classList.toggle("ref", isShields);
+      $("ref-badge").classList.toggle("sim", !isShields);
+    }
+    if ($("ref-empty")) $("ref-empty").hidden = !isShields || !!data;
+    if (!data) return;
+
     if (REF_S.surface) { REF_S.world.remove(REF_S.surface); REF_S.surface.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
     const grp = new THREE.Group();
-    const X = refLayout(S.ax[0]), Y = refLayout(S.ax[1]);
-    const baseIdx = refFixedIdx();
+    const X = refLayout(data, S.ax[0], isShields), Y = refLayout(data, S.ax[1], isShields);
+    const baseIdx = refFixedIdx(data);
     const designAt = (ix, iy) => { const idx = baseIdx.slice(); idx[S.ax[0]] = ix; idx[S.ax[1]] = iy; return idx; };
     const pos = [], col = [], ind = [], cm = 100;
+    const solid = isShields || X.kind === "k" || Y.kind === "k";
     const vert = (x, h, z, c) => { pos.push(x, h, z); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
     for (const sx of X.segs) for (const sy of Y.segs) {
       const nx = sx.length, ny = sy.length, base = pos.length / 3, tops = [];
       for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) {
-        const y = refYieldAt(designAt(sx[a].i, sy[b].i));
-        const h = y / 100 * H;
-        vert(sx[a].p, h, sy[b].p, cmap(y / cm));
-        tops.push([sx[a].p, h, sy[b].p, y]);
+        const y = refYieldAt(data, designAt(sx[a].i, sy[b].i)), failed = y < 0;
+        const h = failed ? 0 : y / 100 * H;
+        vert(sx[a].p, h, sy[b].p, failed ? GREY : cmap(y / cm));
+        tops.push([sx[a].p, h, sy[b].p, Math.max(y, 0)]);
       }
       for (let a = 0; a < nx - 1; a++) for (let b = 0; b < ny - 1; b++) {
         const p = base + a * ny + b, q = p + ny;
         ind.push(p, p + 1, q, q, p + 1, q + 1);
       }
-      const edge = (list) => {
-        for (let k = 0; k < list.length - 1; k++) {
-          const [a, b] = [list[k], list[k + 1]];
-          const i0 = vert(a[0], a[1], a[2], cmap(a[3] / cm, 0.7)), i1 = vert(b[0], b[1], b[2], cmap(b[3] / cm, 0.7));
-          const i2 = vert(a[0], 0, a[2], cmap(0, 0.55)), i3 = vert(b[0], 0, b[2], cmap(0, 0.55));
-          ind.push(i0, i2, i1, i1, i2, i3);
-        }
-      };
-      const T = (a, b) => tops[a * ny + b];
-      edge([...Array(ny).keys()].map((b) => T(0, b)));
-      edge([...Array(ny).keys()].map((b) => T(nx - 1, b)));
-      edge([...Array(nx).keys()].map((a) => T(a, 0)));
-      edge([...Array(nx).keys()].map((a) => T(a, ny - 1)));
+      if (solid) {
+        const edge = (list) => {
+          for (let k = 0; k < list.length - 1; k++) {
+            const [a, b] = [list[k], list[k + 1]];
+            const i0 = vert(a[0], a[1], a[2], cmap(a[3] / cm, 0.7)), i1 = vert(b[0], b[1], b[2], cmap(b[3] / cm, 0.7));
+            const i2 = vert(a[0], 0, a[2], cmap(0, 0.55)), i3 = vert(b[0], 0, b[2], cmap(0, 0.55));
+            ind.push(i0, i2, i1, i1, i2, i3);
+          }
+        };
+        const T = (a, b) => tops[a * ny + b];
+        edge([...Array(ny).keys()].map((b) => T(0, b)));
+        edge([...Array(ny).keys()].map((b) => T(nx - 1, b)));
+        edge([...Array(nx).keys()].map((a) => T(a, 0)));
+        edge([...Array(nx).keys()].map((a) => T(a, ny - 1)));
+      }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
@@ -1147,17 +1305,17 @@
     REF_S.surface = grp;
     REF_S.world.add(grp);
 
-    // Axis labels for real Shields plot
     REF_S.scene.remove(REF_S.labels);
     REF_S.labels.traverse((o) => { if (o.material) { o.material.map.dispose(); o.material.dispose(); } });
     REF_S.labels = new THREE.Group();
-    const half = SIZE / 2, fx = R.d.factors[S.ax[0]], fy = R.d.factors[S.ax[1]];
+    const half = SIZE / 2, fx = data.factors[S.ax[0]], fy = data.factors[S.ax[1]];
     const tx = sprite(label(fx), "#f1f5f9", 44); tx.position.set(0, -0.5, half + 1.35); REF_S.labels.add(tx);
     const ty = sprite(label(fy), "#f1f5f9", 44); ty.position.set(half + 0.9, -0.5, -half * 0.45); REF_S.labels.add(ty);
     const tz = sprite("Yield (%)", "#f1f5f9", 44); tz.position.set(-half - 0.6, H + 0.5, -half); REF_S.labels.add(tz);
     const addTicks = (A, f, place) => {
-      const many = A.order.length > 6;
-      A.order.forEach((i) => {
+      const idx = A.kind === "k" ? A.order : [0, Math.floor((f.levels.length - 1) / 2), f.levels.length - 1];
+      const many = idx.length > 6;
+      idx.forEach((i) => {
         const txt = f.kind === "component" ? String(f.levels[i]).slice(0, 11) : `${+(+f.levels[i]).toPrecision(3)}`;
         const s = sprite(txt, "#9eb2b9", many ? 34 : 30, many ? 2.2 : 2.6);
         place(s, A.centre(i));
@@ -1169,27 +1327,35 @@
     [0, 50, 100].forEach((v) => { const s = sprite(String(v), "#b8c1d6", 44, 2.6); s.position.set(-half - 0.5, v / 100 * H, -half); REF_S.labels.add(s); });
     REF_S.scene.add(REF_S.labels);
 
-    const held = R.d.factors.map((f, i) => (S.ax.includes(i) ? null : `${f.name}=${refFmt(i, baseIdx[i])}`)).filter(Boolean).join(" · ");
-    if ($("ref-sub")) $("ref-sub").textContent = `1,728 measured runs (discrete) · ${held}`;
+    const held = data.factors.map((f, i) => (S.ax.includes(i) ? null : `${f.name}=${refFmt(data, i, baseIdx[i])}`)).filter(Boolean).join(" · ");
+    if ($("ref-sub")) {
+      $("ref-sub").textContent = isShields
+        ? `1,728 measured runs (discrete) · ${held}`
+        : `Unmodified dial-0 baseline · ${held}`;
+    }
     refDirty = true;
   }
   const refRay = new THREE.Raycaster(), refMouse = new THREE.Vector2(), refTip = $("ref-tooltip");
   function hoverRef(e) {
-    if (!REF_S || !REF_S.surface || !R.d) return;
+    const mode = leftMode(), data = activeRefData();
+    if (!REF_S || !REF_S.surface || !data || mode === "chem") return;
+    const isShields = mode === "shields";
     const r = REF_S.cv.getBoundingClientRect();
     refMouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
     refRay.setFromCamera(refMouse, REF_S.camera);
     const hit = refRay.intersectObject(REF_S.surface.userData.mesh)[0];
     if (!hit) { hideRefHover(); return; }
-    const X = refLayout(S.ax[0]), Y = refLayout(S.ax[1]);
+    const X = refLayout(data, S.ax[0], isShields), Y = refLayout(data, S.ax[1], isShields);
     const ix = locate(X, S.ax[0], hit.point.x), iy = locate(Y, S.ax[1], hit.point.z);
-    const idx = refFixedIdx(); idx[S.ax[0]] = ix; idx[S.ax[1]] = iy;
-    const y = refYieldAt(idx);
-    REF_S.marker.position.set(X.centre(ix), y / 100 * H, Y.centre(iy));
+    const idx = refFixedIdx(data); idx[S.ax[0]] = ix; idx[S.ax[1]] = iy;
+    const y = refYieldAt(data, idx);
+    REF_S.marker.position.set(X.centre(ix), Math.max(0, y) / 100 * H, Y.centre(iy));
     REF_S.marker.visible = true;
-    refTip.innerHTML = `<div class="y">${y.toFixed(1)}% real lab yield</div>` +
-      R.d.factors.map((f, i) => `${S.ax.includes(i) ? "<b>" : ""}${f.name}: ${refFmt(i, idx[i])}${S.ax.includes(i) ? "</b>" : ""}`).join("<br>") +
-      `<br><span class="small">Unmodified Shields et al. (2021) experiment.</span>`;
+    const head = isShields ? `${y.toFixed(1)}% real lab yield` : (y < 0 ? "failed run" : `${y.toFixed(1)}% core yield`);
+    const foot = isShields ? "Unmodified Shields et al. (2021) experiment." : `Core world #${S.seed} (before dials).`;
+    refTip.innerHTML = `<div class="y">${head}</div>` +
+      data.factors.map((f, i) => `${S.ax.includes(i) ? "<b>" : ""}${f.name}: ${refFmt(data, i, idx[i])}${S.ax.includes(i) ? "</b>" : ""}`).join("<br>") +
+      `<br><span class="small">${foot}</span>`;
     refTip.hidden = false;
     const vr = refView.getBoundingClientRect();
     refTip.style.left = Math.min(e.clientX - vr.left + 16, vr.width - 265) + "px";
@@ -1209,10 +1375,9 @@
       body.values = decode(body.yield_u16);
       body.strides = body.shape.map((_, i) => body.shape.slice(i + 1).reduce((a, b) => a * b, 1));
       R.d = body;
-      if ($("ref-empty")) $("ref-empty").hidden = true;
       rebuildRef();
     } catch (_) {
-      if ($("ref-empty")) $("ref-empty").hidden = false;
+      rebuildRef();
     }
   }
 
@@ -1225,11 +1390,22 @@
       uiTip.hidden = false;
       const r = el.getBoundingClientRect();
       const tw = uiTip.offsetWidth, th = uiTip.offsetHeight;
-      let left = r.right + 10;
-      if (left + tw > window.innerWidth - 12) left = Math.max(12, Math.min(r.left, window.innerWidth - tw - 12));
-      let top = r.top + (r.height - th) / 2;
-      if (left <= r.right) top = r.bottom + 8;
-      if (top + th > window.innerHeight - 12) top = Math.max(12, r.top - th - 8);
+      let left, top;
+      if (el.closest(".explorer-top")) {
+        // Horizontal stepper: always open cleanly BELOW so adjacent steps are never covered
+        left = Math.max(12, Math.min(r.left, window.innerWidth - tw - 12));
+        top = r.bottom + 8;
+      } else {
+        const panelEl = document.querySelector(".panel");
+        const pr = panelEl ? panelEl.getBoundingClientRect() : r;
+        left = pr.right + 10;
+        top = r.top + (r.height - th) / 2;
+        if (left + tw > window.innerWidth - 12) {
+          left = Math.max(12, Math.min(r.left, window.innerWidth - tw - 12));
+          top = r.bottom + 8;
+        }
+        if (top + th > window.innerHeight - 12) top = Math.max(12, r.top - th - 8);
+      }
       uiTip.style.left = `${Math.round(left)}px`;
       uiTip.style.top = `${Math.round(Math.max(12, top))}px`;
     };

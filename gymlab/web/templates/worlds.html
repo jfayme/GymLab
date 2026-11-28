@@ -13,17 +13,20 @@
         </button>
         <span class="step-line" aria-hidden="true"></span>
         <button type="button" class="world-tab" role="tab" data-tab="dials" aria-selected="false"
-          data-tip="Step 2: Keep your core world and turn up the difficulty dials (sparsity, roughness, noise, flipped trends, hidden pathway) or tweak kinetics.">
+          data-tip="Step 2: Compare your raw core world side-by-side with your modified world as you turn up the difficulty dials or tweak kinetics.">
           <span class="tab-num">2</span>Difficulty dials <span class="tab-pill" id="tab-dials-pill">all off</span>
         </button>
         <span class="step-line" aria-hidden="true"></span>
         <button type="button" class="world-tab" role="tab" data-tab="molecules" aria-selected="false"
-          data-tip="Step 3: Keep your core world and swap in new safe-zone phosphine ligands or analogue starting substrates, with live 2D chemical structures.">
+          data-tip="Step 3: Swap in safe-zone phosphine ligands or analogue substrates, with a side-by-side 2D chemical structure studio next to your 3D landscape.">
           <span class="tab-num">3</span>New molecules <span class="tab-pill" id="tab-mol-pill">default</span>
         </button>
       </div>
     </div>
-    <div class="world-status-pill" id="world-status">Core world: <b>#<span id="hdr-seed">{{ initial }}</span></b></div>
+    <div class="top-right-meta">
+      <span class="top-orbit-hint">Drag 3D: rotate (synced) · Scroll: zoom · Right-drag: pan · Hover: inspect</span>
+      <div class="world-status-pill" id="world-status">Core world: <b>#<span id="hdr-seed">{{ initial }}</span></b></div>
+    </div>
   </div>
 </div>
 
@@ -76,6 +79,7 @@
           <span>Building on <b>Core world #<span class="ctx-seed">{{ initial }}</span></b></span>
           <button type="button" data-jump="core">Change seed</button>
         </div>
+        <p class="small" style="margin:-4px 0 8px">The left 3D plot keeps your unmodified core world; the right 3D plot shows the impact of your dials.</p>
 
         <div class="panel-h" style="margin-top:4px">
           <span class="hl">What the 3D surface shows
@@ -167,16 +171,42 @@
           <button type="button" data-jump="core">Change seed</button>
         </div>
 
+        {% if "substrate" in live_dials %}
+        <div class="sub-card">
+          <h3>
+            <span class="ctl-label">Swap starting substrates
+              <span class="tip-i" tabindex="0" data-tip="Replaces the published aryl bromide and imidazole starting materials with real look-alike analogues (60 per role, graded by Hammett electronics and 3D steric crowding around palladium). Fresh hidden kinetics prevent AI agents from reciting the published paper.">?</span>
+            </span>
+          </h3>
+          <div class="ctl" id="dial-substrate" style="margin:6px 0 0">
+            <div class="ctl-head">
+              <span class="ctl-label">Analogue distance
+                <span class="tip-i" tabindex="0" data-tip="0.00 keeps the original Shields reactants. Set a value above 0 (e.g. 0.30–1.00) and click 'Generate analogues' to draw a matching pair and compare their 2D structures in the centre panel.">?</span>
+              </span>
+              <span class="ctl-val" id="v-substrate">0.00</span>
+            </div>
+            <input type="range" class="dial" id="substrate" data-dial="substrate" min="0" max="1" step="0.05" value="0" aria-describedby="d-substrate">
+            <p id="d-substrate">Set distance (0.05–1.00), then click <b>Generate analogues</b> to compare side-by-side.</p>
+          </div>
+          <div class="sub-actions">
+            <button type="button" class="button green" id="gen-sub"
+              data-tip="Applies your chosen analogue distance (or 0.50 if still at 0) and updates the side-by-side 2D structures and 3D landscape immediately.">Generate analogues</button>
+            <button type="button" class="button ghost" id="reset-sub"
+              data-tip="Restore the original Shields aryl bromide and heteroarene reactants.">Use Shields</button>
+          </div>
+        </div>
+        {% endif %}
+
         <div class="sub-card" id="lig-box">
           <h3>
             <span class="ctl-label">Swap phosphine ligands
-              <span class="tip-i" tabindex="0" data-tip="Shows the 92 phosphine ligands that pass our strict two-gate domain test (12 original Shields ligands + 80 safe new neighbours from kraken). Click any dot to see its 2D chemical structure and swap it in.">?</span>
+              <span class="tip-i" tabindex="0" data-tip="Shows the 92 phosphine ligands that passed our strict two-gate domain test (12 original Shields ligands + 80 safe new neighbours). Click any dot to inspect its 2D structure and add it to your world.">?</span>
             </span>
             <span class="drawer-meta" id="lig-count"></span>
           </h3>
           <p class="small" id="lig-note">Loading the in-domain phosphines…</p>
           <div id="lig-ui" hidden>
-            <canvas id="lig-map" width="552" height="360" aria-label="In-domain phosphine ligands mapped by physical similarity"></canvas>
+            <canvas id="lig-map" width="552" height="340" aria-label="In-domain phosphine ligands mapped by physical similarity"></canvas>
             <p class="small lig-legend">
               <span><span class="sw world"></span>in this world</span>
               <span><span class="sw shields"></span>original 12</span>
@@ -189,57 +219,25 @@
             </label>
 
             <div class="mol-box" id="lig-struct-box">
-              <div class="mol-svg" id="lig-svg"><span class="small">Click any dot on the map to view its 2D structure</span></div>
-              <div class="mol-meta" id="lig-pick">Click a ligand above (or in the list below) to inspect it.</div>
+              <div class="mol-svg" id="lig-svg"><span class="small">Click any dot on the map to inspect its 2D structure</span></div>
+              <div class="mol-meta" id="lig-pick">Click a dot above to inspect a ligand.</div>
             </div>
 
             <div class="lig-actions">
-              <button type="button" class="button ghost" id="lig-add" disabled data-tip="Add the inspected phosphine into this world's ligand list (up to 16).">Add selected</button>
-              <button type="button" class="button ghost" id="lig-random" data-tip="Pick 12 brand-new phosphines from the 80 that passed the two-gate test (none of the original 12).">12 random safe</button>
+              <button type="button" class="button ghost" id="lig-add" disabled data-tip="Add the inspected phosphine into your world's ligand list (up to 16), then press Apply changes.">Add selected</button>
+              <button type="button" class="button ghost" id="lig-random" data-tip="Swap in 12 brand-new phosphines from the 80 safe ligands (none of the original 12) and update the 2D comparison.">12 random safe</button>
               <button type="button" class="button ghost" id="lig-restore" data-tip="Restore the original 12 Shields phosphine ligands.">Reset to 12</button>
             </div>
             <ul class="lig-list" id="lig-list"></ul>
           </div>
         </div>
-
-        {% if "substrate" in live_dials %}
-        <div class="sub-card">
-          <h3>
-            <span class="ctl-label">Swap starting substrates
-              <span class="tip-i" tabindex="0" data-tip="Replaces the published aryl bromide and imidazole starting materials with real look-alike analogues (60 per role, graded by Hammett electronics and 3D steric crowding around palladium). Their kinetic effects are fresh hidden draws so an AI cannot recite the published paper.">?</span>
-            </span>
-          </h3>
-          <div class="ctl" id="dial-substrate" style="margin:6px 0 0">
-            <div class="ctl-head">
-              <span class="ctl-label">Analogue distance
-                <span class="tip-i" tabindex="0" data-tip="0.00 keeps the original Shields reactants. Moving from 0.05 to 1.00 swaps in progressively less similar real analogues (Tanimoto similarity 0.60 down to 0.35), then press Apply changes.">?</span>
-              </span>
-              <span class="ctl-val" id="v-substrate">0.00</span>
-            </div>
-            <input type="range" class="dial" id="substrate" data-dial="substrate" min="0" max="1" step="0.05" value="0" aria-describedby="d-substrate">
-            <p id="d-substrate">0 = original Shields reactants; higher values swap in new real analogues (60 per role).</p>
-          </div>
-          <div class="sub-pair" id="sub-structs">
-            <div class="mol-box">
-              <div class="sub-role">Aryl bromide</div>
-              <div class="mol-svg" id="sub-svg-aryl"><span class="small">Loading…</span></div>
-              <div class="mol-meta" id="sub-meta-aryl"></div>
-            </div>
-            <div class="mol-box">
-              <div class="sub-role">Heteroarene</div>
-              <div class="mol-svg" id="sub-svg-het"><span class="small">Loading…</span></div>
-              <div class="mol-meta" id="sub-meta-het"></div>
-            </div>
-          </div>
-        </div>
-        {% endif %}
       </div>
 
       <!-- ==================== SHARED SLICE & SUMMARY ==================== -->
       <details class="drawer" id="drawer-view" open>
         <summary>
           <span class="drawer-title">Axes &amp; fixed conditions
-            <span class="tip-i" tabindex="0" data-tip="Choose which two factors form the floor of the 3D plot (controls both the Real Shields view and your core world together). Changes update instantly.">?</span>
+            <span class="tip-i" tabindex="0" data-tip="Choose which two factors form the floor of the 3D plots (updates both side-by-side 3D views together instantaneously).">?</span>
           </span>
           <span class="drawer-right"><span class="drawer-meta">instant</span></span>
         </summary>
@@ -270,13 +268,20 @@
   </aside>
 
   <div class="stage dual" id="stage">
-    <!-- Left 3D Pane (Tab 1 only): Unmodified Real Shields Experimental Data -->
+    <!-- Left Central Pane: 3D Reference (Shields in Tab 1 / Raw Core in Tab 2 / optional in Tab 3) -->
     <div class="pane" id="ref-pane">
-      <div class="pane-badge ref">
-        <b>Real Shields lab data (unmodified)</b>
-        <span id="ref-sub">1,728 measured experiments · discrete grid (no interpolation)</span>
+      <div class="pane-bar">
+        <div class="pane-badge ref" id="ref-badge">
+          <b id="ref-badge-title">Real Shields lab data (unmodified)</b>
+          <span id="ref-sub">1,728 measured experiments · discrete grid (no interpolation)</span>
+        </div>
+        <div class="pane-switch" id="ref-switch" role="tablist" aria-label="Left pane view" hidden>
+          <button type="button" role="tab" data-mol-left="chem" aria-selected="false">2D Structures</button>
+          <button type="button" role="tab" data-mol-left="core" aria-selected="false">3D Core</button>
+          <button type="button" role="tab" data-mol-left="shields" aria-selected="false">3D Shields</button>
+        </div>
       </div>
-      <div class="viewport" id="ref-viewport" aria-label="3D view of the unmodified real Shields experimental dataset"></div>
+      <div class="viewport" id="ref-viewport" aria-label="Reference 3D comparison view"></div>
       <div class="tooltip" id="ref-tooltip" hidden></div>
       <div class="ref-empty" id="ref-empty" hidden>
         <div class="ref-empty-card">
@@ -287,13 +292,56 @@
       </div>
     </div>
 
-    <!-- Right 3D Pane (all tabs; full width on Tabs 2 & 3): Your Seed's World -->
-    <div class="pane" id="world-pane">
-      <div class="pane-badge sim">
-        <b id="world-badge-title">Core world · Seed #{{ initial }}</b>
-        <span id="world-badge-sub">Simulated palladium reaction (before difficulty dials)</span>
+    <!-- Left Central Pane (Tab 3 default): ChemDraw-style 2D Molecular Comparison Studio -->
+    <div class="pane" id="mol-pane" hidden>
+      <div class="mol-studio">
+        <div class="mol-studio-head">
+          <div>
+            <b>2D Molecule comparison</b>
+            <span>Original Shields reactants &amp; ligands vs. your world</span>
+          </div>
+          <div class="pane-switch" id="mol-switch" role="tablist" aria-label="Left pane view">
+            <button type="button" role="tab" data-mol-left="chem" aria-selected="true">2D Structures</button>
+            <button type="button" role="tab" data-mol-left="core" aria-selected="false">3D Core</button>
+            <button type="button" role="tab" data-mol-left="shields" aria-selected="false">3D Shields</button>
+          </div>
+        </div>
+        <div class="mol-studio-body">
+          <div>
+            <div class="studio-sec-h">
+              <span>Starting substrates · Original Shields → Your world</span>
+              <span class="drawer-meta" id="studio-sub-status">Shields originals</span>
+            </div>
+            <div class="sub-compare-list" id="studio-substrates"></div>
+          </div>
+          <div>
+            <div class="studio-sec-h">
+              <span>Phosphine ligands · Original 12 vs. Active in world</span>
+              <span class="drawer-meta" id="studio-lig-status">12 original</span>
+            </div>
+            <div class="lig-compare-cols">
+              <div>
+                <div class="lig-col-h">Original Shields <span id="studio-orig-count">12</span></div>
+                <div class="lig-mini-grid" id="studio-lig-orig"></div>
+              </div>
+              <div>
+                <div class="lig-col-h">In your world <span id="studio-work-count">12</span></div>
+                <div class="lig-mini-grid" id="studio-lig-work"></div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-      <div class="hint">Drag: rotate (synced) · Scroll: zoom · Right-drag: pan · Hover: inspect</div>
+    </div>
+
+    <!-- Right Central Pane (always visible): Your Active 3D World -->
+    <div class="pane" id="world-pane">
+      <div class="pane-bar">
+        <div class="pane-badge sim">
+          <b id="world-badge-title">Core world · Seed #{{ initial }}</b>
+          <span id="world-badge-sub">Simulated palladium reaction (before difficulty dials)</span>
+        </div>
+      </div>
       <div class="viewport" id="viewport" aria-label="3D view of the simulated world's yield landscape">
         <div class="loading" id="loading"><span>Building the world…</span></div>
         <div class="tooltip" id="tooltip" hidden></div>
@@ -317,7 +365,7 @@
     </article>
     <article class="card">
       <h3>How does a core world differ from the real Shields plot?</h3>
-      <p class="small" style="margin:0;color:#d4e0e4">The <b>left 3D plot</b> shows the exact 1,728 laboratory yields published by Shields et al. (2021) without modification — drawn strictly as discrete blocks at the 3 measured concentrations and 3 temperatures (no invented interpolation). The <b>right 3D plot</b> shows a hypothetical palladium reaction sampled from our kinetic rules on the exact same layout. Once Version 3 passes validation, <i>Real data</i> mode will anchor core worlds directly to the Shields measurements.</p>
+      <p class="small" style="margin:0;color:#d4e0e4">The <b>left 3D plot</b> in Step 1 shows the exact 1,728 laboratory yields published by Shields et al. (2021) without modification — drawn strictly as discrete blocks at the 3 measured concentrations and 3 temperatures (no invented interpolation). The <b>right 3D plot</b> shows a hypothetical palladium reaction sampled from our kinetic rules on the exact same layout. Once Version 3 passes validation, <i>Real data</i> mode will anchor core worlds directly to the Shields measurements.</p>
     </article>
   </div>
 </section>
