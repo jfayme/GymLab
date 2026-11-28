@@ -14,12 +14,13 @@
   const SIZE = 8, H = 3.4;
   const $ = (id) => document.getElementById(id);
   const S = { seed: +root.dataset.initial || 1, dials: {}, edits: {}, base: null, touched: new Set(),
-    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth", ligands: null };
+    d: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth", ligands: null, tab: "core" };
   const DIALS = [...document.querySelectorAll("input.dial")].map((el) => el.dataset.dial);
   const cache = new Map();
   let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
   new URLSearchParams(location.search).forEach((v, k) => {
     if (k === "view") { if (v === "measured") S.view = "measured"; return; }
+    if (k === "tab") { if (v === "dials" || v === "molecules" || v === "core") S.tab = v; return; }
     if (k === "ligands") { S.ligands = v.split(",").filter(Boolean); return; }
     if (k !== "world") (startEdits = startEdits || {})[k] = v;
   });
@@ -79,8 +80,40 @@
   }
   function syncURL() {
     const q = query(S.dials, S.edits, S.ligands);
-    history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}${S.view === "measured" ? "&view=measured" : ""}`);
+    const t = S.tab !== "core" ? `&tab=${S.tab}` : "";
+    history.replaceState(null, "", `?world=${S.seed}${q ? "&" + q.slice(1) : ""}${S.view === "measured" ? "&view=measured" : ""}${t}`);
   }
+  function syncSeedLabels() {
+    if ($("hdr-seed")) $("hdr-seed").textContent = String(S.seed);
+    document.querySelectorAll(".ctx-seed").forEach((el) => { el.textContent = String(S.seed); });
+    const hasMod = Object.keys(S.dials).length || Object.keys(S.edits).length || (S.ligands && S.ligands.length);
+    if ($("world-badge-title")) {
+      $("world-badge-title").textContent = hasMod ? `Your world · Seed #${S.seed} (modified)` : `Core world · Seed #${S.seed}`;
+    }
+    if ($("world-badge-sub")) {
+      $("world-badge-sub").textContent = hasMod
+        ? `Built from Seed #${S.seed} with active dials / molecule changes`
+        : "Simulated palladium reaction (before difficulty dials)";
+    }
+  }
+  function setTab(tab) {
+    S.tab = tab;
+    document.querySelectorAll("[data-tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+    document.querySelectorAll("[data-tab-panel]").forEach((p) => { p.hidden = p.dataset.tabPanel !== tab; });
+    const dual = tab === "core";
+    if ($("ref-pane")) $("ref-pane").hidden = !dual;
+    if ($("stage")) $("stage").classList.toggle("dual", dual);
+    if ($("drawer-view")) $("drawer-view").open = dual;
+    syncURL();
+    syncSeedLabels();
+    if (S.d) { rebuild(); summary(); }
+    if (dual) rebuildRef();
+    requestAnimationFrame(resize);
+  }
+  document.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+  document.querySelectorAll("[data-jump]").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.jump)));
+  if ($("go-dials")) $("go-dials").addEventListener("click", () => setTab("dials"));
+  if ($("go-molecules")) $("go-molecules").addEventListener("click", () => setTab("molecules"));
   function dialsFromUI() {
     const out = {};
     DIALS.forEach((k) => { const v = +(+$(k).value).toFixed(2); if (v) out[k] = v; });
@@ -111,15 +144,15 @@
           startEdits = null;
           S.dials = dialsFromUI();
           S.edits = editsFromUI();
-          if (Object.keys(S.dials).length && $("drawer-dials")) $("drawer-dials").open = true;
           if (Object.keys(S.edits).length && $("drawer-kinetics")) $("drawer-kinetics").open = true;
           if (Object.keys(S.dials).length || Object.keys(S.edits).length) { load(); return; }
         }
-        if (S.ligands && $("drawer-ligands")) $("drawer-ligands").open = true;
       }
       syncURL(); // shareable: the address holds the world, dials, edits and view
+      syncSeedLabels();
       loadCore();
       rebuild();
+      rebuildRef();
       summary();
       pending();
     } catch (e) {
@@ -229,17 +262,24 @@
     const waiting = ui !== now;
     $("pending").hidden = !waiting;
     $("compute").classList.toggle("ready", waiting);
-    const db = $("dial-badge");
-    if (db) {
-      const n = Object.keys(dials).length;
-      db.textContent = n ? `${n} active` : "all off";
-      db.classList.toggle("active", n > 0);
+    const dialCount = Object.keys(dials).filter((k) => k !== "substrate").length;
+    const editCount = Object.keys(edits).filter((k) => !k.startsWith("gate_")).length;
+    const dp = $("tab-dials-pill");
+    if (dp) {
+      const total = dialCount + editCount;
+      dp.textContent = total ? `${total} active` : "all off";
+      dp.classList.toggle("active", total > 0);
     }
     const pb = $("param-badge");
     if (pb) {
-      const n = Object.keys(edits).filter((k) => !k.startsWith("gate_")).length;
-      pb.textContent = n ? `${n} edited` : "default";
-      pb.classList.toggle("active", n > 0);
+      pb.textContent = editCount ? `${editCount} edited` : "default";
+      pb.classList.toggle("active", editCount > 0);
+    }
+    const mp = $("tab-mol-pill");
+    if (mp) {
+      const hasLig = !!(ligs && ligs.length), hasSub = !!dials.substrate;
+      mp.textContent = hasLig && hasSub ? "both" : hasLig ? "ligands" : hasSub ? "substrates" : "default";
+      mp.classList.toggle("active", hasLig || hasSub);
     }
   }
   $("compute").addEventListener("click", () => {
@@ -428,8 +468,8 @@
   const UNITS = { degC: "°C", degc: "°C", C: "°C" };
   const unit = (u) => (u ? UNITS[u] || u : "");
   const label = (f) => f.name.charAt(0).toUpperCase() + f.name.slice(1) + (f.unit ? ` (${unit(f.unit)})` : "");
-  // colour spans 0 to this world's best yield (heights stay on the absolute 0–100% axis)
-  const cmax = () => Math.max(10, Math.ceil(S.d.grid_max / 5) * 5);
+  // colour spans 0–100% in Tab 1 dual comparison so both plots match 1-to-1; adaptive otherwise
+  const cmax = () => (S.tab === "core" ? 100 : Math.max(10, Math.ceil(S.d.grid_max / 5) * 5));
   function setAxis(k, i) {
     if (S.ax[1 - k] === i) S.ax[1 - k] = S.ax[k]; // swap rather than duplicate
     S.ax[k] = i;
@@ -437,6 +477,7 @@
     $("ax-y").value = S.ax[1];
     drawFixed();
     rebuild();
+    rebuildRef();
   }
   function refreshFixedFromBest(reset) {
     // hold every factor at the real optimum's level on first load (so the best design is in view)
@@ -461,7 +502,7 @@
         const sel = document.createElement("select");
         f.levels.forEach((v, j) => sel.add(new Option(v, j)));
         sel.value = S.fixed[i];
-        sel.onchange = () => { S.fixed[i] = +sel.value; rebuild(); };
+        sel.onchange = () => { S.fixed[i] = +sel.value; rebuild(); rebuildRef(); };
         lab.appendChild(sel);
         box.appendChild(lab);
       } else {
@@ -472,8 +513,8 @@
         Object.assign(inp, { type: "range", min: 0, max: f.levels.length - 1, step: 1, value: S.fixed[i] });
         inp.setAttribute("aria-label", label(f));
         const val = div.querySelector(".ctl-val");
-        const show = () => { val.textContent = fmt(i, +inp.value) + (isPool(i, +inp.value) ? " · real level" : ""); };
-        inp.oninput = () => { S.fixed[i] = +inp.value; show(); rebuild(); };
+        const show = () => { val.textContent = fmt(i, +inp.value) + (isPool(i, +inp.value) ? " · lab level" : ""); };
+        inp.oninput = () => { S.fixed[i] = +inp.value; show(); rebuild(); rebuildRef(); };
         show();
         div.appendChild(inp);
         box.appendChild(div);
@@ -491,7 +532,7 @@
       sel.add(new Option("as listed", -1));
       f.descriptors.forEach((d, j) => sel.add(new Option(`by ${d}`, j)));
       sel.value = S.orderBy[i];
-      sel.onchange = () => { S.orderBy[i] = +sel.value; rebuild(); };
+      sel.onchange = () => { S.orderBy[i] = +sel.value; rebuild(); rebuildRef(); };
       lab.appendChild(sel);
       ob.appendChild(lab);
     });
@@ -601,97 +642,126 @@
     labs[2].textContent = `${cmax()}%`;
   }
 
-  // ---- three.js scene ----------------------------------------------------------------------------
+  // ---- three.js scenes (main world + synchronised unmodified Shields reference) ------------------
+  function makeStageScene(container) {
+    const r = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    container.prepend(r.domElement);
+    const sc = new THREE.Scene();
+    sc.fog = new THREE.FogExp2(0x0f171b, 0.022);
+    const cam = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
+    sc.add(new THREE.AmbientLight(0xffffff, 2.1));
+    const s1 = new THREE.DirectionalLight(0xffffff, 2.8); s1.position.set(6, 12, 8); sc.add(s1);
+    const s2 = new THREE.DirectionalLight(0x9ec9d4, 1.1); s2.position.set(-8, 6, -6); sc.add(s2);
+    const fl = new THREE.GridHelper(SIZE, 12, 0x3b535e, 0x1c2b33); fl.position.y = -0.01; sc.add(fl);
+    const fr = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(SIZE, H, SIZE)),
+      new THREE.LineBasicMaterial({ color: 0x324752, transparent: true, opacity: 0.6 }));
+    fr.position.y = H / 2; sc.add(fr);
+    const grp = new THREE.Group(); sc.add(grp);
+    const mk = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    mk.visible = false; sc.add(mk);
+    const lbl = new THREE.Group(); sc.add(lbl);
+    return { view: container, renderer: r, cv: r.domElement, scene: sc, camera: cam, world: grp, marker: mk, labels: lbl, surface: null };
+  }
   const view = $("viewport");
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  view.prepend(renderer.domElement);
-  const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x0f171b, 0.022);
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 200);
-  scene.add(new THREE.AmbientLight(0xffffff, 2.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.8); sun.position.set(6, 12, 8); scene.add(sun);
-  const rim = new THREE.DirectionalLight(0x9ec9d4, 1.1); rim.position.set(-8, 6, -6); scene.add(rim);
-  const floor = new THREE.GridHelper(SIZE, 12, 0x3b535e, 0x1c2b33); floor.position.y = -0.01; scene.add(floor);
-  const frame = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(SIZE, H, SIZE)),
-    new THREE.LineBasicMaterial({ color: 0x324752, transparent: true, opacity: 0.6 }));
-  frame.position.y = H / 2; scene.add(frame);
-  const world = new THREE.Group(); scene.add(world);
-  const marker = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffffff }));
-  marker.visible = false; scene.add(marker);
-  let surface = null, labels = new THREE.Group();
-  scene.add(labels);
+  const M = makeStageScene(view);
+  const { renderer, scene, camera, world, marker, cv } = M;
+  let surface = null, labels = M.labels;
+  const refView = $("ref-viewport");
+  const REF_S = refView ? makeStageScene(refView) : null;
 
-  // ---- orbit, zoom and pan (pointer and wheel) ----------------------------------------------------
-  const orbit = { target: new THREE.Vector3(-0.3, 1.0, 0.4), r: 17, theta: 0.85, phi: 1.02 };
+  // ---- synchronised orbit, zoom and pan across both canvases -------------------------------------
+  const orbit = { target: new THREE.Vector3(-0.3, 1.0, 0.4), r: 18, theta: 0.85, phi: 1.02 };
   function placeCamera() {
     const { target: t, r, theta, phi } = orbit;
-    camera.position.set(t.x + r * Math.sin(phi) * Math.cos(theta), t.y + r * Math.cos(phi), t.z + r * Math.sin(phi) * Math.sin(theta));
+    const px = t.x + r * Math.sin(phi) * Math.cos(theta);
+    const py = t.y + r * Math.cos(phi);
+    const pz = t.z + r * Math.sin(phi) * Math.sin(theta);
+    camera.position.set(px, py, pz);
     camera.lookAt(t);
     dirty = true;
-  }
-  const pointers = new Map();
-  let drag = null, pinch = 0;
-  const cv = renderer.domElement;
-  cv.addEventListener("contextmenu", (e) => e.preventDefault());
-  cv.addEventListener("pointerdown", (e) => {
-    cv.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
-    if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
-  });
-  cv.addEventListener("pointerup", (e) => { pointers.delete(e.pointerId); if (!pointers.size) drag = null; });
-  cv.addEventListener("pointercancel", (e) => { pointers.delete(e.pointerId); drag = null; });
-  cv.addEventListener("pointermove", (e) => {
-    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pointers.size === 2) {
-      const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch) { orbit.r = Math.max(6, Math.min(32, orbit.r * pinch / d)); placeCamera(); }
-      pinch = d;
-      return;
+    if (REF_S) {
+      REF_S.camera.position.set(px, py, pz);
+      REF_S.camera.lookAt(t);
+      refDirty = true;
     }
-    if (drag) {
-      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      drag.x = e.clientX; drag.y = e.clientY;
-      if (drag.pan) {
-        const right = new THREE.Vector3().subVectors(camera.position, orbit.target).cross(camera.up).normalize();
-        orbit.target.addScaledVector(right, dx * 0.012 * orbit.r / 15);
-        orbit.target.y = Math.max(-1, Math.min(4, orbit.target.y + dy * 0.012 * orbit.r / 15));
-      } else {
-        orbit.theta += dx * 0.006;
-        orbit.phi = Math.max(0.12, Math.min(1.52, orbit.phi - dy * 0.006));
-      }
-      placeCamera();
-      hideHover();
-      return;
-    }
-    hover(e);
-  });
-  cv.addEventListener("pointerleave", hideHover);
-  cv.addEventListener("wheel", (e) => {
-    e.preventDefault();
-    orbit.r = Math.max(6, Math.min(32, orbit.r * Math.exp(e.deltaY * 0.0012)));
-    placeCamera();
-  }, { passive: false });
-
-  let dirty = true;
-  function resize() {
-    const w = view.clientWidth, h = Math.max(view.clientHeight, 1);
-    renderer.setSize(w, h, false);
-    // on wide screens the control panel covers the left: centre the scene in the space beside it
-    const panel = document.querySelector(".panel");
-    const P = window.innerWidth > 860 && panel ? panel.offsetWidth + 24 : 0;
-    camera.aspect = (w + P) / h;
-    if (P) camera.setViewOffset(w + P, h, 0, 0, w, h); else camera.clearViewOffset();
-    camera.updateProjectionMatrix();
-    if (!moved) { orbit.r = Math.min(32, 17 * Math.max(1, 1.15 / (w / h))); placeCamera(); } // fit narrow screens
-    dirty = true;
   }
   let moved = false;
-  cv.addEventListener("pointerdown", () => { moved = true; });
-  cv.addEventListener("wheel", () => { moved = true; });
-  new ResizeObserver(resize).observe(view);
-  (function frameLoop() { if (dirty) { renderer.render(scene, camera); dirty = false; } requestAnimationFrame(frameLoop); })();
+  function attachOrbit(el, onHover, onLeave) {
+    const pointers = new Map();
+    let drag = null, pinch = 0;
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    el.addEventListener("pointerdown", (e) => {
+      moved = true;
+      el.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      drag = { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey };
+      if (pointers.size === 2) { const [a, b] = [...pointers.values()]; pinch = Math.hypot(a[0] - b[0], a[1] - b[1]); }
+    });
+    el.addEventListener("pointerup", (e) => { pointers.delete(e.pointerId); if (!pointers.size) drag = null; });
+    el.addEventListener("pointercancel", (e) => { pointers.delete(e.pointerId); drag = null; });
+    el.addEventListener("pointermove", (e) => {
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, [e.clientX, e.clientY]);
+      if (pointers.size === 2) {
+        const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+        if (pinch) { orbit.r = Math.max(6, Math.min(32, orbit.r * pinch / d)); placeCamera(); }
+        pinch = d;
+        return;
+      }
+      if (drag) {
+        const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+        drag.x = e.clientX; drag.y = e.clientY;
+        if (drag.pan) {
+          const right = new THREE.Vector3().subVectors(camera.position, orbit.target).cross(camera.up).normalize();
+          orbit.target.addScaledVector(right, dx * 0.012 * orbit.r / 15);
+          orbit.target.y = Math.max(-1, Math.min(4, orbit.target.y + dy * 0.012 * orbit.r / 15));
+        } else {
+          orbit.theta += dx * 0.006;
+          orbit.phi = Math.max(0.12, Math.min(1.52, orbit.phi - dy * 0.006));
+        }
+        placeCamera();
+        hideHover();
+        hideRefHover();
+        return;
+      }
+      onHover(e);
+    });
+    el.addEventListener("pointerleave", onLeave);
+    el.addEventListener("wheel", (e) => {
+      moved = true;
+      e.preventDefault();
+      orbit.r = Math.max(6, Math.min(32, orbit.r * Math.exp(e.deltaY * 0.0012)));
+      placeCamera();
+    }, { passive: false });
+  }
+  attachOrbit(cv, hover, hideHover);
+  if (REF_S) attachOrbit(REF_S.cv, hoverRef, hideRefHover);
+
+  let dirty = true, refDirty = true;
+  function resizeOne(st) {
+    const w = st.view.clientWidth, h = Math.max(st.view.clientHeight, 1);
+    if (!w || !h) return 1;
+    st.renderer.setSize(w, h, false);
+    st.camera.aspect = w / h;
+    st.camera.clearViewOffset();
+    st.camera.updateProjectionMatrix();
+    return w / h;
+  }
+  function resize() {
+    const aspect = resizeOne(M);
+    if (REF_S && !$("ref-pane").hidden) resizeOne(REF_S);
+    if (!moved) { orbit.r = Math.min(32, 17.5 * Math.max(1, 1.15 / Math.max(aspect, 0.5))); placeCamera(); }
+    dirty = true;
+    refDirty = true;
+  }
+  const ro = new ResizeObserver(resize);
+  ro.observe(view);
+  if (refView) ro.observe(refView);
+  (function frameLoop() {
+    if (dirty) { renderer.render(scene, camera); dirty = false; }
+    if (REF_S && refDirty && !$("ref-pane").hidden) { REF_S.renderer.render(REF_S.scene, REF_S.camera); refDirty = false; }
+    requestAnimationFrame(frameLoop);
+  })();
 
   // ---- geometry ------------------------------------------------------------------------------------
   function layout(fi) {
@@ -893,6 +963,162 @@
     }
   }
 
+  // ---- unmodified real Shields experimental 3D plot (discrete bars, zero interpolation) ----------
+  const R = { d: null };
+  function refYieldAt(idx) {
+    let k = 0;
+    for (let i = 0; i < idx.length; i++) k += idx[i] * R.d.strides[i];
+    return R.d.values[k] * R.d.scale;
+  }
+  function refFmt(fi, i) {
+    const f = R.d.factors[fi], v = f.levels[i];
+    return f.kind === "component" ? v : `${+(+v).toPrecision(3)}${f.unit ? " " + unit(f.unit) : ""}`;
+  }
+  function refFixedIdx() {
+    return R.d.factors.map((rf, i) => {
+      if (!S.d || !F()[i]) return 0;
+      const sf = F()[i], sv = sf.levels[S.fixed[i] || 0];
+      if (rf.kind === "component") {
+        const hit = rf.levels.indexOf(String(sv));
+        return hit >= 0 ? hit : 0;
+      }
+      return rf.levels.reduce((bi, v, j) => (Math.abs(v - sv) < Math.abs(rf.levels[bi] - sv) ? j : bi), 0);
+    });
+  }
+  function refLayout(fi) {
+    // Always discrete blocks for unmodified experimental measurements (never interpolate between temps/concs)
+    const rf = R.d.factors[fi];
+    let order = rf.levels.map((_, i) => i);
+    const sf = S.d && F()[fi];
+    const by = S.orderBy[fi];
+    if (rf.kind === "component" && sf && by >= 0 && sf.z && Object.keys(sf.z).length) {
+      const zval = (i) => (sf.z[rf.levels[i]] ? sf.z[rf.levels[i]][by] : 1e9);
+      order.sort((a, b) => zval(a) - zval(b));
+    }
+    const n = order.length, slot = SIZE / n, gap = slot * 0.22;
+    const at = {};
+    const segs = order.map((i, k) => {
+      const x0 = -SIZE / 2 + k * slot + gap / 2, x1 = x0 + slot - gap;
+      at[i] = (x0 + x1) / 2;
+      return [{ p: x0, i }, { p: x1, i }];
+    });
+    return { kind: "k", segs, order, slot, centre: (i) => at[i] };
+  }
+  function rebuildRef() {
+    if (!REF_S || !R.d || !S.d || S.tab !== "core") return;
+    if (REF_S.surface) { REF_S.world.remove(REF_S.surface); REF_S.surface.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    const grp = new THREE.Group();
+    const X = refLayout(S.ax[0]), Y = refLayout(S.ax[1]);
+    const baseIdx = refFixedIdx();
+    const designAt = (ix, iy) => { const idx = baseIdx.slice(); idx[S.ax[0]] = ix; idx[S.ax[1]] = iy; return idx; };
+    const pos = [], col = [], ind = [], cm = 100;
+    const vert = (x, h, z, c) => { pos.push(x, h, z); col.push(c[0], c[1], c[2]); return pos.length / 3 - 1; };
+    for (const sx of X.segs) for (const sy of Y.segs) {
+      const nx = sx.length, ny = sy.length, base = pos.length / 3, tops = [];
+      for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) {
+        const y = refYieldAt(designAt(sx[a].i, sy[b].i));
+        const h = y / 100 * H;
+        vert(sx[a].p, h, sy[b].p, cmap(y / cm));
+        tops.push([sx[a].p, h, sy[b].p, y]);
+      }
+      for (let a = 0; a < nx - 1; a++) for (let b = 0; b < ny - 1; b++) {
+        const p = base + a * ny + b, q = p + ny;
+        ind.push(p, p + 1, q, q, p + 1, q + 1);
+      }
+      const edge = (list) => {
+        for (let k = 0; k < list.length - 1; k++) {
+          const [a, b] = [list[k], list[k + 1]];
+          const i0 = vert(a[0], a[1], a[2], cmap(a[3] / cm, 0.7)), i1 = vert(b[0], b[1], b[2], cmap(b[3] / cm, 0.7));
+          const i2 = vert(a[0], 0, a[2], cmap(0, 0.55)), i3 = vert(b[0], 0, b[2], cmap(0, 0.55));
+          ind.push(i0, i2, i1, i1, i2, i3);
+        }
+      };
+      const T = (a, b) => tops[a * ny + b];
+      edge([...Array(ny).keys()].map((b) => T(0, b)));
+      edge([...Array(ny).keys()].map((b) => T(nx - 1, b)));
+      edge([...Array(nx).keys()].map((a) => T(a, 0)));
+      edge([...Array(nx).keys()].map((a) => T(a, ny - 1)));
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    geo.setIndex(ind);
+    geo.computeVertexNormals();
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0, side: THREE.DoubleSide }));
+    grp.add(mesh);
+    grp.userData.mesh = mesh;
+    REF_S.surface = grp;
+    REF_S.world.add(grp);
+
+    // Axis labels for real Shields plot
+    REF_S.scene.remove(REF_S.labels);
+    REF_S.labels.traverse((o) => { if (o.material) { o.material.map.dispose(); o.material.dispose(); } });
+    REF_S.labels = new THREE.Group();
+    const half = SIZE / 2, fx = R.d.factors[S.ax[0]], fy = R.d.factors[S.ax[1]];
+    const tx = sprite(label(fx), "#f1f5f9", 44); tx.position.set(0, -0.5, half + 1.35); REF_S.labels.add(tx);
+    const ty = sprite(label(fy), "#f1f5f9", 44); ty.position.set(half + 0.9, -0.5, -half * 0.45); REF_S.labels.add(ty);
+    const tz = sprite("Yield (%)", "#f1f5f9", 44); tz.position.set(-half - 0.6, H + 0.5, -half); REF_S.labels.add(tz);
+    const addTicks = (A, f, place) => {
+      const many = A.order.length > 6;
+      A.order.forEach((i) => {
+        const txt = f.kind === "component" ? String(f.levels[i]).slice(0, 11) : `${+(+f.levels[i]).toPrecision(3)}`;
+        const s = sprite(txt, "#9eb2b9", many ? 34 : 30, many ? 2.2 : 2.6);
+        place(s, A.centre(i));
+        REF_S.labels.add(s);
+      });
+    };
+    addTicks(X, fx, (s, p) => s.position.set(p, -0.2, half + 0.55));
+    addTicks(Y, fy, (s, p) => s.position.set(half + 0.7, -0.2, p));
+    [0, 50, 100].forEach((v) => { const s = sprite(String(v), "#b8c1d6", 44, 2.6); s.position.set(-half - 0.5, v / 100 * H, -half); REF_S.labels.add(s); });
+    REF_S.scene.add(REF_S.labels);
+
+    const held = R.d.factors.map((f, i) => (S.ax.includes(i) ? null : `${f.name}=${refFmt(i, baseIdx[i])}`)).filter(Boolean).join(" · ");
+    if ($("ref-sub")) $("ref-sub").textContent = `1,728 measured runs (discrete) · ${held}`;
+    refDirty = true;
+  }
+  const refRay = new THREE.Raycaster(), refMouse = new THREE.Vector2(), refTip = $("ref-tooltip");
+  function hoverRef(e) {
+    if (!REF_S || !REF_S.surface || !R.d) return;
+    const r = REF_S.cv.getBoundingClientRect();
+    refMouse.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    refRay.setFromCamera(refMouse, REF_S.camera);
+    const hit = refRay.intersectObject(REF_S.surface.userData.mesh)[0];
+    if (!hit) { hideRefHover(); return; }
+    const X = refLayout(S.ax[0]), Y = refLayout(S.ax[1]);
+    const ix = locate(X, S.ax[0], hit.point.x), iy = locate(Y, S.ax[1], hit.point.z);
+    const idx = refFixedIdx(); idx[S.ax[0]] = ix; idx[S.ax[1]] = iy;
+    const y = refYieldAt(idx);
+    REF_S.marker.position.set(X.centre(ix), y / 100 * H, Y.centre(iy));
+    REF_S.marker.visible = true;
+    refTip.innerHTML = `<div class="y">${y.toFixed(1)}% real lab yield</div>` +
+      R.d.factors.map((f, i) => `${S.ax.includes(i) ? "<b>" : ""}${f.name}: ${refFmt(i, idx[i])}${S.ax.includes(i) ? "</b>" : ""}`).join("<br>") +
+      `<br><span class="small">Unmodified Shields et al. (2021) experiment.</span>`;
+    refTip.hidden = false;
+    const vr = refView.getBoundingClientRect();
+    refTip.style.left = Math.min(e.clientX - vr.left + 16, vr.width - 265) + "px";
+    refTip.style.top = Math.min(e.clientY - vr.top + 16, vr.height - 165) + "px";
+    refDirty = true;
+  }
+  function hideRefHover() {
+    if (refTip) refTip.hidden = true;
+    if (REF_S && REF_S.marker.visible) { REF_S.marker.visible = false; refDirty = true; }
+  }
+  async function loadRef() {
+    if (!REF_S || !root.dataset.refApi) return;
+    try {
+      const resp = await fetch(root.dataset.refApi);
+      const body = await resp.json();
+      if (!resp.ok) throw new Error(body.error || resp.statusText);
+      body.values = decode(body.yield_u16);
+      body.strides = body.shape.map((_, i) => body.shape.slice(i + 1).reduce((a, b) => a * b, 1));
+      R.d = body;
+      if ($("ref-empty")) $("ref-empty").hidden = true;
+      rebuildRef();
+    } catch (_) {
+      if ($("ref-empty")) $("ref-empty").hidden = false;
+    }
+  }
+
   // ---- instant hover / focus explanations for controls ([data-tip]) -------------------------------
   const uiTip = $("ui-tip");
   if (uiTip) {
@@ -911,27 +1137,28 @@
       uiTip.style.top = `${Math.round(Math.max(12, top))}px`;
     };
     const hideTip = () => { activeEl = null; uiTip.hidden = true; };
-    const panelEl = document.querySelector(".panel");
-    if (panelEl) {
-      panelEl.addEventListener("pointerover", (e) => {
+    [document.querySelector(".explorer-top"), document.querySelector(".panel")].filter(Boolean).forEach((box) => {
+      box.addEventListener("pointerover", (e) => {
         const el = e.target.closest("[data-tip]");
         if (el && el !== activeEl) { activeEl = el; placeTip(el); }
       });
-      panelEl.addEventListener("pointerout", (e) => {
+      box.addEventListener("pointerout", (e) => {
         if (!activeEl) return;
         const next = e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("[data-tip]");
         if (next !== activeEl) hideTip();
       });
-      panelEl.addEventListener("focusin", (e) => {
+      box.addEventListener("focusin", (e) => {
         const el = e.target.closest("[data-tip]");
         if (el) { activeEl = el; placeTip(el); }
       });
-      panelEl.addEventListener("focusout", hideTip);
-      panelEl.addEventListener("scroll", hideTip, { passive: true });
-    }
+      box.addEventListener("focusout", hideTip);
+      box.addEventListener("scroll", hideTip, { passive: true });
+    });
   }
 
+  setTab(S.tab);
   placeCamera();
   resize();
+  loadRef();
   load();
 })();

@@ -399,3 +399,52 @@ def test_substrate_dial_on_the_site(client: Any, monkeypatch: pytest.MonkeyPatch
     assert "invented" not in str(card) and "slopes" not in str(card)
     assert 'name="substrate"' in client.get("/play").get_data(as_text=True)
     runner._world.cache_clear()
+
+
+def test_shields_reference_grid_upload_and_side_by_side_tabs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Side-by-side Shields reference grid (D-002): 404 when absent, pinned admin upload, 3 tabs."""
+    from gymlab.viz.landscape import unpack
+    from gymlab.web import reference
+
+    raw_csv = reference.ROOT / "data" / "raw" / "shields" / "experiment_index.csv"
+    if not raw_csv.exists():
+        pytest.skip("local Shields raw data not present")
+
+    real_bytes = reference.build_reference_bytes()
+    assert reference.payload_sha256(real_bytes) == reference.SHIELDS_REFERENCE_SHA256
+
+    # Simulate Railway without local data/raw/shields
+    monkeypatch.setattr(reference, "ROOT", tmp_path / "no_raw")
+    monkeypatch.delenv("GYMLAB_ADMIN_TOKEN", raising=False)
+    app = create_app(tmp_path / "vol")
+    app.config["TESTING"] = True
+    c = app.test_client()
+
+    page = c.get("/worlds").get_data(as_text=True)
+    assert all(f'data-tab="{t}"' in page for t in ("core", "dials", "molecules"))
+    assert "ref-viewport" in page
+    assert c.get("/api/v1/reference/shields").status_code == 404
+    assert c.post("/admin/shields-reference", data=real_bytes).status_code == 404
+
+    monkeypatch.setenv("GYMLAB_ADMIN_TOKEN", "ref-secret")
+    hdr = {"Authorization": "Bearer ref-secret", "Content-Type": "application/json"}
+    assert (
+        c.post(
+            "/admin/shields-reference",
+            data=real_bytes,
+            headers={**hdr, "Authorization": "Bearer wrong"},
+        ).status_code
+        == 403
+    )
+    assert c.post("/admin/shields-reference", data=b"{}", headers=hdr).status_code == 400
+    r = c.post("/admin/shields-reference", data=real_bytes, headers=hdr)
+    assert r.status_code == 201 and r.get_json()["n_experiments"] == 1728
+
+    got = c.get("/api/v1/reference/shields")
+    assert got.status_code == 200
+    body = got.get_json()
+    assert body["experimental"] is True and body["shape"] == [12, 4, 4, 3, 3]
+    y = unpack(body["yield_u16"])
+    assert len(y) == 1728 and y.min() == 0.0 and y.max() == 100.0
