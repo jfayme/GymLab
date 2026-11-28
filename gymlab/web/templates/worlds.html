@@ -275,11 +275,6 @@
           <b id="ref-badge-title">Real Shields lab data (unmodified)</b>
           <span id="ref-sub">1,728 measured experiments · discrete grid (no interpolation)</span>
         </div>
-        <div class="pane-switch" id="ref-switch" role="tablist" aria-label="Left pane view" hidden>
-          <button type="button" role="tab" data-mol-left="chem" aria-selected="false">2D Structures</button>
-          <button type="button" role="tab" data-mol-left="core" aria-selected="false">3D Core</button>
-          <button type="button" role="tab" data-mol-left="shields" aria-selected="false">3D Shields</button>
-        </div>
       </div>
       <div class="viewport" id="ref-viewport" aria-label="Reference 3D comparison view"></div>
       <div class="tooltip" id="ref-tooltip" hidden></div>
@@ -300,11 +295,6 @@
             <b>2D Molecule comparison</b>
             <span>Original Shields reactants &amp; ligands vs. your world</span>
           </div>
-          <div class="pane-switch" id="mol-switch" role="tablist" aria-label="Left pane view">
-            <button type="button" role="tab" data-mol-left="chem" aria-selected="true">2D Structures</button>
-            <button type="button" role="tab" data-mol-left="core" aria-selected="false">3D Core</button>
-            <button type="button" role="tab" data-mol-left="shields" aria-selected="false">3D Shields</button>
-          </div>
         </div>
         <div class="mol-studio-body">
           <div>
@@ -318,6 +308,9 @@
             <div class="studio-sec-h">
               <span>Phosphine ligands · Original 12 vs. Active in world</span>
               <span class="drawer-meta" id="studio-lig-status">12 original</span>
+            </div>
+            <div class="studio-notice" id="studio-lig-notice" hidden>
+              <b>2D ligand drawings not uploaded to this server yet.</b> Run <code>python -m gymlab.web.upload_railway https://gymlab.up.railway.app</code> once to install all 92 in-domain ligand structures on Railway's volume (keeping kraken data out of Git per D-021).
             </div>
             <div class="lig-compare-cols">
               <div>
@@ -334,12 +327,17 @@
       </div>
     </div>
 
-    <!-- Right Central Pane (always visible): Your Active 3D World -->
+    <!-- Right Central Pane (always visible): Your Active 3D World + Right-Aligned Comparison Switch -->
     <div class="pane" id="world-pane">
       <div class="pane-bar">
         <div class="pane-badge sim">
           <b id="world-badge-title">Core world · Seed #{{ initial }}</b>
           <span id="world-badge-sub">Simulated palladium reaction (before difficulty dials)</span>
+        </div>
+        <div class="pane-switch" id="right-switch" role="tablist" aria-label="Left comparison pane" hidden>
+          <button type="button" role="tab" data-mol-left="chem" id="sw-chem" aria-selected="true">2D Structures</button>
+          <button type="button" role="tab" data-mol-left="core" id="sw-core" aria-selected="false">3D Core</button>
+          <button type="button" role="tab" data-mol-left="shields" id="sw-shields" aria-selected="false">3D Shields</button>
         </div>
       </div>
       <div class="viewport" id="viewport" aria-label="3D view of the simulated world's yield landscape">

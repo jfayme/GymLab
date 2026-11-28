@@ -20,7 +20,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 STATIC_SUBSTRATES = Path(__file__).resolve().parent / "static" / "substrate_structures.json"
 LIGAND_FILENAME = "ligand_structures_v1.json"
-LIGAND_STRUCTURES_SHA256 = "990ca63d269f9b247c8ca5f0d9583cf0d9da54340781081f17f4500cd660a963"
+LIGAND_STRUCTURES_SHA256 = "7aeaf0385230dabf60fa77ee44806e50fa8127cdf87193c109647939c7755fa5"
 
 # Coastal dark atom palette (RGB 0..1) matching style.css
 _PALETTE: dict[int, tuple[float, float, float]] = {
@@ -54,7 +54,7 @@ def render_svg(smiles: str, width: int = 240, height: int = 148) -> str:
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         raise ValueError(f"invalid SMILES: {smiles!r}")
-    rdDepictor.SetPreferCoordGen(True)
+    rdDepictor.SetPreferCoordGen(False)
     rdDepictor.Compute2DCoords(mol)
     drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
     opts = drawer.drawOptions()

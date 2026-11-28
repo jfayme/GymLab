@@ -15,7 +15,7 @@
   const $ = (id) => document.getElementById(id);
   const S = { seed: +root.dataset.initial || 1, dials: {}, edits: {}, base: null, touched: new Set(),
     d: null, coreData: null, ax: [0, 1], fixed: {}, order: {}, orderBy: {}, showPool: true, view: "truth",
-    ligands: null, tab: "core", molLeft: "chem" };
+    ligands: null, tab: "core", molLeft: "chem", dialLeft: "core" };
   const DIALS = [...document.querySelectorAll("input.dial")].map((el) => el.dataset.dial);
   const cache = new Map();
   let startEdits = null; // what-if settings from a shared link, applied once the world has loaded
@@ -99,7 +99,7 @@
   }
   function leftMode() {
     if (S.tab === "core") return "shields";
-    if (S.tab === "dials") return "core";
+    if (S.tab === "dials") return S.dialLeft; // "core" | "shields"
     return S.molLeft; // "chem" | "core" | "shields"
   }
   async function ensureCoreData() {
@@ -117,8 +117,8 @@
     } catch (_) { /* ignore */ }
   }
   function setMolLeft(mode) {
-    S.molLeft = mode;
-    document.querySelectorAll("[data-mol-left]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.molLeft === mode)));
+    if (S.tab === "dials" && mode !== "chem") S.dialLeft = mode;
+    else S.molLeft = mode;
     syncStagePanes();
   }
   function syncStagePanes() {
@@ -126,7 +126,9 @@
     const isChem = mode === "chem";
     if ($("ref-pane")) $("ref-pane").hidden = isChem;
     if ($("mol-pane")) $("mol-pane").hidden = !isChem;
-    if ($("ref-switch")) $("ref-switch").hidden = S.tab !== "molecules";
+    if ($("right-switch")) $("right-switch").hidden = S.tab === "core";
+    if ($("sw-chem")) $("sw-chem").hidden = S.tab !== "molecules";
+    document.querySelectorAll("[data-mol-left]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.molLeft === mode)));
     if ($("stage")) $("stage").classList.add("dual");
     if (mode === "core") ensureCoreData();
     if (S.d) { rebuild(); summary(); }
@@ -613,11 +615,15 @@
       st.textContent = nNew ? `${nKept} kept · ${nNew} new safe` : "12 original Shields";
       st.classList.toggle("active", nNew > 0 || nKept < origList.length);
     }
+    const notice = $("studio-lig-notice");
+    if (notice) notice.hidden = !!L.svgs;
     const makeLigCard = (entry, badgeHtml, cls) => {
       const i = L.idx.get(entry);
       const div = document.createElement("div");
       div.className = `mol-card clickable ${cls}`;
-      const svg = (L.svgs && L.svgs[entry]) ? L.svgs[entry] : `<span class="small" style="font-size:0.7rem">${esc(L.cat.smiles[i].slice(0, 26))}</span>`;
+      const svg = (L.svgs && L.svgs[entry])
+        ? L.svgs[entry]
+        : `<div class="mol-fallback-smi">${esc(L.cat.smiles[i])}</div>`;
       div.innerHTML = `<div class="mol-card-top"><b>${esc(nameOf(entry))}</b>${badgeHtml}</div>` +
         `<div class="mol-card-svg">${svg}</div>`;
       div.onclick = () => pickLigand(i);
