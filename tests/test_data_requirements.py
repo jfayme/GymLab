@@ -87,6 +87,21 @@ def test_the_slope_ranking_scores_each_median_by_its_interval_width() -> None:
     assert np.isnan(dr.slope_scores(summary, "ligand", [])[1])
 
 
+def test_the_ligand_measure_averages_out_everything_but_the_ligand() -> None:
+    """D-087: held-out ligands ranked by mean yield; the conditions cancel."""
+    lig = np.repeat(np.array(["a", "b", "c", "d"]), 3)
+    cond = np.tile([0.0, 30.0, 60.0], 4)  # the same condition effect for every ligand
+    measured = cond + np.repeat([10.0, 20.0, 30.0, 40.0], 3)
+    pred = cond + np.repeat([1.0, 2.0, 4.0, 3.0], 3)  # c and d swapped
+    s = dr.ligand_scores(pred, measured, lig)
+    assert s["ligand_rho"] == pytest.approx(0.8) and s["held_out"] == 4
+    assert not s["best_ligand_hit"] and s["best_ligand_rank"] == 2  # c predicted best; d is
+    measured[1] = np.nan  # a failed run leaves the measured mean (a's stays 40 here)
+    assert dr.ligand_scores(pred, measured, lig)["best_ligand_rank"] == 2
+    assert dr.ligand_scores(measured, measured, lig)["best_ligand_hit"]
+    assert dr.H_NEW == 12
+
+
 def _rec(p0: float, k: int, rho: float, sign: float = 0.5) -> dict[str, Any]:
     return {"stage": "p0", "p0": p0, "k": k, "accepted": True, "new_ligand_rho": rho,
             "sign_recall": sign}  # fmt: skip

@@ -77,7 +77,7 @@ OUT = ROOT / "data" / "processed" / "data_requirements"
 REPORT = ROOT / "reports" / "phase1_data_requirements_arm_b.md"
 CONFIG = "shields_direct_arylation"
 SEED = 20261128
-H_NEW = 6  # held-out kraken ligands per world
+H_NEW = 12  # held-out kraken ligands per world (6 until 28 Nov 2026; PI, D-087)
 NOISE = {"low": 4.0, "high": 8.0}  # σ_tot, yield % at p = 0.5 (bounded form)
 NOISE_W = 1.0 / 7.0
 SLOPE_MIN, SLOPE_SD = 0.25, 0.5  # |active slope| = 0.25 + |Normal(0, 0.5)| per IQR
@@ -305,6 +305,35 @@ def slope_scores(summary: dict[str, tuple[float, float, float]], factor: str,
     return slopes, auc(score, active)
 
 
+def ligand_scores(pred: np.ndarray, measured: np.ndarray, ligand: np.ndarray) -> dict[str, Any]:
+    """The held-out ligands ranked by their mean yield over their designs (PI, D-087).
+
+    ``ligand_rho``: Spearman rho between each held-out ligand's predicted and measured mean yield
+    (failed runs left out of the measured mean). ``best_ligand_hit``: the predicted best ligand
+    is the measured best (chance 1 / the number of ligands). ``best_ligand_rank``: the measured
+    rank of the predicted best, 1 being the best. Unlike ``new_ligand_rho``, base, solvent and
+    conditions are averaged out, so only the ranking of the ligands themselves counts."""
+    from scipy import stats
+
+    names = sorted(set(ligand.tolist()))
+    p, m = [], []
+    for name in names:
+        sel = ligand == name
+        vals = measured[sel][np.isfinite(measured[sel])]
+        p.append(float(np.mean(pred[sel])))
+        m.append(float(np.mean(vals)) if vals.size else float("nan"))
+    pa, ma = np.asarray(p), np.asarray(m)
+    ok = np.isfinite(pa) & np.isfinite(ma)
+    pa, ma = pa[ok], ma[ok]
+    if pa.size < 3:
+        return {"ligand_rho": float("nan"), "best_ligand_hit": float("nan"),
+                "best_ligand_rank": float("nan"), "held_out": int(pa.size)}  # fmt: skip
+    rank = int(np.sum(ma > ma[int(np.argmax(pa))])) + 1
+    return {"ligand_rho": float(stats.spearmanr(pa, ma).statistic),
+            "best_ligand_hit": rank == 1, "best_ligand_rank": rank,
+            "held_out": int(pa.size)}  # fmt: skip
+
+
 def run_one(t: dict[str, Any]) -> dict[str, Any]:
     """One world, one fit, one record."""
     from scipy import stats
@@ -353,6 +382,7 @@ def run_one(t: dict[str, Any]) -> dict[str, Any]:
         "share_fit": float(mechanistic_share(spec, draws, e_l)),
         "M1": float(stats.spearmanr(mu_l[val][ok_v], y_l[val][ok_v]).statistic),
         "new_ligand_rho": float(stats.spearmanr(mu_new[ok_n], w["y_new"][ok_n]).statistic),
+        **ligand_scores(mu_new, w["y_new"], w["d_new"][factor].to_numpy()),
         "slopes": slopes, "auc": ranking,
         "seconds": time.perf_counter() - start,
     }  # fmt: skip
@@ -433,6 +463,17 @@ def _cell(rs: list[dict[str, Any]]) -> str:
     nl = _mean_se([r["new_ligand_rho"] for r in ok])[0]
     text = f"{m1:.2f} / {sr:.2f} / {nl:.2f} ({len(ok)}/{len(rs)})"
     return f"**{text}**" if m1 >= M1_MIN and sr >= SIGN_RECALL_MIN else text
+
+
+def _ligand_cell(rs: list[dict[str, Any]]) -> str:
+    """Mean ligand rho / share of fits whose predicted best ligand is the measured best, over the
+    accepted fits that carry the measure (D-087)."""
+    ok = [r for r in rs if r["accepted"] and np.isfinite(r.get("ligand_rho", float("nan")))]
+    if not ok:
+        return "—"
+    rho = float(np.mean([r["ligand_rho"] for r in ok]))
+    hit = float(np.mean([bool(r["best_ligand_hit"]) for r in ok]))
+    return f"{rho:.2f} / {hit:.2f} ({len(ok)})"
 
 
 def _mean_se(values: list[float]) -> tuple[float, float, int]:
@@ -534,6 +575,22 @@ def report() -> str:
                          for k in K_VALUES]  # fmt: skip
                 tag = " (retired, D-085)" if n in GRID_RETIRED_N else ""
                 lines.append(f"| {L} | {n}{tag} | " + " | ".join(cells) + " |")
+        lines.append("")
+    if grid:
+        lines += ["## New ligands, ranked by mean yield (the chosen p0; PI, D-087)", "",
+                  f"Cells: mean ligand ρ (predicted against measured mean yield of each of the "
+                  f"{H_NEW} held-out ligands) / share of fits whose predicted best ligand is the "
+                  f"measured best (chance 1/{H_NEW}), with the number of accepted fits. Rows "
+                  "without the measure predate it.", "",
+                  "| L | n | " + " | ".join(f"k = {k}" for k in K_VALUES) + " |",
+                  "| --- | --- |" + " --- |" * len(K_VALUES)]  # fmt: skip
+        for L in GRID["L"]:
+            sizes = sorted({n for n in GRID["n"] if grid_allows(L, n)}
+                           | {r["n"] for r in grid if r["L"] == L})  # fmt: skip
+            for n in sizes:
+                cells = [_ligand_cell([r for r in grid if (r["L"], r["n"], r["k"]) == (L, n, k)])
+                         for k in K_VALUES]  # fmt: skip
+                lines.append(f"| {L} | {n} | " + " | ".join(cells) + " |")
         lines.append("")
     comp = records("components")
     if comp:

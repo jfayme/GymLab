@@ -1069,3 +1069,21 @@ The protonated thiol also donates, with relative activity ω: Q_eff = C_cys · (
 - **Not applied to Arm B yet.** Its held-out ligands are random kraken ligands. The same rule relative to each world's own L fitted ligands leaves too few candidates at L = 6: median 14 per world over 20 random sets, and 0 in some. At L = 12 the median is 189. How Arm B's held-out ligands follow the rule is for the PI. Arm B does not read `inside`, so the running fits are unchanged.
 
 *PI decision; Claude Code (assessment, counts, implementation).*
+
+## D-087 (28 Nov 2026). PI decision: Arm B ranks the held-out ligands themselves, over 12 of them; RDKit loads again
+
+- **Why.** Arm B's `new_ligand_rho` ranks every design of the held-out ligands together, with base, solvent, concentration and temperature varying. The model knows those factors from the fitted ligands, so the measure can be high even when the held-out ligands themselves are ranked poorly. Claude Code found this on 28 Nov; the PI agreed ("if good implement").
+- **Measures** (`data_requirements.ligand_scores`, recorded for the horseshoe and for ARD):
+  - `ligand_rho`: Spearman ρ between each held-out ligand's predicted and measured mean yield over its designs, with failed runs left out of the measured mean;
+  - `best_ligand_hit`: whether the predicted best ligand is the measured best (chance 1 in 12);
+  - `best_ligand_rank`: the measured rank of the predicted best.
+  
+  `new_ligand_rho` is still recorded. The new measures are reported beside the pre-registered table (D-079, D-084), not in its reading.
+- **12 held-out ligands per world** (`H_NEW`, 6 before), because ranking 6 is coarse. A world draws its ligands and its parameters for L + 12 ligands, so every world changes.
+  - **Redone:** the 41 grid fits on the current list, and ARD's grid and component fits. Their records with 6 held-out ligands are kept in `data/processed/data_requirements/archive_h6/`.
+  - **Kept as they are:** the p0 stage (240 fits, done; its choice stands), the 20 retired n = 25 grid fits, and ARD's twins of both, all with 6 held-out ligands and without the new measures. Each comparison still pairs the same worlds.
+- **Held-out ligands are still random kraken ligands.** Whether they should follow the two-gate domain around each world's fitted ligands (D-086) is still for the PI. At L = 6 the rule leaves too few candidates.
+- **RDKit.** The RDKit tests pass again (21 in `test_environment`, `test_catalogue` and `test_mlip_descriptors`). RDKit 2025.3.3, the version the PI found to load under Windows Smart App Control, has been pinned in `pyproject.toml` since 26 Nov and is the one installed. So no dependency changes; the block seen this morning has cleared.
+- **An incident, recorded.** Running the formatter after a failed edit command left its file list empty, so `ruff format` rewrote 25 files in the untracked `.agents/` folder: 13 Python scripts and the Python code blocks of 12 Markdown files. The change is formatting only. Git cannot restore it; reinstalling that folder's source does. No tracked file was changed by it. Formatter commands now run only after a successful edit, on a named, non-empty list.
+
+*PI decision; Claude Code (diagnosis, implementation, incident).*

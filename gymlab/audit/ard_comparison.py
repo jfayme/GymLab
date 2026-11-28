@@ -173,6 +173,7 @@ def run_one(t: dict[str, Any]) -> dict[str, Any]:
                            active),
         "M1": float(stats.spearmanr(mu_l[val][ok_v], y_l[val][ok_v]).statistic),
         "new_ligand_rho": float(stats.spearmanr(mu_n[ok_n], w["y_new"][ok_n]).statistic),
+        **dr.ligand_scores(mu_n, w["y_new"], w["d_new"][factor].to_numpy()),
         "lengthscales": {names[j]: float(ls[j]) for j in range(len(names))},
         "effects": {r: [m, s] for r, (m, s) in eff.items()},
         "seconds": time.perf_counter() - start,
@@ -223,7 +224,8 @@ def compare(ard: list[dict[str, Any]], hs: list[dict[str, Any]], cells: list[Cel
         pairs = [(_mean(h, key_h), _mean(a, key_a)) for key_h, key_a in
                  (("recall", "recall"), ("precision", "precision"),
                   ("sign_recall", "sign_recall"), ("auc", "auc_effect"),
-                  ("new_ligand_rho", "new_ligand_rho"), ("M1", "M1"))]  # fmt: skip
+                  ("new_ligand_rho", "new_ligand_rho"), ("ligand_rho", "ligand_rho"),
+                  ("best_ligand_hit", "best_ligand_hit"), ("M1", "M1"))]  # fmt: skip
         cells_text = " | ".join(f"{x} / {y}" for x, y in pairs)
         rows.append(f"| {label} | {len(h)} / {len(a)} | {cells_text} "
                     f"| {_mean(a, 'auc_lengthscale')} |")  # fmt: skip
@@ -257,9 +259,9 @@ def report() -> str:
              "fits and every ARD fit. AUC: the horseshoe by |posterior median| / 80% width where "
              "recorded, ARD by |effect| / sd; the last column ranks by ARD's inverse "
              "lengthscales.", "",
-             "| cell | fits | recall | precision | sign recall | AUC | new-ligand ρ | M1 "
-             "| AUC, lengthscales |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]  # fmt: skip
+             "| cell | fits | recall | precision | sign recall | AUC | new-ligand ρ | ligand ρ "
+             "| best ligand found | M1 | AUC, lengthscales |",
+             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]  # fmt: skip
     lines += compare(ard, hs, cells())
     failed = sum(r["fit_failed"] for r in ard)
     lines += ["", f"ARD fits: {len(ard)}; failed hyperparameter fits: {failed}.", ""]

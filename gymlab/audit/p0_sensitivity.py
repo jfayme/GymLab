@@ -39,7 +39,8 @@ N = 400
 MARGIN = 0.1  # sign recall, as D-081
 OUT = dr.OUT / STAGE
 REPORT = dr.ROOT / "reports" / "phase1_data_requirements_p0_sensitivity.md"
-MEASURES = ("recall", "precision", "sign_recall", "auc", "M1", "new_ligand_rho")
+MEASURES = ("recall", "precision", "sign_recall", "auc", "M1", "new_ligand_rho", "ligand_rho",
+            "best_ligand_hit")  # fmt: skip
 
 
 def tasks() -> list[dict[str, Any]]:
