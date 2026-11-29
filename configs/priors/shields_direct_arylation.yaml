@@ -24,9 +24,10 @@ beta:
   # slopes formed ridges that stopped NUTS mixing (D-036).
   # Version 3 (D-075, change 6): the ligand's 20 representatives are candidates under a
   # regularised horseshoe (Piironen and Vehtari 2017), with no fixed number selected. p0, the prior
-  # expected number of active slopes, is a placeholder until Arm B of the data-requirements
-  # study sets it, before the SBC and validation (D-075).
-  horseshoe: {factor: ligand, p0: 2, slab_df: 4, slab_scale: 1.0, reason: "few of the 20 representatives act on turnover; slab at the |beta| <= 1 plausibility bound (Section 9.2); p0 placeholder until Arm B"}
+  # expected number of active slopes, was set by Arm B of the data-requirements study, before the
+  # SBC and validation (D-075): D-078's rule chose 1 (D-083), and the p0 = 5 check at 12 ligands
+  # found no sensitivity (D-085, D-095).
+  horseshoe: {factor: ligand, p0: 1, slab_df: 4, slab_scale: 1.0, reason: "few of the 20 representatives act on turnover; slab at the |beta| <= 1 plausibility bound (Section 9.2); p0 = 1 from Arm B (D-083, D-095)"}
 
 order:   # n_j on ln(c / c_ref); only three concentration levels
   cat:  {mu: 1.0, sd: 0.25, reason: "first order in the limiting substrate's concentration through k'"}

@@ -1256,3 +1256,116 @@ Given through the decision page (Gemini 4 Neon's explanations of D-078 to D-088,
 - **Tests:** `tests/test_components.py` pins both pools, checks that both stay inside the hull, and checks that a level inside the hull but not in the pool is rejected (RbO2CEt, methoxybenzene), as is one outside it (LiOAc).
 
 *PI decision; Claude Code (rules, numbers).*
+
+## D-095 (29 Nov 2026). Arm B at 12 ligands: no calibration size passes D-089's rule, and more points cannot make one pass; p0 = 1 stands; the size is for the PI
+
+- **What ran** (D-091), at commit 3989aea's code, with no errors:
+  - the horseshoe's grid at L = 12 (240 fits);
+  - the p0 = 5 check at L = 12 (40 fits);
+  - ARD on the same worlds (240 fits, D-092);
+  - a new oracle, `audit/arm_b_oracle.py` (240 worlds), described below.
+  
+  Reports: `reports/phase1_data_requirements_arm_b.md`, `_ard.md`, `_p0_sensitivity.md` and `_oracle.md`. Simulated worlds only: no real outcome was read.
+
+### The calibration size (D-084, D-089 item 5): no n passes
+
+The rule: the smallest n at L = 12 at which every k has mean M1 ≥ 0.6 and mean sign recall ≥ 0.8. Means over accepted fits, k = 1 / 2 / 4 / 8:
+
+| n | accepted | M1 | sign recall | minutes per fit (median) |
+| --- | --- | --- | --- | --- |
+| 100 | 71/80 | 0.90 / 0.92 / 0.79 / 0.88 | 0.06 / 0.00 / 0.05 / 0.01 | 9 |
+| 400 | 61/80 | 0.92 / 0.95 / 0.93 / 0.90 | 0.13 / 0.03 / 0.00 / 0.03 | 25 |
+| 800 | 48/80 | 0.90 / 0.92 / 0.79 / 0.92 | 0.07 / 0.05 / 0.06 / 0.05 | 43 |
+
+- **M1 passes at every n; sign recall fails at every n,** and does not rise with n. 6, 8 and 8 accepted fits select any ligand slope at n = 100, 400 and 800.
+- **Acceptance falls as n grows,** from 89% to 60%.
+- **So by D-089 the PI chooses** between n = 800 and a change of model or data set.
+
+### Why more points cannot help: the oracle
+
+- **The question.** Is the limit the number of points, or something more points cannot lift?
+- **The oracle's test.** For each Arm B world, it takes the exact mean of ln k′_cat over each fitted ligand's designs, which is what a fit with infinitely many points would pin down. It regresses these means on the ligands' 20 descriptors with the same horseshoe (p0 = 1) and the same selection rule.
+- **Two targets:**
+  - the world's full per-ligand effect: slopes plus the Student-t, GP and averaged pair corrections, under a Student-t likelihood with the model's correction scale;
+  - the planted slopes alone.
+- **Two ligand pools:** the two-gate domain (Arm B's) and the whole kraken catalogue.
+
+Mean sign recall over ten worlds, k = 1 / 2 / 4 / 8 (full target; the slopes alone reach 1.00 at every k ≤ 4 in every row):
+
+| ligands | L = 12 | L = 24 | L = 48 |
+| --- | --- | --- | --- |
+| domain | 0.20 / 0.10 / 0.03 / 0.01 | 0.10 / 0.15 / 0.20 / 0.09 | 0.40 / 0.35 / 0.20 / 0.28 |
+| catalogue | 0.20 / 0.10 / 0.12 / 0.05 | 0.60 / 0.40 / 0.53 / 0.31 | 0.90 / 0.65 / 0.65 / 0.46 |
+
+1. **Not the number of points.** With infinitely many points, recovery at 12 ligands stays at 0.01–0.20, about where the grid's fits are.
+2. **Not collinearity alone, at k ≤ 4.** The planted slopes alone are recovered perfectly at every L, even though the domain's descriptors are strongly correlated: the first principal direction holds 49% of their variance, and the median descriptor's strongest partner has |r| = 0.65.
+3. **The per-ligand corrections.** Version 3's prior worlds give each ligand a correction (Student-t, scale HalfNormal(0.5), plus the GP) that is larger than the planted descriptor signal across 12 domain ligands. At k = 1 the slope part has sd 0.18 against 0.45 for the full per-ligand effect. With 12 ligands, the horseshoe cannot tell a slope from a correction.
+4. **What would help.** More distinct, more varied ligands: on the whole catalogue at 48 ligands, recovery reaches 0.65–0.90 at k ≤ 4. The two-gate domain shrinks the descriptors' spread (median sd 0.36 against 0.88), so even 48 domain ligands reach only 0.20–0.40.
+5. **Not a strict upper bound.** The oracle has no GP term and models one process only, so it cannot borrow strength from the side reaction; but it has no observation noise and no other nuisance parameter. Its fits on the full target did not diverge (no world above 1% of draws). The slopes-alone fits did diverge, because their noise scale collapses towards zero, but they still recover every planted slope.
+
+### A contradiction in the rule at k = 8 (Claude Code's error)
+
+- The selection rule keeps at most four descriptors (D-078, `calibrate/select.SELECTED_MAX`), so at k = 8 sign recall cannot exceed 0.5.
+- D-084's proposal, which Claude Code wrote and the PI confirmed in D-089, required 0.8 at every k, k = 8 included. It could never have passed, whatever the data.
+- Claude Code did not see this when it proposed the rule. Even without the cap, the oracle's slopes-alone target reaches only 0.06 at L = 12 and k = 8.
+
+### Checks on the diagnosis (Gemini 4 Neon XHigh's review, read-only; Claude Code verified each point)
+
+- **Crowding out.** The cap of four applies across all descriptors, ligand, base and solvent, before Arm B keeps the ligand ones (`select.selected_descriptors`), so base and solvent slopes could take the slots.
+  - In the grid's records, every ligand slope whose 80% interval excludes zero was selected: 16 slopes in 14 of 153 accepted fits.
+  - Sign recall without the cap is the same, 0.046. Not the cause.
+- **Survivorship.** The rejected fits have lower sign recall (0.022 over 46) than the accepted ones (0.046), and similar planted slopes. Rejection does not hide successes.
+- **The oracle's fairness.**
+  - The first oracle used a correction scale twice the model's and a normal likelihood.
+  - The committed one uses the model's scale and a Student-t likelihood, and gives the same sign recall in every cell.
+- **Ranking.** The posterior does rank the active descriptors above chance: AUC by |median| / width 0.62, 0.66 and 0.71 at n = 100, 400 and 800. But their intervals do not exclude zero.
+
+### p0: 1 stands (D-085's reading)
+
+- **The reading.** Over 29 pairs in which both fits were accepted, sign recall is 0.02 at p0 = 1 and 0.03 at p0 = 5. The difference, 0.01, is below the 0.1 margin. Not sensitive.
+- **Done.** p0 = 1 is written into `configs/priors/shields_direct_arylation.yaml` (it was the placeholder 2), and the prior predictive check rerun on 500 draws. **It passes** (`reports/phase1_prior_predictive_shields_direct_arylation.md`):
+  - dead worlds 2.2%;
+  - saturated worlds 0.0%;
+  - the inactive share's 10th and 90th percentiles 2.6% and 75.6%.
+
+### D-081: criteria 1 and 3, as D-092 promised
+
+ARD against the horseshoe at the cells D-089 named (ARD − horseshoe):
+
+| cell | sign recall (1: ≥ +0.1) | ARD precision (2: ≥ 0.8) | new-ligand ρ (3: ≥ −0.05) |
+| --- | --- | --- | --- |
+| n = 50, k = 1 / 2 / 4 / 8 | +0.08 / +0.13 / +0.14 / +0.06 | 0.14 / 0.38 / 0.52 / 0.59 | −0.13 / −0.09 / −0.13 / −0.12 |
+| n = 100 | +0.11 | 0.29 | −0.10 |
+| n = 400 | +0.15 | 0.33 | −0.13 |
+
+Criterion 1 holds at the grid's cells, and at two of the four p0-stage cells. Criteria 2 and 3 fail everywhere. **The horseshoe stays** (D-092).
+
+### What this means for version 3
+
+- **The data cannot tell which ligand descriptor acts.** At the Shields scale (12 ligands), and under version 3's correction prior, no calibration size says which descriptor acts on turnover.
+- **What a calibrated world's ligand slopes are.** They are the horseshoe's choice among the descriptors that reproduce the 12 ligands' effects, shared with the corrections.
+- **What is still achieved:**
+  - prediction on unseen designs (M1 0.79–0.95);
+  - ranking of new ligands' designs (new-ligand ρ 0.70–0.80);
+  - weakly, ranking of new ligands by mean yield (ligand ρ about 0.3; best ligand found 0.2 of the time, against 1/12 by chance).
+- **The threshold screen.** It searches the descriptors the base fit selects (`on: selected`, D-078). With ligand slopes almost never selected, it will rarely propose a ligand gate. The literature gate on %Vbur(min) is unaffected.
+
+### For the PI
+
+Claude Code has not chosen. The options, with what each costs:
+
+1. **n_cal = 800,** D-089's stated fallback.
+   - Not post hoc.
+   - Costs: 43 minutes per fit, against 25 at n = 400; acceptance of 60%. It gains no M1 over n = 400, and no sign recall.
+   - The SBC (100 fits) and the validation would run at 800.
+2. **n_cal from prediction alone,** stating openly that version 3 does not identify ligand descriptors at 12 ligands.
+   - The smallest n at which every k has M1 ≥ 0.6 is 100; 400 is where M1 peaks.
+   - This changes a pre-registered rule after its outcome was read, and is a post-hoc amendment to be labelled as such. The k = 8 contradiction above is a separate, honest reason to amend the rule.
+3. **Change the model,** and rerun Arm B at L = 12 on fresh seeds. For example:
+   - fewer ligand candidates, such as the domain's five principal directions, so the target is a chemical axis rather than one descriptor;
+   - or a smaller correction scale relative to the slopes.
+   
+   The second must be justified without the real data: no landscape statistic on Shields before Phase 1 validation. Choosing it to make Arm B pass would tune the worlds to the test.
+4. **Change the data set.** The Shields screen has 12 ligands, and the oracle says recovery needs about 24–48 varied ones. So this means another data set, not more Shields points.
+
+*Claude Code (runs, oracle, diagnosis, record); Gemini 4 Neon XHigh (review). The choice of n_cal is the PI's.*
