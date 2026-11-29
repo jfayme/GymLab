@@ -14,7 +14,8 @@ D-089), fitted and held-out ligands alike, so the study measures the regime worl
 **A world** (one per cell and seed, the same for every p0, so p0 values are compared on the same
 worlds and the same rows):
 
-- L + H kraken phosphines drawn without replacement (H = 6 held out for extrapolation);
+- L + H kraken phosphines drawn without replacement (H = 12 held out for extrapolation; 6
+  until D-087);
 - version 3 prior parameters over them (Student-t and GP ligand corrections at the prior's
   scale, base and solvent slopes, conditions);
 - the ligand slopes replaced by the truth: k of the 20 candidates active, each with a turnover
