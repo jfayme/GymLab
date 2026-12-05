@@ -14,16 +14,32 @@ from __future__ import annotations
 
 from typing import Any
 
-import jax.numpy as jnp
+import numpy as np
 
-import gymlab.kinetics  # noqa: F401  (float64)
+import gymlab.kinetics  # noqa: F401  (float64 when JAX is installed)
+
+
+def _xp(xp: Any, *vals: Any) -> Any:
+    """Resolve array backend: explicit ``xp``, jax.numpy if any input is JAX, else NumPy."""
+    if xp is not None:
+        return xp
+    if any(type(v).__module__.startswith(("jax", "jaxlib")) for v in vals):
+        import jax.numpy as jnp
+
+        return jnp
+    return np
+
+
+def _identity(x: Any) -> Any:
+    return x
 
 
 def catalyst_exposure(k_dec: Any, t: Any) -> Any:
     """Λ = ∫₀ᵗ C(τ)/C(0) dτ = (1 − e^{−k_dec t}) / k_dec, with the k_dec → 0 limit t."""
-    small = jnp.abs(k_dec * t) < 1e-8
-    safe = jnp.where(small, 1.0, k_dec)
-    return jnp.where(small, t * (1.0 - 0.5 * k_dec * t), -jnp.expm1(-safe * t) / safe)
+    xp = _xp(None, k_dec, t)
+    small = xp.abs(k_dec * t) < 1e-8
+    safe = xp.where(small, 1.0, k_dec)
+    return xp.where(small, t * (1.0 - 0.5 * k_dec * t), -xp.expm1(-safe * t) / safe)
 
 
 def reduced_yield(
@@ -36,11 +52,12 @@ def reduced_yield(
     gate: Any = 1.0,
 ) -> Any:
     """Fraction of the limiting substrate converted to product (0–1)."""
+    xp = _xp(None, k_cat, k_side, k_dec, K_S, c0, t, gate)
     kc = k_cat * c0 / K_S
     ks = k_side * c0 / K_S
     lam = catalyst_exposure(k_dec, t)
     total = kc + ks
-    return kc / total * -jnp.expm1(-total * gate * lam)
+    return kc / total * -xp.expm1(-total * gate * lam)
 
 
 # ---- Extensions for structure selection (P1.6; docs/decisions.md, D-038) --------------------
@@ -130,8 +147,13 @@ def structured_yield(
 
 def structured_yield_jax(k_cat: Any, k_side: Any, lam: Any, **kw: Any) -> Any:
     import jax
+    import jax.numpy as jnp
 
     return structured_yield(k_cat, k_side, lam, jnp, jax.lax.stop_gradient, **kw)
+
+
+def structured_yield_np(k_cat: Any, k_side: Any, lam: Any, **kw: Any) -> Any:
+    return structured_yield(k_cat, k_side, lam, np, _identity, **kw)
 
 
 # ---- Lifecycle modules in closed form (P1.12; docs/decisions.md, D-045) -------------------
@@ -148,15 +170,17 @@ def structured_yield_jax(k_cat: Any, k_side: Any, lam: Any, **kw: Any) -> Any:
 # The two together have no closed form here; P1.12 compares them one at a time.
 
 
-def exposure_first_order(k_dec: Any, t: Any, xp: Any = jnp) -> Any:
+def exposure_first_order(k_dec: Any, t: Any, xp: Any = None) -> Any:
     """(1 − e^{−k_dec t})/k_dec for either backend, with the k_dec → 0 limit t."""
+    xp = _xp(xp, k_dec, t)
     small = xp.abs(k_dec * t) < 1e-8
     safe = xp.where(small, 1.0, k_dec)
     return xp.where(small, t * (1.0 - 0.5 * k_dec * t), -xp.expm1(-safe * t) / safe)
 
 
-def exposure_with_activation(k_act: Any, k_dec: Any, t: Any, xp: Any = jnp) -> Any:
+def exposure_with_activation(k_act: Any, k_dec: Any, t: Any, xp: Any = None) -> Any:
     """Λ with a precatalyst activated at k_act (either backend)."""
+    xp = _xp(xp, k_act, k_dec, t)
     diff = k_act - k_dec
     close = xp.abs(diff) < 1e-6 * xp.maximum(k_act, 1e-12)
     safe = xp.where(close, 1.0, diff)
@@ -169,8 +193,9 @@ def exposure_with_activation(k_act: Any, k_dec: Any, t: Any, xp: Any = jnp) -> A
     return xp.where(close, limit, general)
 
 
-def exposure_second_order(k_dec: Any, k_dec2_c0: Any, t: Any, xp: Any = jnp) -> Any:
+def exposure_second_order(k_dec: Any, k_dec2_c0: Any, t: Any, xp: Any = None) -> Any:
     """Λ with second-order deactivation; k_dec2_c0 = k_dec2 · C(0) (h⁻¹; either backend)."""
+    xp = _xp(xp, k_dec, k_dec2_c0, t)
     u = exposure_first_order(k_dec, t, xp)
     small = k_dec2_c0 * u < 1e-10
     safe = xp.where(small, 1.0, k_dec2_c0)

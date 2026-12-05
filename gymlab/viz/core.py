@@ -59,6 +59,7 @@ def shares(y: np.ndarray, full_range: float) -> dict[str, Any]:
 
 
 _GRAPHS: dict[tuple[Any, ...], Any] = {}
+_MAX_GRAPHS = 4  # keep cache bounded when explorer users swap component pools
 
 
 def _graph(designs: pd.DataFrame, components: list[str], conditions: list[str]) -> Any:
@@ -67,6 +68,8 @@ def _graph(designs: pd.DataFrame, components: list[str], conditions: list[str]) 
 
     key = (tuple(components), tuple(conditions), int(pd.util.hash_pandas_object(designs).sum()))
     if key not in _GRAPHS:
+        if len(_GRAPHS) >= _MAX_GRAPHS:
+            _GRAPHS.pop(next(iter(_GRAPHS)))
         _GRAPHS[key] = candidate_graph(designs, components, conditions)
     return _GRAPHS[key]
 

@@ -25,7 +25,6 @@ from dataclasses import dataclass
 
 import numpy as np
 import pandas as pd
-from scipy import stats
 
 CLIFF = 30.0  # yield points between neighbouring designs (D-047); m10 passes 30% of the range
 WALKS = 200
@@ -130,6 +129,15 @@ def graph_distance(g: Graph, source: int) -> np.ndarray:
     return dist
 
 
+def _spearman(x: np.ndarray, y: np.ndarray) -> float:
+    """Spearman rank correlation with average tie ranks (matches scipy.stats.spearmanr)."""
+    rx = pd.Series(x).rank(method="average").to_numpy(dtype=np.float64)
+    ry = pd.Series(y).rank(method="average").to_numpy(dtype=np.float64)
+    if np.std(rx) == 0.0 or np.std(ry) == 0.0:
+        return float("nan")
+    return float(np.corrcoef(rx, ry)[0, 1])
+
+
 def fingerprint(designs: pd.DataFrame, y: np.ndarray, categorical: list[str],
                 ordered: list[str], g: Graph | None = None,
                 jump: float = CLIFF) -> dict[str, float]:  # fmt: skip
@@ -144,7 +152,7 @@ def fingerprint(designs: pd.DataFrame, y: np.ndarray, categorical: list[str],
         "global_basin_share": float(np.mean(ends == best)),
         "interaction_share": interaction_share(designs, y, categorical + ordered),
         "correlation_length": correlation_length(y, g),
-        "fitness_distance_corr": float(stats.spearmanr(y, dist).statistic),
+        "fitness_distance_corr": _spearman(y, dist),
         "cliff_share": cliff_share(y, g, jump),
     }
 

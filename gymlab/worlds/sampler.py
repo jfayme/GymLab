@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import jax.numpy as jnp
 import numpy as np
 
 from gymlab.calibrate.priors import (
@@ -137,11 +136,11 @@ def sample_prior_params(
     return WorldParams(
         processes=processes,
         lfer=LFER(
-            alpha=jnp.asarray([alpha[p] for p in processes]),
-            beta=jnp.asarray(beta),
-            gamma=jnp.zeros((len(processes), 0)),
-            order=jnp.asarray(order),
-            energy=jnp.asarray(energy),
+            alpha=np.asarray([alpha[p] for p in processes], dtype=np.float64),
+            beta=np.asarray(beta, dtype=np.float64),
+            gamma=np.zeros((len(processes), 0), dtype=np.float64),
+            order=np.asarray(order, dtype=np.float64),
+            energy=np.asarray(energy, dtype=np.float64),
         ),
         pairs=np.zeros((0, 2), dtype=int),
         gate=gate,

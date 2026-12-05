@@ -22,13 +22,26 @@ from __future__ import annotations
 
 from typing import Any, NamedTuple
 
-import jax
-import jax.numpy as jnp
+import numpy as np
 
-import gymlab.kinetics  # noqa: F401  (float64)
+import gymlab.kinetics  # noqa: F401  (float64 when JAX is installed)
 
 R_KJ = 8.314462618e-3  # kJ / (mol K)
 KELVIN = 273.15
+
+
+def _is_jax(x: Any) -> bool:
+    mod = type(x).__module__
+    return mod.startswith("jax") or mod.startswith("jaxlib")
+
+
+def _xp(*vals: Any) -> Any:
+    """Use jax.numpy when any input is a JAX array/tracer; pure NumPy otherwise."""
+    if any(_is_jax(v) for v in vals):
+        import jax.numpy as jnp
+
+        return jnp
+    return np
 
 
 def to_kelvin(t_celsius: Any) -> Any:
@@ -42,7 +55,8 @@ def arrhenius_term(e_kjmol: Any, t_celsius: Any, t_ref_celsius: Any) -> Any:
 
 def order_term(order: Any, c: Any, c_ref: Any) -> Any:
     """n · ln(c / c_ref): zero at c_ref."""
-    return order * jnp.log(c / c_ref)
+    xp = _xp(order, c, c_ref)
+    return order * xp.log(c / c_ref)
 
 
 class LFER(NamedTuple):
@@ -57,8 +71,9 @@ class LFER(NamedTuple):
 
 def pair_products(z: Any, pairs: Any) -> Any:
     """z_m · z_n for each declared pair (m, n): (D, M) and (Q, 2) -> (D, Q)."""
+    xp = _xp(z, pairs)
     if pairs.shape[0] == 0:
-        return jnp.zeros((z.shape[0], 0))
+        return xp.zeros((z.shape[0], 0))
     return z[:, pairs[:, 0]] * z[:, pairs[:, 1]]
 
 
@@ -87,7 +102,18 @@ def ln_k(
 
 def gate(z_g: Any, theta: Any, width: Any, sign: float) -> Any:
     """Activity gate π = σ(s · (z_g − θ_g) / w_g), in (0, 1); π = ½ at z_g = θ_g."""
-    return jax.nn.sigmoid(sign * (z_g - theta) / width)
+    x = sign * (z_g - theta) / width
+    if _is_jax(x) or any(_is_jax(v) for v in (z_g, theta, width)):
+        import jax
+
+        return jax.nn.sigmoid(x)
+    arr = np.asarray(x, dtype=np.float64)
+    pos = arr >= 0.0
+    out = np.empty_like(arr)
+    out[pos] = 1.0 / (1.0 + np.exp(-arr[pos]))
+    ex = np.exp(arr[~pos])
+    out[~pos] = ex / (1.0 + ex)
+    return out if np.ndim(x) else float(out)
 
 
 def residual(level_index: Any, level_effects: list[Any], pair_index: list[tuple[int, int]],
@@ -97,9 +123,10 @@ def residual(level_index: Any, level_effects: list[Any], pair_index: list[tuple[
     level_index: (D, F) integer level of each factor; level_effects[f]: (L_f, P) effects;
     pair_index: factor pairs (f, g); pair_effects[q]: (L_f, L_g, P). Returns (D, P).
     """
+    xp = _xp(level_index, *level_effects, *pair_effects)
     d = level_index.shape[0]
     p = level_effects[0].shape[1] if level_effects else pair_effects[0].shape[2]
-    u = jnp.zeros((d, p))
+    u = xp.zeros((d, p))
     for f, eff in enumerate(level_effects):
         u = u + eff[level_index[:, f]]
     for (f, g), eff in zip(pair_index, pair_effects, strict=True):

@@ -26,7 +26,7 @@ from gymlab.worlds.design import GEOMETRIC, candidate_pool, component_levels, nu
 from gymlab.worlds.dials import descriptor_share
 from gymlab.worlds.measurement import FAILED, OK
 from gymlab.worlds.params import GateParams, WorldParams
-from gymlab.worlds.truth import truth
+from gymlab.worlds.truth import true_yield, truth
 from gymlab.worlds.world import World
 
 FINE = 21  # points per continuous factor
@@ -172,9 +172,12 @@ def landscape(world: World, fine: int = FINE) -> dict[str, Any]:
     comp = component_levels(cfg)
     grids = grid_values(world, fine)
     designs, shape = designs_on_grid(world, fine)
-    y = truth(world, designs)
+    enc = world.encoder.encode(designs)
+    del designs  # release large string DataFrame before allocating output arrays
+    y = true_yield(world.params, enc)
     # one measured round over the same grid (noise dial, D-067): failed runs as the sentinel
-    obs = world.measure(designs, round_index=0)
+    obs = world._measure_encoded(enc, round_index=0, precomputed_mu=y)
+    del enc
     measured = np.where(obs.status == OK, obs.value, 0.0)
     measured_u16 = np.clip(np.round(measured * 100.0), 0, 65534).astype("<u2")
     measured_u16[obs.status == FAILED] = FAILED_CODE

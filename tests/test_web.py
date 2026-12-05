@@ -782,3 +782,32 @@ def test_substrate_invented_note_appears_across_pages(
     layer = next(x for x in body["layers"] if x["operator"] == "substrate_analogues")
     assert "invented" in layer["basis"] and "one substrate pair" in layer["basis"]
     runner._world.cache_clear()
+
+
+def test_web_runtime_runs_without_jax_or_scipy_stats(tmp_path: Path) -> None:
+    """Railway web image excludes jax/jaxlib to keep RAM low; verify all web paths work without
+    JAX and that /worlds does not pull in scipy.stats."""
+    import subprocess
+    import sys
+
+    code = (
+        "import sys; "
+        "sys.modules['jax'] = None; sys.modules['jax.numpy'] = None; sys.modules['jaxlib'] = None; "
+        "from gymlab.web.app import create_app; "
+        f"app = create_app({str(tmp_path)!r}); c = app.test_client(); "
+        "assert c.get('/').status_code == 200; "
+        "assert c.get('/api/v1/worlds/1/landscape').status_code == 200; "
+        "assert c.get('/api/v1/worlds/1/core').status_code == 200; "
+        "assert c.get('/api/v1/worlds/2/landscape?roughness=0.5').status_code == 200; "
+        "assert c.post('/api/v1/episodes', "
+        "json={'config': 'shields_direct_arylation'}).status_code == 201; "
+        "assert 'scipy.stats' not in sys.modules"
+    )
+    res = subprocess.run(
+        [sys.executable, "-c", code],
+        env={**__import__("os").environ, "GYMLAB_SYNTHETIC_DESCRIPTORS": "1"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr

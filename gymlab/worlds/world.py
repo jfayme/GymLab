@@ -18,7 +18,7 @@ import pandas as pd
 
 from gymlab.config import ChemistryConfig, config_hash
 from gymlab.worlds.card import ExperimentCard, build_card
-from gymlab.worlds.design import DesignEncoder
+from gymlab.worlds.design import DesignEncoder, Encoded
 from gymlab.worlds.measurement import Observations, measure
 from gymlab.worlds.params import WorldParams
 from gymlab.worlds.truth import true_yield
@@ -66,18 +66,23 @@ class World:
         return build_card(self.config, self.world_id, rename=names, fixed_override=override,
                           descriptors=desc)  # fmt: skip
 
-    def measure(self, designs: pd.DataFrame, round_index: int) -> Observations:
-        """Noisy observations of a batch. Seeded by (world seed, round), so a replay of the
-        same round gives the same numbers. The noise dial's extra terms (D-067) draw from
-        their own streams, so at dial 0 nothing changes."""
+    def _measure_encoded(
+        self, enc: Encoded, round_index: int, precomputed_mu: np.ndarray | None = None
+    ) -> Observations:
+        """Noisy observations from already-encoded designs (reuses ``precomputed_mu`` when
+        per-run process noise is zero so landscape builds do not evaluate the grid twice)."""
         rng = np.random.default_rng(np.random.SeedSequence([self.seed, round_index]))
-        enc = self.encoder.encode(designs)
         n = self.params.noise
-        shift = None
         if n.process_sd > 0:  # per-run shifts of each ln k′ before integration
             prng = np.random.default_rng(np.random.SeedSequence([self.seed, round_index, 1]))
-            shift = prng.normal(0.0, n.process_sd, size=(len(designs), len(self.params.processes)))
-        mu = true_yield(self.params, enc, shift=shift)
+            shift = prng.normal(
+                0.0, n.process_sd, size=(enc.z.shape[0], len(self.params.processes))
+            )
+            mu = true_yield(self.params, enc, shift=shift)
+        elif precomputed_mu is not None:
+            mu = precomputed_mu
+        else:
+            mu = true_yield(self.params, enc, shift=None)
         offset = 0.0
         if n.round_sd > 0:  # one offset shared by the batch
             b = np.random.default_rng(np.random.SeedSequence([self.seed, round_index, 2]))
@@ -86,6 +91,12 @@ class World:
             walk = np.random.default_rng(np.random.SeedSequence([self.seed, 3]))
             offset += float(walk.normal(0.0, n.drift_sd, size=round_index).sum())
         return measure(mu, n, rng, offset=offset)
+
+    def measure(self, designs: pd.DataFrame, round_index: int) -> Observations:
+        """Noisy observations of a batch. Seeded by (world seed, round), so a replay of the
+        same round gives the same numbers. The noise dial's extra terms (D-067) draw from
+        their own streams, so at dial 0 nothing changes."""
+        return self._measure_encoded(self.encoder.encode(designs), round_index)
 
     def name_map(self) -> dict[str, dict[str, str]]:
         """Anonymous names for component levels on the card (alignment dial above 0.5,

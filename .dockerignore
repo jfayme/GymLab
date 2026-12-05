@@ -17,3 +17,4 @@ reports/worlds
 .env
 .env.*
 .claude
+.agents

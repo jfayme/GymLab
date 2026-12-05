@@ -12,7 +12,10 @@ Episode worlds have random seeds kept server-side.
 
 from __future__ import annotations
 
+import ctypes
+import gc
 import os
+import sys
 import threading
 import time
 from collections import defaultdict, deque
@@ -28,6 +31,16 @@ from gymlab.web import content
 
 ROOT = Path(__file__).resolve().parents[2]
 MAX_CACHED = 1500  # explorer results kept on disk (about 0.25 MB each); the oldest go first
+
+
+def _trim_memory() -> None:
+    """Reclaim Python objects and ask glibc (Linux) to return free heap pages to the OS."""
+    gc.collect()
+    if sys.platform.startswith("linux"):
+        try:
+            ctypes.CDLL("libc.so.6").malloc_trim(0)
+        except OSError:
+            pass
 
 
 def explorer_seed(seed: int) -> bool:
@@ -86,6 +99,7 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
             tmp.write_text(json.dumps(data, separators=(",", ":"), default=float),
                            encoding="utf-8")  # fmt: skip
+            del data
             try:
                 tmp.replace(path)
             except OSError:  # Windows: another request wrote and is serving it; theirs wins
@@ -95,6 +109,7 @@ def create_app(data_dir: str | Path | None = None) -> Flask:
             files = sorted(path.parent.glob("*.json"), key=lambda f: f.stat().st_mtime)
             for old in files[: max(0, len(files) - MAX_CACHED)]:
                 old.unlink(missing_ok=True)
+            _trim_memory()
         resp = Response(path.read_bytes(), mimetype="application/json")
         resp.headers["Cache-Control"] = "public, max-age=3600"
         return resp

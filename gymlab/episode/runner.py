@@ -126,7 +126,7 @@ def config_and_pool(name: str) -> tuple[ChemistryConfig, pd.DataFrame]:
     return _CACHE[name]
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=16)
 def _world(config_name: str, seed: int, dials: tuple[tuple[str, float], ...],
            mode: str = REAL) -> World:  # fmt: skip
     cfg, _ = config_and_pool(config_name)

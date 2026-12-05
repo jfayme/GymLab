@@ -4,6 +4,9 @@ Importing this package switches JAX to float64 (CLAUDE.md: use float64 in JAX). 
 itself is built in Phase 1 (P1.1).
 """
 
-import jax
+try:
+    import jax
 
-jax.config.update("jax_enable_x64", True)  # type: ignore[no-untyped-call]
+    jax.config.update("jax_enable_x64", True)  # type: ignore[no-untyped-call]
+except ImportError:
+    pass  # web runtime uses pure NumPy for reduced-form world evaluation

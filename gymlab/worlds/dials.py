@@ -37,7 +37,6 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Any
 
-import jax.numpy as jnp
 import numpy as np
 
 from gymlab.kinetics.rates import LFER
@@ -94,8 +93,10 @@ def _scaled(params: WorldParams, s: float, u_max: float) -> WorldParams:
         e2 = np.asarray(e, dtype=float).copy()
         e2[:, :, cat] *= s
         pair[k] = e2
-    lfer = LFER(alpha=jnp.asarray(alpha), beta=jnp.asarray(beta), gamma=jnp.asarray(gamma),
-                order=lf.order, energy=lf.energy)  # fmt: skip
+    lfer = LFER(alpha=np.asarray(alpha, dtype=np.float64), beta=np.asarray(beta, dtype=np.float64),
+                gamma=np.asarray(gamma, dtype=np.float64),
+                order=np.asarray(lf.order, dtype=np.float64),
+                energy=np.asarray(lf.energy, dtype=np.float64))  # fmt: skip
     return replace(params, lfer=lfer, level_effects=level, pair_effects=pair)
 
 
@@ -241,7 +242,7 @@ def keep_top(before: WorldParams, after: WorldParams, pool: Encoded) -> tuple[Wo
     def shifted(c: float) -> WorldParams:
         alpha = np.asarray(after.lfer.alpha, dtype=float).copy()
         alpha[cat] += c
-        return replace(after, lfer=after.lfer._replace(alpha=jnp.asarray(alpha)))
+        return replace(after, lfer=after.lfer._replace(alpha=np.asarray(alpha, dtype=np.float64)))
 
     lo, hi = SHIFT_MIN, 0.0  # count(lo) ≤ target is assumed; hi is too broad
     for _ in range(BISECTIONS):
@@ -270,7 +271,7 @@ def apply_alignment(params: WorldParams, dial: float, seed: int) -> WorldParams:
     beta[:, u_flip < 0.5 * dial] *= -1.0
     if dial > 0.3 and u_perm < dial:  # descriptors swap roles, on every process at once
         beta = beta[:, perm]
-    return replace(params, lfer=params.lfer._replace(beta=jnp.asarray(beta)))
+    return replace(params, lfer=params.lfer._replace(beta=np.asarray(beta, dtype=np.float64)))
 
 
 def apply_hidden(params: WorldParams, pool: Encoded, dial: float,
@@ -297,7 +298,7 @@ def apply_hidden(params: WorldParams, pool: Encoded, dial: float,
     layer = {"operator": "parallel_pathway", "dial": dial, "share_at_centre": round(share, 3),
              "beta": {pool.descriptor_names[i]: round(float(beta[i]), 3) for i in pick},
              "gate": "does not act on it"}  # fmt: skip
-    lfer = params.lfer._replace(alpha=jnp.asarray(alpha))
+    lfer = params.lfer._replace(alpha=np.asarray(alpha, dtype=np.float64))
     return replace(params, parallel=path, lfer=lfer), layer
 
 
